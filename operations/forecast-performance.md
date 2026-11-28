@@ -24,7 +24,7 @@ cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
 ```
 
 ```powershell
-.\backup.ps1
+.\operations\backup.ps1
 ```
 
 ```powershell

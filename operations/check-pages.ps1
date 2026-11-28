@@ -1,6 +1,6 @@
 # Diagnose the existing Quick Tunnel before changing the Pages binding.
 $ErrorActionPreference = 'Stop'
-Push-Location $PSScriptRoot
+Push-Location (Split-Path $PSScriptRoot -Parent)  # repository root: compose files and backend/
 try {
     $files = @('-f', 'compose.yaml', '-f', 'compose.pages.yaml')
     function Test-Account([string]$base) {
@@ -40,7 +40,7 @@ try {
         Start-Sleep 2
     }
     if (-not $origin -or -not (Test-Account $origin)) { throw 'Quick Tunnel did not return guest JSON. Inspect tunnel logs and connectivity to api:8000.' }
-    if (Test-Account $public) { Write-Host 'Pages guest endpoint recovered. Run python verify_public.py'; return }
+    if (Test-Account $public) { Write-Host 'Pages guest endpoint recovered. Run python operations\verify_public.py'; return }
     Write-Host "Current working tunnel: $origin"
-    Write-Host 'Check Cloudflare Pages > jipfit-48v > Settings > Variables and Secrets > Production > API_ORIGIN against the URL above, then redeploy and run python verify_public.py.'
+    Write-Host 'Check Cloudflare Pages > jipfit-48v > Settings > Variables and Secrets > Production > API_ORIGIN against the URL above, then redeploy and run python operations\verify_public.py.'
 } finally { Pop-Location }

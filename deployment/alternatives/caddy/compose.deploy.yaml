@@ -11,7 +11,7 @@ services:
       web:
         condition: service_healthy
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deployment/alternatives/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
   db:
     restart: unless-stopped

@@ -29,7 +29,7 @@
 | Cloudflare Pages | 정적 파일 + Pages Worker | React 화면, 오차 요약 JSON, `/api/*` 전달 |
 | GitHub | Actions | `main` 병합 시 프런트만 Pages에 배포 |
 
-`compose.deploy.yaml`의 Caddy gateway(80/443으로 직접 공개)는 대안 구성이며 현재 쓰지 않습니다.
+`deployment/alternatives/caddy/compose.deploy.yaml`의 Caddy gateway(80/443으로 직접 공개)는 대안 구성이며 현재 쓰지 않습니다.
 
 ## ① 모은다: 바깥 데이터를 DB로
 
@@ -191,15 +191,15 @@ Pages Worker는 허용된 15개 경로·메서드만 통과시키고, POST는 �
 
 터널 컨테이너를 다시 만들면 Quick Tunnel 주소가 바뀔 수 있습니다.
 
-1. 터널 로그에서 새 `https://…trycloudflare.com` 주소를 확인합니다(`check-pages.ps1`이 도와줌).
+1. 터널 로그에서 새 `https://…trycloudflare.com` 주소를 확인합니다(`operations\check-pages.ps1`이 도와줌).
 2. Cloudflare Pages → Settings → Variables and Secrets → Production `API_ORIGIN`을 바꿉니다.
-3. `deploy-pages.yml`을 다시 실행하고 `verify_public.py`로 확인합니다.
+3. `deploy-pages.yml`을 다시 실행하고 `python operations\verify_public.py`로 확인합니다.
 
 고정 도메인 터널로 바꾸면 이 작업이 사라집니다(README 권고).
 
 ### 백업과 복원
 
-`backup.ps1`이 DB 전체 덤프(계정 포함), `lifecycle-data/`, `verified-metadata/`, `.env`를 날짜별 폴더 하나에 묶습니다. 월간 판정 중에는 시작하지 않고, 모든 단계가 성공해야 `.partial` 표시가 빠집니다. 복원할 때는 **같은 백업 폴더의 덤프와 `lifecycle-data/`를 함께** 씁니다. 자세한 순서는 [백업과 복원](backup.md)을 따릅니다.
+`operations\backup.ps1`이 DB 전체 덤프(계정 포함), `lifecycle-data/`, `verified-metadata/`, `.env`를 날짜별 폴더 하나에 묶습니다. 월간 판정 중에는 시작하지 않고, 모든 단계가 성공해야 `.partial` 표시가 빠집니다. 복원할 때는 **같은 백업 폴더의 덤프와 `lifecycle-data/`를 함께** 씁니다. 자세한 순서는 [백업과 복원](backup.md)을 따릅니다.
 
 ### 모델 관리
 
@@ -327,5 +327,5 @@ flowchart TB
 | [README.md](../README.md) | 기능 표, 설치·갱신·공개 배포 절차, 보류 조회·승인 방법 |
 | [lifecycle-monthly.md](lifecycle-monthly.md) | 월간 멸실 판정 전환·매달 확인·보류 처리·되돌리기·문제 대응 |
 | [backup.md](backup.md) | 백업과 복원 |
-| [feature19-forecast-reference.md](feature19-forecast-reference.md) | 서울 홀드아웃 오차 참고범위 |
+| [feature19-forecast-reference.md](../development/feature19-forecast-reference.md) | 서울 홀드아웃 오차 참고범위 |
 | [backend/facilities_seed/README.md](../backend/facilities_seed/README.md) | 시설 자료 초기 적재와 갱신 |
