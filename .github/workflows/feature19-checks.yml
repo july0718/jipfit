@@ -4,21 +4,12 @@ on:
   pull_request:
     paths:
       - "frontend/**"
-      - "backend/main.py"
-      - "backend/complex_list.py"
-      - "backend/accounts.py"
-      - "backend/refresh.py"
-      - "backend/automatic_metadata.py"
-      - "backend/refresh_metadata.py"
-      - "backend/fetch_macro.py"
-      - "backend/db/**"
-      - "backend/facilities.py"
-      - "backend/facilities_seed/**"
-      - "backend/reference_band.py"
-      - "backend/test_*.py"
-      - "backend/Dockerfile"
-      - "backend/evaluate_seoul_holdout.py"
-      - "backend/seoul_reference.py"
+      # Every backend file: the tests import most modules (lifecycle_check/, inference, features, …), so a
+      # per-file list misses changes.
+      - "backend/**"
+      # Files outside backend/ that the backend tests read.
+      - "compose.yaml"
+      - ".env.example"
       - ".gitignore"
       - "tools/export_historical_reference.py"
       - "tools/test_export_historical_reference.py"
