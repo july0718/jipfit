@@ -85,6 +85,7 @@ def ensure_schema():
         db.execute((ROOT/"db/metadata_refresh.sql").read_text(encoding="utf-8"))
         if (ROOT/"db/user_accounts.sql").is_file():
             db.execute((ROOT/"db/user_accounts.sql").read_text(encoding="utf-8"))
+        db.execute((ROOT/"db/forecast_performance.sql").read_text(encoding="utf-8"))
         db.execute("""CREATE TABLE IF NOT EXISTS refresh_runs (
             day date PRIMARY KEY, finished_at timestamptz NOT NULL, added integer NOT NULL,
             removed integer NOT NULL, forecast_groups integer NOT NULL, slot_start timestamptz)""")

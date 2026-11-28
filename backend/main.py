@@ -24,6 +24,7 @@ async def lifespan(app):
         db.execute((Path(__file__).parent / "db/trade_revisions.sql").read_text(encoding="utf-8"))
         db.execute((Path(__file__).parent / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
         db.execute((Path(__file__).parent / "db/user_accounts.sql").read_text(encoding="utf-8"))
+        db.execute((Path(__file__).parent / "db/forecast_performance.sql").read_text(encoding="utf-8"))
     app.state.model = load_model()
     yield
 

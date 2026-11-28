@@ -24,6 +24,21 @@ ASOF = pd.Period("2026-11", freq="M")
 TESTS = pd.period_range("2025-04", "2025-09", freq="M")
 
 
+def check_macro_coverage(macro_path, tests):
+    """Stop before any training when an index file does not cover every test month."""
+    short = {}
+    for code in DISTRICTS:
+        coverage, _ = load_monthly_macro(macro_path(code), tests)
+        if not coverage.macro_complete.all():
+            first_gap = coverage.loc[~coverage.macro_complete, "month"].min()
+            short[code] = pd.Period(first_gap, freq="M") - 1
+    if short:
+        covered = min(short.values())
+        covered = f"covered through {covered}" if covered >= tests[0] else f"{tests[0]} is not covered"
+        raise ValueError(f"Incomplete macro inputs for {', '.join(short)}: {covered}; "
+                         f"requested through {tests[-1]}")
+
+
 def aggregate(frame, keys):
     result = frame.groupby(keys, as_index=False).agg(
         eligible=("eligible", "sum"),
@@ -49,7 +64,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--output-prefix", type=Path, required=True)
+    parser.add_argument("--test-end", type=lambda value: pd.Period(value, freq="M"), default=TESTS[-1],
+                        help="Last test month (default 2025-09). Any other value skips the public reference JSON.")
     args = parser.parse_args()
+    if args.test_end < CUTOFF:
+        parser.error(f"--test-end must not precede {CUTOFF}")
+    tests = pd.period_range(CUTOFF, args.test_end, freq="M")
+    # The public reference band is defined on exactly the default test months.
+    publish_reference = args.test_end == TESTS[-1]
 
     artifact = joblib.load(args.model)
 
@@ -82,6 +104,8 @@ def main():
             path = temp / f"macro-{code}.csv"
             macro.to_csv(path)
             return path
+
+        check_macro_coverage(macro_path, tests)
 
         with psycopg.connect(connect_timeout=8) as db:
             db.execute(
@@ -121,18 +145,12 @@ def main():
             for code, district in DISTRICTS.items():
                 path = macro_path(code)
 
-                coverage, _ = load_monthly_macro(path, TESTS)
-                if not coverage.macro_complete.all():
-                    raise ValueError(
-                        f"Incomplete macro inputs for {code}"
-                    )
-
                 # ASOF=2026-11 reads transactions
                 # through September 2026.
                 trades = read_trades(db, code, district, ASOF)
-                panel = audit_panel(trades, path, TESTS)
+                panel = audit_panel(trades, path, tests)
 
-                for month in TESTS:
+                for month in tests:
                     test = panel[
                         panel.month.astype(str) == str(month)
                     ].copy()
@@ -248,19 +266,21 @@ def main():
         detail, ["month", "horizon", "model"]
     )
 
-    # Validate before writing; no fabricated quantiles from summary MAE/bias.
-    with args.model.open("rb") as model_file:
-        model_sha = file_digest(model_file, "sha256").hexdigest()
-    reference = build_reference(individual_seoul, model_sha)
+    reference = None
+    if publish_reference:
+        # Validate before writing; no fabricated quantiles from summary MAE/bias.
+        with args.model.open("rb") as model_file:
+            model_sha = file_digest(model_file, "sha256").hexdigest()
+        reference = build_reference(individual_seoul, model_sha)
 
-    # Independently cross-check individual residuals against the legacy summary.
-    seoul_summary = summary.loc[summary.model == "seoul"].set_index("horizon")
-    for item in reference["horizons"]:
-        reported = seoul_summary.loc[item["months"]]
-        if (item["sample_count"] != int(reported.scored)
-                or abs(item["mae_pp"] - float(reported.mae_pp)) > 1e-8
-                or abs(item["bias_pp"] - float(reported.bias_pp)) > 1e-8):
-            raise ValueError("Individual Seoul residuals disagree with the aggregate holdout summary")
+        # Independently cross-check individual residuals against the legacy summary.
+        seoul_summary = summary.loc[summary.model == "seoul"].set_index("horizon")
+        for item in reference["horizons"]:
+            reported = seoul_summary.loc[item["months"]]
+            if (item["sample_count"] != int(reported.scored)
+                    or abs(item["mae_pp"] - float(reported.mae_pp)) > 1e-8
+                    or abs(item["bias_pp"] - float(reported.bias_pp)) > 1e-8):
+                raise ValueError("Individual Seoul residuals disagree with the aggregate holdout summary")
 
     prefix = args.output_prefix
     prefix.parent.mkdir(parents=True, exist_ok=True)
@@ -296,14 +316,19 @@ def main():
             prefix.parent / f"{prefix.name}-price-{label}.csv")
         if label == "overall":
             print(totals.to_string())
-    write_reference(
-        reference, prefix.parent / f"{prefix.name}-seoul-reference.json"
-    )
+    if reference is not None:
+        write_reference(
+            reference, prefix.parent / f"{prefix.name}-seoul-reference.json"
+        )
 
     print("\n=== SEOUL HOLDOUT SUMMARY ===")
     print(summary.round(3).to_string(index=False))
-    print("\nSaved four CSV reports, local individual Seoul residuals, "
-          "and public-safe aggregated reference JSON.", flush=True)
+    saved = "\nSaved four CSV reports, local individual Seoul residuals"
+    if reference is not None:
+        print(saved + ", and public-safe aggregated reference JSON.", flush=True)
+    else:
+        print(saved + f". No reference JSON: the test months end in {args.test_end}, not {TESTS[-1]}.",
+              flush=True)
 
 
 if __name__ == "__main__":

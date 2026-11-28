@@ -2587,6 +2587,7 @@ class SqlPlaceholderTest(unittest.TestCase):
         "train_seoul.py",
         "features.py",
         "fetch_macro.py",
+        "import_backtest.py",
         "lifecycle_admin.py",
         "lifecycle_check/__init__.py",
         "lifecycle_check/collect.py",

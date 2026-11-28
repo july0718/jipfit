@@ -547,12 +547,16 @@ class FreshVolumeTests(unittest.TestCase):
         self.assertEqual(db.execute("SELECT count(*) FROM district_refresh_runs").fetchone()[0], 0)
         connect = psycopg.connect
         with patch.object(refresh.psycopg, "connect", lambda **kw: connect(conninfo, **kw)):
-            refresh._schema_ready = False
-            refresh.ensure_schema()
+            for _ in range(2):
+                refresh._schema_ready = False
+                refresh.ensure_schema()
         refresh._schema_ready = False
         self.assertEqual(db.execute(
             "SELECT count(*) FROM information_schema.columns "
             "WHERE table_name='district_refresh_runs' AND column_name='slot_start'").fetchone()[0], 1)
+        self.assertEqual(db.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('forecast_backtest_runs', "
+            "'forecast_backtest_metrics', 'forecast_snapshots', 'forecast_outcomes')").fetchone()[0], 4)
 
 
 if __name__ == "__main__":
