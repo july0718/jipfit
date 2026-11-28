@@ -71,13 +71,37 @@ docker compose run --rm --no-deps -v "${audit}:/audit" api python -u train_seoul
 docker compose run --rm --no-deps -v "${audit}:/audit" api python -u evaluate_seoul_holdout.py --model /audit/seoul-2025-04.joblib --output-prefix /audit/holdout-2025-04
 ```
 
+**2-1. 공개 기준 자료 교체.** 공개 기준 자료(`seoul-forecast-reference.json`, 예상가 그래프의 오차 참고범위)를 방금 계산한 결과로 바꿉니다. 지금 DB(거래 정정·학습 제외 반영)로 다시 잰 값이므로 공개 자료도 이 값을 따릅니다. 이렇게 하면 4단계 `official` 가져오기의 비교도 통과하고, 성능 화면과 오차 참고범위가 같은 평가를 가리킵니다.
+
+먼저 바뀌는 값을 확인합니다(기간별 표본·MAE·Bias, 기존 → 새 값).
+
+```powershell
+$old = Get-Content frontend\public\metadata\seoul-forecast-reference.json -Raw | ConvertFrom-Json
+$new = Get-Content "$audit\holdout-2025-04-seoul-reference.json" -Raw | ConvertFrom-Json
+0..2 | ForEach-Object { $o = $old.horizons[$_]; $n = $new.horizons[$_]; "{0}m  n {1} -> {2}  MAE {3:N3} -> {4:N3}  Bias {5:N3} -> {6:N3}" -f $n.months, $o.sample_count, $n.sample_count, $o.mae_pp, $n.mae_pp, $o.bias_pp, $n.bias_pp }
+```
+
+값이 크게 달라졌으면(예: MAE가 1%p 넘게 차이) 바꾸기 전에 개발 담당과 원인을 확인합니다. 문제가 없으면 교체하고 검사합니다.
+
+```powershell
+Copy-Item "$audit\holdout-2025-04-seoul-reference.json" frontend\public\metadata\seoul-forecast-reference.json
+docker compose run --rm --no-deps -v "${PWD}/frontend/public/metadata:/check:ro" api python seoul_reference.py /check/seoul-forecast-reference.json
+```
+
+교체한 파일은 `backend`에 커밋합니다. 공개 사이트에는 `main` 병합 뒤 GitHub Actions가 배포하고, 이 PC의 화면(`web`)에는 `web`을 다시 빌드하면 반영됩니다.
+
+```powershell
+git add frontend/public/metadata/seoul-forecast-reference.json
+git commit -m "공개 기준 자료를 현재 DB로 다시 잰 2025-04 홀드아웃 결과로 교체"
+```
+
 **3. 확장 기간 평가 (추세 그래프).** 3개월은 2026-06, 6개월은 2026-03, 12개월은 2025-09 기준월까지 채점됩니다. 기본값이 아니므로 공개 참고범위 JSON은 만들지 않습니다.
 
 ```powershell
 docker compose run --rm --no-deps -v "${audit}:/audit" api python -u evaluate_seoul_holdout.py --model /audit/seoul-2025-04.joblib --output-prefix /audit/holdout-2025-04-trend --test-end 2026-06
 ```
 
-**4. 가져오기.** 공식 결과는 공개 JSON과 비교하므로 그 폴더를 읽기 전용으로 연결합니다.
+**4. 가져오기.** 공식 결과는 공개 JSON(2-1단계에서 교체한 파일)과 비교하므로 그 폴더를 읽기 전용으로 연결합니다.
 
 ```powershell
 docker compose run --rm --no-deps -v "${audit}:/audit" -v "${PWD}/frontend/public/metadata:/frontend/public/metadata:ro" api python import_backtest.py --prefix /audit/holdout-2025-04 --model /audit/seoul-2025-04.joblib --role official
@@ -91,10 +115,11 @@ docker compose run --rm --no-deps -v "${audit}:/audit" api python import_backtes
 
 ### 공식 결과가 거부될 때
 
-`official`은 이번에 계산한 3·6·12개월 서울 모델의 MAE·Bias가 `frontend/public/metadata/seoul-forecast-reference.json`과 1e-6 안에서 같아야 가져옵니다. 다르면 두 값을 출력하고 아무것도 쓰지 않습니다.
+`official`은 이번에 계산한 3·6·12개월 서울 모델의 MAE·Bias가 `frontend/public/metadata/seoul-forecast-reference.json`과 1e-6 안에서 같아야 가져옵니다. 다르면 두 값을 출력하고 아무것도 쓰지 않습니다. 성능 화면과 공개 오차 참고범위가 서로 다른 평가를 가리키지 않게 하는 장치입니다.
 
-- 공개 JSON은 2026-11-21에 만들었습니다. 그 뒤 거래 정정·해제·추가나 학습 제외 지정이 있었다면 값이 달라지는 것이 정상일 수 있습니다.
-- **허용폭을 넓히거나 공개 JSON을 바꾸지 말고**, 출력된 값을 개발 담당에게 전달합니다. `trend` 가져오기는 이 비교를 하지 않습니다. `official`이 없으면 요약·구별 표는 비어 있고 추세 그래프와 실시간 추적만 보입니다.
+- 2-1단계(공개 기준 자료 교체)를 건너뛰었으면 거부됩니다. 공개 JSON은 2026-11-21 DB로 만들었고, 그 뒤 거래 정정·해제·추가와 학습 제외 지정이 있었기 때문입니다. 2-1단계를 하고 다시 가져옵니다.
+- 2-1단계를 했는데도 거부되면, 교체한 파일이 `holdout-2025-04`가 아닌 다른 평가에서 나온 것입니다. 허용폭을 넓히지 말고 파일을 확인합니다.
+- `trend` 가져오기는 이 비교를 하지 않습니다. `official`이 없으면 요약·구별 표는 비어 있고 추세 그래프와 실시간 추적만 보입니다.
 
 ### 지수 자료가 부족할 때
 
