@@ -687,6 +687,14 @@ class ImportAndReportTests(DatabaseCase):
             prefix, model = evaluation_files(temp, **kwargs)
             return import_backtest.run(self.db, prefix, model, role, PUBLISHED)
 
+    def report(self):
+        from psycopg.rows import dict_row
+
+        from performance_report import load_performance
+
+        with self.psycopg.connect(self.conninfo, row_factory=dict_row) as db:
+            return load_performance(db, self.CURRENT)
+
     def test_importing_a_role_again_replaces_only_that_role(self):
         self.assertEqual(self.run_import("official"), 6 + 150 + 36)
         trend_months = tuple(str(m) for m in pd.period_range("2025-04", "2026-06", freq="M"))
@@ -728,12 +736,86 @@ class ImportAndReportTests(DatabaseCase):
         self.assertIn("Imported official: 192 rows", output.getvalue())
         self.assertIn(" 3m seoul MAE 7.634%p", output.getvalue())
 
+    def test_empty_tables_give_an_empty_report(self):
+        self.assertEqual(self.report(), {
+            "backtest": {"official": None, "trend": None},
+            "live": {"first_month": None, "latest_month": None, "snapshot_rows": 0, "by_horizon": [],
+                     "next_result": {}},
+            "current_model": self.CURRENT})
+
+    def test_the_report_aggregates_backtest_and_live_results(self):
+        self.run_import("official")
+        self.run_import("trend", months=("2025-04", "2025-05"))
+        self.home(GURO, 60, 84)
+        self.home(GANGNAM)
+        old, new = "a" * 64, "b" * 64
+        self.snapshot(GURO, "2026-12", sha=old)
+        self.snapshot(GURO, "2026-12", group=84, sha=old)
+        self.snapshot(GANGNAM, "2026-12", sha=old)
+        self.snapshot(GANGNAM, "2027-01", sha=new)
+        waiting = self.report()["live"]
+        self.assertEqual((waiting["first_month"], waiting["latest_month"], waiting["snapshot_rows"]),
+                         ("2026-12", "2027-01", 4))
+        self.assertEqual(waiting["next_result"], {"3": "2027-05", "6": "2027-08", "12": "2028-02"})
+        self.assertEqual([(r["horizon"], r["model_sha256"], r["months"], r["eligible"], r["scored"], r["mae_pp"],
+                           r["coverage_pct"]) for r in waiting["by_horizon"]],
+                         [(h, sha, 0, 0, 0, None, None) for h in (3, 6, 12) for sha in (old, new)])
+
+        for cid, group, predicted, actual in ((GURO, 60, 2.0, 5.0), (GURO, 84, 1.0, -3.0), (GANGNAM, 60, 4.0, None)):
+            self.db.execute("""INSERT INTO forecast_outcomes(month,complex_id,area_group,horizon,district,
+                model_sha256,predicted_pct,actual_pct) VALUES ('2026-12',%s,%s,3,'11530',%s,%s,%s)""",
+                            (cid, group, old, predicted, actual))
+        report = self.report()
+        live = report["live"]
+        self.assertEqual(live["next_result"], {"6": "2027-08", "12": "2028-02"})
+        row = next(r for r in live["by_horizon"] if r["horizon"] == 3 and r["model_sha256"] == old)
+        self.assertEqual(row, {"horizon": 3, "model_sha256": old, "months": 1, "eligible": 3, "scored": 2,
+                               "mae_pp": 3.5, "bias_pp": 0.5, "direction_pct": 50.0,
+                               "coverage_pct": 200 / 3, "flat_mae_pp": 4.0})
+        empty = next(r for r in live["by_horizon"] if r["horizon"] == 3 and r["model_sha256"] == new)
+        self.assertEqual((empty["eligible"], empty["mae_pp"]), (0, None))
+
+        official, trend = report["backtest"]["official"], report["backtest"]["trend"]
+        self.assertEqual([(r["horizon"], r["model"]) for r in official["by_horizon"]],
+                         [(h, m) for h in (3, 6, 12) for m in ("seoul", "flat")])
+        self.assertEqual(set(official["by_horizon"][0]), {"horizon", "model", "eligible", "scored", "mae_pp",
+                                                          "bias_pp", "direction_pct", "coverage_pct"})
+        self.assertEqual(len(official["by_district"]), 150)
+        first = official["by_district"][0]
+        self.assertEqual((first["district"], first["name"], first["horizon"], first["model"]),
+                         ("11110", "종로구", 3, "seoul"))
+        self.assertNotIn("by_month", official)
+        self.assertEqual([(r["month"], r["horizon"], r["model"]) for r in trend["by_month"][:3]],
+                         [("2025-04", 3, "seoul"), ("2025-04", 3, "flat"), ("2025-04", 6, "seoul")])
+        self.assertEqual((trend["test_end"], official["test_end"], official["as_of"]),
+                         ("2025-05", "2025-09", "2026-11"))
+        # Aggregates only: nothing in the body names a complex.
+        body = json.dumps(report, default=str, ensure_ascii=False)
+        for secret in (GURO, GANGNAM, "complex", "시험동"):
+            self.assertNotIn(secret, body)
+
+    @unittest.skipUnless(installed("fastapi", "sklearn"), "FastAPI and scikit-learn are required")
+    def test_the_route_serves_the_report(self):
+        from fastapi.encoders import jsonable_encoder
+        from psycopg.rows import dict_row
+
+        import main
+
+        connect = self.psycopg.connect
+        with patch.object(main, "connect", lambda: connect(self.conninfo, row_factory=dict_row)), \
+             patch.dict(os.environ, {FLAG: "1"}):
+            body = jsonable_encoder(main.performance())
+        self.assertEqual(set(body), {"backtest", "live", "current_model"})
+        self.assertEqual(body["current_model"], {**inference.model_fingerprint(), "indexed_reference": True})
+        route = next(r for r in main.app.routes if getattr(r, "path", None) == "/api/performance")
+        self.assertEqual(route.methods, {"GET"})
+
 
 class PackagingTests(unittest.TestCase):
     def test_the_image_holds_the_new_files(self):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         copied = " ".join(line for line in dockerfile.splitlines() if line.startswith("COPY "))
-        for name in ("forecast_tracking.py", "import_backtest.py",
+        for name in ("forecast_tracking.py", "import_backtest.py", "performance_report.py",
                      "db/forecast_performance.sql", "evaluate_seoul_holdout.py", "train_seoul.py"):
             self.assertIn(name, copied.split())
 

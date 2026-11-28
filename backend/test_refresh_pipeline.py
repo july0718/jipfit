@@ -2589,6 +2589,7 @@ class SqlPlaceholderTest(unittest.TestCase):
         "fetch_macro.py",
         "forecast_tracking.py",
         "import_backtest.py",
+        "performance_report.py",
         "lifecycle_admin.py",
         "lifecycle_check/__init__.py",
         "lifecycle_check/collect.py",

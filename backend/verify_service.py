@@ -34,10 +34,13 @@ def verify(base, district=GWANGJIN):
             raise ValueError(f"{path} connection failed: {exc.reason}") from None
 
     failures = []
-    for path in ("/", "/app.js", "/config.js", "/style.css", "/api/account"):
+    for path in ("/", "/app.js", "/config.js", "/style.css", "/api/account", "/api/performance"):
         try:
             if path == "/api/account":
                 require(fetch(path)["username"] is None, "Expected guest account")
+            elif path == "/api/performance":
+                body = fetch(path)
+                require({"backtest", "live", "current_model"} <= set(body), "Performance report keys missing")
             else:
                 content = fetch(path, raw=True)
                 if path == "/":
