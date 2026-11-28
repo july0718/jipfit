@@ -511,6 +511,22 @@ class SnapshotTests(DatabaseCase):
         self.assertGreater(again[0]["updated_at"], november[0]["updated_at"])
         self.assertEqual(self.rows("2026-10"), october)
 
+    def test_a_group_that_leaves_the_current_inputs_leaves_the_current_snapshot(self):
+        self.model_input(GURO, "2026-10", group=84)
+        self.assertEqual(self.record(self.OLD), 3)
+        self.db.execute("DELETE FROM model_inputs WHERE complex_id=%s AND area_group=84", (GURO,))
+        self.assertEqual(self.record(self.OLD), 2)
+        self.assertEqual([(r["complex_id"], r["area_group"]) for r in self.rows("2026-10")],
+                         [(GANGNAM, 60), (GURO, 60)])
+
+        # Once a month is finished its rows stay, even when that month's inputs change later.
+        self.model_input(GANGNAM, "2026-11")
+        self.model_input(GURO, "2026-11")
+        self.record(self.NEW)
+        self.db.execute("DELETE FROM model_inputs WHERE month='2026-10'")
+        self.record(self.NEW)
+        self.assertEqual(len(self.rows("2026-10")), 2)
+
     def test_each_district_follows_its_own_current_month(self):
         self.model_input(GANGNAM, "2026-11")
         self.record(self.NEW)

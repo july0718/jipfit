@@ -89,7 +89,7 @@ test("the trend table lists each month with its three horizons", () => {
 
 test("the live section says whether recording, waiting or scored", () => {
   const empty = {first_month: null, by_horizon: [], next_result: {}};
-  assert.equal(liveStatus(empty), "다음 달부터 예측을 기록합니다.");
+  assert.equal(liveStatus(empty), "다음 일간 갱신(매일 06:00)부터 예측을 기록합니다.");
   assert.equal(hasLiveResults(empty), false);
   const waiting = {first_month: "2026-12", next_result: {3: "2027-05"}, by_horizon: [{horizon: 3, eligible: 0}]};
   assert.equal(liveStatus(waiting), "2026-12부터 기록 중 · 첫 3개월 결과 2027-05");

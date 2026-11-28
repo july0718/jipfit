@@ -107,7 +107,7 @@ export function trendChart(byMonth, {width = 480, height = 220, left = 44, right
 export const hasLiveResults = live => live.by_horizon.some(row => row.eligible > 0);
 
 export function liveStatus(live) {
-  if (!live.first_month) return "다음 달부터 예측을 기록합니다.";
+  if (!live.first_month) return "다음 일간 갱신(매일 06:00)부터 예측을 기록합니다.";
   const next = live.next_result["3"];
   return live.first_month + "부터 기록 중" + (next ? " · 첫 3개월 결과 " + next : "");
 }

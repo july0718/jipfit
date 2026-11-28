@@ -63,6 +63,16 @@ def save_snapshots(db, model, fingerprint):
                 indexed_reference = EXCLUDED.indexed_reference, model_sha256 = EXCLUDED.model_sha256,
                 model_cutoff = EXCLUDED.model_cutoff, updated_at = now()
         """, values)
+        # A group that left this month's inputs (deleted, merged, no longer predictable) is no longer served.
+        cursor.execute("""
+            DELETE FROM forecast_snapshots s
+            USING district_input_months d
+            WHERE s.month = d.month AND split_part(s.complex_id, ' ', 2) = d.district
+              AND NOT EXISTS (SELECT 1 FROM model_inputs m
+                              JOIN area_groups a ON a.complex_id = m.complex_id AND a.area_group = m.area_group
+                              WHERE m.month = s.month AND m.complex_id = s.complex_id
+                                AND m.area_group = s.area_group)
+        """)
     return len(values)
 
 
