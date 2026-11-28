@@ -10,6 +10,7 @@ import psycopg
 
 from districts import DISTRICTS, GWANGJIN
 from evaluate_districts import audit_panel, train
+from features import valid_trades
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
 
@@ -30,7 +31,7 @@ def read_trades(db, code, district, cutoff):
         """, (district, TRADE_START.start_time.date(), (cutoff - 1).start_time.date()))
     rows = pd.DataFrame(cursor.fetchall(), columns=[column.name for column in cursor.description])
     dates = pd.to_datetime(rows.contract_date)
-    valid = rows.built.between(1, dates.dt.year) & rows.area.gt(0) & rows.price_manwon.gt(0)
+    valid = valid_trades(rows, dates)
     print(f"{code}: {len(rows):,} source trades, {(~valid).sum():,} excluded (year/area/price)", flush=True)
     rows = rows.loc[valid].copy()
     rows["period"] = dates.loc[valid].dt.to_period("M")

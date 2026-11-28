@@ -6,6 +6,7 @@ import { districtOf, invalidateHomesCache, readDistricts, readHomes, readTrades 
 import { districtNames } from "./mapData";
 import Account from "./Account";
 import DistrictMap from "./DistrictMap";
+import Performance from "./Performance";
 
 import { EMPTY_RANGES, matchingComplex, changePercent, pricePerPyeong } from "./housingAnalysis.mjs";
 
@@ -210,6 +211,7 @@ function App() {
   const [error, setError] = useState("");
   const [compared, setCompared] = useState([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [performanceOpen, setPerformanceOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const saved = compared.find(item => item.complex_id === home?.complex_id);
   function removeCompared(item) {
@@ -354,8 +356,9 @@ function App() {
   const page = Math.min(listPage, pageCount - 1);
 
   return <>
-    <header><div className="brand">집핏</div><span>서울 아파트</span><button className="open-compare" onClick={() => setCompareOpen(true)}>단지 비교 ({compared.length}/{MAX_COMPARED})</button></header>
+    <header><div className="brand">집핏</div><span>서울 아파트</span><div className="header-actions"><button className="open-compare" onClick={() => setCompareOpen(true)}>단지 비교 ({compared.length}/{MAX_COMPARED})</button><button className="open-performance" onClick={() => setPerformanceOpen(true)}>예측 성능</button></div></header>
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared} close={() => setCompareOpen(false)}/>}
+    {performanceOpen && <Performance close={() => setPerformanceOpen(false)}/>}
     <main><h1>아파트 매매가 예측</h1><Account home={home} homes={homes} resolveHome={resolveHome} onSelect={selectSaved} compared={compared} horizon={horizon}
       onOpenComparison={openSavedComparison}/><label>지역<select value={district} onChange={e => { setDistrict(e.target.value); setViewport(null); setAll(false); pending.current?.abort(); setHome(null); setData(null); setError(""); }}>
         {Array.from(new Set(["광진구", ...districts.map(item => item.name)])).sort((a,b) => a.localeCompare(b,"ko")).map(name =>

@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from districts import DISTRICTS, GWANGJIN
-from features import build_inputs
+from features import build_inputs, monthly_ppm, target_ppm
 from joint_model import HORIZONS, JointCurve
 from molit import fetch_month
 
@@ -48,14 +48,13 @@ def historical_trades(code, first, last, cache):
 def audit_panel(trades, macro, origins):
     trades["ppm"] = trades.price_manwon / trades.area
     keys = ["complex_id", "area_group"]
-    monthly = trades.groupby(keys + ["period"]).ppm.median().unstack("period")
+    monthly = monthly_ppm(trades)
     frames = []
     for origin in origins:
         history = trades.loc[trades.period.between(origin - 19, origin - 2)]
         rows = build_inputs(history, origin, macro).set_index(keys)
         for horizon in HORIZONS:
-            end = origin + int(horizon)
-            target = monthly.reindex(columns=pd.period_range(end - 2, end, freq="M")).median(axis=1)
+            target = target_ppm(monthly, origin + int(horizon))
             rows[f"y{horizon}"] = np.log(target.reindex(rows.index)) - rows.log_current
         frames.append(rows.reset_index())
     return pd.concat(frames, ignore_index=True)

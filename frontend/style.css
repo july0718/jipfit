@@ -80,3 +80,20 @@ thead th { color:#51645e; font-size:14px; }
 .facility-details { display:grid; grid-template-columns:auto 1fr; gap:.4rem .8rem; margin:.5rem 0; }
 .facility-details dd { margin:0; }
 .facility-marker { display:block; width:max-content; padding:3px 6px; border:1px solid #644425; background:#fff8de; color:#402919; border-radius:5px; }
+
+.header-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-left:auto; }
+.open-performance { color:#123e36; background:#fff; }
+.performance-dialog { width: min(900px, 94vw); max-width: 94vw; max-height: 88vh; padding: clamp(14px, 3vw, 30px); border: 0; border-radius: 14px; color: #172f2b; }
+.performance-dialog::backdrop { background: rgb(10 28 24 / 48%); }
+.performance-dialog h3 { margin: 24px 0 8px; font-size: 18px; }
+.performance-dialog select { margin-left: 8px; padding: 6px; font: inherit; }
+.performance-scroll { overflow-x: auto; margin: 8px 0; }
+.performance-scroll table { min-width: 28rem; white-space: nowrap; }
+.performance-scroll th, .performance-scroll td { padding: 8px 6px; }
+.performance-scroll caption { margin-top: 0; font-size: 15px; }
+.performance-scroll thead button { border: 0; padding: 2px 0; font-weight: 700; }
+.performance-dialog summary { cursor: pointer; margin: 8px 0; }
+.performance-terms { margin-top: 20px; }
+.performance-terms dt { font-weight: 700; margin-top: 8px; }
+.performance-terms dd { margin: 0; color: #51645e; }
+@media(max-width:560px) { header { flex-wrap:wrap; gap:8px 12px; } .header-actions button { font-size:14px; } }

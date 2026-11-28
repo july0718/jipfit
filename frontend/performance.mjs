@@ -1,0 +1,113 @@
+// Pure calculations of the "예측 성능" dialog: formatting, table rows, sorting and chart coordinates.
+export const HORIZONS = [3, 6, 12];
+export const DEFAULT_SORT = {key: "mae_pp", ascending: true};
+const EMPTY = "—";
+
+export async function readReport(signal) {
+  const response = await fetch("/api/performance", {signal, cache: "no-store"});
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(typeof error.detail === "string" ? error.detail : "서버에 연결할 수 없습니다.");
+  }
+  return response.json();
+}
+
+const missing = value => value === null || value === undefined || !Number.isFinite(Number(value));
+
+function oneDecimal(value) {
+  const text = Number(value).toFixed(1);
+  return text === "-0.0" ? "0.0" : text;
+}
+
+export const formatPp = value => missing(value) ? EMPTY : oneDecimal(value) + "%p";
+export const formatPercent = value => missing(value) ? EMPTY : oneDecimal(value) + "%";
+export const formatCount = value => missing(value) ? EMPTY : Number(value).toLocaleString("ko-KR");
+
+// One row per horizon: the model's figures beside the MAE of leaving the price unchanged.
+export function summaryRows(byHorizon) {
+  return HORIZONS.map(horizon => {
+    const find = model => byHorizon.find(row => row.horizon === horizon && row.model === model);
+    const seoul = find("seoul");
+    return {
+      horizon,
+      scored: seoul?.scored ?? null,
+      mae_pp: seoul?.mae_pp ?? null,
+      bias_pp: seoul?.bias_pp ?? null,
+      direction_pct: seoul?.direction_pct ?? null,
+      coverage_pct: seoul?.coverage_pct ?? null,
+      flat_mae_pp: find("flat")?.mae_pp ?? null
+    };
+  });
+}
+
+export const districtRows = (byDistrict, horizon) =>
+  byDistrict.filter(row => row.horizon === horizon && row.model === "seoul");
+
+export const nextSort = (current, key) =>
+  current.key === key ? {key, ascending: !current.ascending} : {key, ascending: true};
+
+// Missing values stay at the bottom in both directions; equal values keep the district name order.
+export function sortRows(rows, {key, ascending}) {
+  const byName = (a, b) => a.name.localeCompare(b.name, "ko");
+  return [...rows].sort((a, b) => {
+    if (key === "name") return ascending ? byName(a, b) : byName(b, a);
+    const left = missing(a[key]), right = missing(b[key]);
+    if (left || right) return left - right || byName(a, b);
+    return (ascending ? a[key] - b[key] : b[key] - a[key]) || byName(a, b);
+  });
+}
+
+export function monthNumber(month) {
+  const [year, value] = month.split("-").map(Number);
+  return year * 12 + value - 1;
+}
+
+const seoulMonths = byMonth => byMonth.filter(row => row.model === "seoul" && !missing(row.mae_pp));
+
+export function trendTable(byMonth) {
+  const rows = seoulMonths(byMonth);
+  return [...new Set(rows.map(row => row.month))].sort().map(month => ({
+    month,
+    values: HORIZONS.map(h => rows.find(row => row.month === month && row.horizon === h)?.mae_pp ?? null)
+  }));
+}
+
+// Coordinates of the monthly MAE lines. The x axis is proportional to calendar months and the y axis
+// starts at zero; a line breaks where a month has no value.
+export function trendChart(byMonth, {width = 480, height = 220, left = 44, right = 30, top = 12, bottom = 28} = {}) {
+  const rows = seoulMonths(byMonth);
+  if (!rows.length) return null;
+  const numbers = rows.map(row => monthNumber(row.month));
+  const first = Math.min(...numbers), last = Math.max(...numbers);
+  const largest = Math.max(...rows.map(row => row.mae_pp));
+  const step = [0.5, 1, 2, 5, 10, 20, 50, 100].find(size => size * 4 >= largest) ?? Math.ceil(largest / 4);
+  const high = Math.max(step, Math.ceil(largest / step) * step);
+  const x = number => first === last ? (left + width - right) / 2
+    : left + (number - first) / (last - first) * (width - left - right);
+  const y = value => height - bottom - value / high * (height - top - bottom);
+  const months = trendTable(byMonth).map(row => row.month);
+  const every = Math.ceil(months.length / 5);
+  return {
+    width, height, left, right,
+    yTicks: Array.from({length: Math.round(high / step) + 1}, (_, i) => ({value: i * step, y: y(i * step)})),
+    // Labels count back from the latest month, so it is always named.
+    xTicks: months.filter((_, i) => (months.length - 1 - i) % every === 0)
+      .map(month => ({month, x: x(monthNumber(month))})),
+    series: HORIZONS.map(horizon => {
+      const points = rows.filter(row => row.horizon === horizon)
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map(row => ({month: row.month, value: row.mae_pp, x: x(monthNumber(row.month)), y: y(row.mae_pp)}));
+      const segments = points.slice(1).map((point, i) => [points[i], point])
+        .filter(([from, to]) => monthNumber(to.month) - monthNumber(from.month) === 1);
+      return {horizon, points, segments};
+    })
+  };
+}
+
+export const hasLiveResults = live => live.by_horizon.some(row => row.eligible > 0);
+
+export function liveStatus(live) {
+  if (!live.first_month) return "다음 일간 갱신(매일 06:00)부터 예측을 기록합니다.";
+  const next = live.next_result["3"];
+  return live.first_month + "부터 기록 중" + (next ? " · 첫 3개월 결과 " + next : "");
+}

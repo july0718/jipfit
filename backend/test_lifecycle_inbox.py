@@ -409,7 +409,9 @@ class DailyWorkerTests(unittest.TestCase):
                 patch.object(refresh, "seed_facilities", step("seed")),
                 patch.object(refresh, "refresh_facility_sources", step("facilities")),
                 patch.object(refresh, "apply_lifecycle_inbox", step("inbox", ["lifecycle:b"])),
-                patch.object(refresh, "sync_facilities", step("sync", ["facilities:sync"])))
+                patch.object(refresh, "sync_facilities", step("sync", ["facilities:sync"])),
+                patch.object(refresh, "snapshot_forecasts", step("snapshot")),
+                patch.object(refresh, "evaluate_forecast_outcomes", step("outcomes")))
 
     def test_a_single_run_applies_the_inbox_after_the_updates(self):
         calls = []
@@ -419,7 +421,8 @@ class DailyWorkerTests(unittest.TestCase):
             self.addCleanup(item.stop)
         with self.assertRaises(SystemExit) as raised:
             refresh.run_once(["11530"], metadata_dir=Path("m"))
-        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "facilities", "inbox", "sync"])
+        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "facilities", "inbox", "sync",
+                                 "snapshot", "outcomes"])
         self.assertIn("lifecycle:b, facilities:sync", str(raised.exception))
 
     def test_the_daily_job_applies_the_inbox_and_the_monthly_job_does_not(self):
@@ -450,7 +453,7 @@ class DailyWorkerTests(unittest.TestCase):
         refresh.main()
         with self.assertRaises(Stop):
             jobs["daily-refresh"]()
-        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "inbox", "sync",
+        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "inbox", "sync", "snapshot", "outcomes",
                                  ["lifecycle:b", "facilities:sync"]])
         calls.clear()
         with self.assertRaises(Stop):
@@ -458,6 +461,8 @@ class DailyWorkerTests(unittest.TestCase):
         self.assertIn("facilities", calls)
         self.assertNotIn("inbox", calls)
         self.assertNotIn("sync", calls)
+        self.assertNotIn("snapshot", calls)
+        self.assertNotIn("outcomes", calls)
 
 
 class PackagingTests(unittest.TestCase):

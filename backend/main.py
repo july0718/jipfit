@@ -12,7 +12,8 @@ from districts import DISTRICTS
 from facilities import SOURCES as FACILITY_SOURCES
 
 from complex_list import load_home_rows
-from inference import forecast, load_model
+from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint
+from performance_report import load_performance
 
 
 @asynccontextmanager
@@ -24,7 +25,9 @@ async def lifespan(app):
         db.execute((Path(__file__).parent / "db/trade_revisions.sql").read_text(encoding="utf-8"))
         db.execute((Path(__file__).parent / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
         db.execute((Path(__file__).parent / "db/user_accounts.sql").read_text(encoding="utf-8"))
+        db.execute((Path(__file__).parent / "db/forecast_performance.sql").read_text(encoding="utf-8"))
     app.state.model = load_model()
+    model_fingerprint()  # Read together with the model, so both describe the same file.
     yield
 
 
@@ -44,6 +47,12 @@ def health():
     with connect() as db:
         db.execute("SELECT 1")
     return {"status": "ok"}
+
+
+@app.get("/api/performance")
+def performance():
+    with connect() as db:
+        return load_performance(db, {**model_fingerprint(), "indexed_reference": indexed_reference_enabled()})
 
 
 @app.get("/api/districts")

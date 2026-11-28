@@ -56,6 +56,8 @@ services:
       db:
         condition: service_healthy
     environment:
+      # Same default as the api: the daily forecast snapshot records what the site serves.
+      JIPFIT_INDEXED_REFERENCE: ${JIPFIT_INDEXED_REFERENCE:-0}
       PGHOST: db
       PGPORT: 5432
       PGDATABASE: jipfit

@@ -55,6 +55,9 @@ IDENTITY_TABLES = {"trades", "complex_lifecycle_quarantine", "refresh_identity_p
 # Archives written before these tables were listed stay restorable. complex_facilities holds derived rows
 # that the next facility sync rebuilds.
 ADDED_TABLES = {"complex_facilities"}
+# Records of forecasts already served and how they turned out (forecast_tracking.py). They are history, not
+# part of the complex, so they are neither archived nor deleted.
+KEPT_TABLES = {"forecast_snapshots", "forecast_outcomes"}
 
 
 def read_targets(path):
@@ -89,7 +92,7 @@ def parameters(condition, ids):
 
 def refuse_unlisted_tables(db, ids):
     """Stop when a table this script does not archive still refers to a target."""
-    listed = {name for name, _ in TABLES} | {"complex_exclusions"}
+    listed = {name for name, _ in TABLES} | {"complex_exclusions"} | KEPT_TABLES
     columns = db.execute("""
         SELECT c.table_name, c.column_name FROM information_schema.columns c
         JOIN information_schema.tables t USING (table_schema, table_name)
