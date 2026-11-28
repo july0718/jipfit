@@ -46,6 +46,8 @@ import refresh
 import refresh_metadata
 
 KST = timezone(timedelta(hours=9))
+# A fixed daytime clock: before 06:00 the refresh slot (and its day) is the previous day's.
+FIXED_NOW = datetime(2026, 11, 25, 10, 0, tzinfo=KST)
 
 # psycopg3 treats every % in a query as a placeholder; only these forms are valid.
 _BAD_PCT = re.compile(r"%(?![sbt%(])")
@@ -1706,7 +1708,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         self.assertNotIn(42, cur.missing)
 
     def test_publish_pending_survives_macro_failure_and_is_consumed_on_retry(self):
-        now = datetime.now(KST)
+        now = FIXED_NOW
         today = now.date()
         slot_start = refresh.refresh_slot_start(now)
         month = pd.Period(today, freq="M") - 2
@@ -1781,7 +1783,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         self.assertEqual(refresh.replay_reason(OSError("network")), "OSError")
 
     def test_failed_old_approval_does_not_block_daily_window(self):
-        now = datetime.now(KST)
+        now = FIXED_NOW
         today = now.date()
         slot_start = refresh.refresh_slot_start(now)
         anchor = pd.Period(today, freq="M")
@@ -1934,7 +1936,7 @@ class ApprovalIsolationTests(unittest.TestCase):
             self.assertEqual(db.ran("INSERT INTO refresh_publish_pending"), [])
 
     def test_out_of_window_same_day_approval_accumulates_publish_pending(self):
-        now = datetime.now(KST)
+        now = FIXED_NOW
         today = now.date()
         slot_start = refresh.refresh_slot_start(now)
         old_month = pd.Period(today, freq="M") - 30
@@ -1957,7 +1959,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         self.assertEqual(publishing.ran("INSERT INTO district_refresh_runs"), [(self.DISTRICT, today, 2, 1, 7, slot_start)])
 
     def test_previous_day_publish_pending_is_credited_to_its_own_day(self):
-        now = datetime.now(KST)
+        now = FIXED_NOW
         today = now.date()
         slot_start = refresh.refresh_slot_start(now)
         yesterday = today - timedelta(days=1)
@@ -1981,7 +1983,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         self.assertIn((self.DISTRICT, today, 1, 0, 7, slot_start), runs)
 
     def test_checkpoint_publish_rereads_checkpoint_and_pending_under_lock(self):
-        now = datetime.now(KST)
+        now = FIXED_NOW
         today = now.date()
         slot_start = refresh.refresh_slot_start(now)
         prev_ts = now - timedelta(days=2)
