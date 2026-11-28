@@ -35,6 +35,8 @@ TABLES = (
     ("area_groups", TARGET),
     ("complex_training_exclusions", TARGET),
     ("complex_facilities", TARGET),
+    ("complex_unit_types", TARGET),
+    ("complex_supply_checks", TARGET),
     ("complex_lifecycle_state", TARGET),
     ("complex_lifecycle_results", TARGET),
     ("complex_lifecycle_quarantine", TARGET),
@@ -53,8 +55,8 @@ TABLES = (
 )
 IDENTITY_TABLES = {"trades", "complex_lifecycle_quarantine", "refresh_identity_period_decisions"}
 # Archives written before these tables were listed stay restorable. complex_facilities holds derived rows
-# that the next facility sync rebuilds.
-ADDED_TABLES = {"complex_facilities"}
+# that the next facility sync rebuilds; the supply tables are rebuilt by supply_areas.py sync.
+ADDED_TABLES = {"complex_facilities", "complex_unit_types", "complex_supply_checks"}
 # Records of forecasts already served and how they turned out (forecast_tracking.py). They are history, not
 # part of the complex, so they are neither archived nor deleted.
 KEPT_TABLES = {"forecast_snapshots", "forecast_outcomes"}
@@ -186,8 +188,9 @@ def delete(db, targets, archive, today, *, dry=False):
 def restore(db, archive, *, dry=False):
     document = json.loads(Path(archive).read_text(encoding="utf-8"))
     listed = {name for name, _ in TABLES}
-    if document.get("version") != ARCHIVE_VERSION or set(document.get("tables", ())) not in (
-            listed, listed - ADDED_TABLES):
+    archived = set(document.get("tables", ()))
+    # An archive holds every listed table, except added ones it may predate.
+    if document.get("version") != ARCHIVE_VERSION or not listed - ADDED_TABLES <= archived <= listed:
         raise ValueError("지원하지 않는 보관 파일입니다")
     ids = sorted(document["targets"])
     with db.transaction(force_rollback=dry):

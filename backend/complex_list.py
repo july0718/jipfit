@@ -1,6 +1,7 @@
 from math import expm1, isfinite
 
 from inference import HORIZONS, load_model, predict_growth
+from unit_types import group_pyeongs, pyeong, supply_statuses
 
 
 def load_home_rows(db, *, district=None, include_sort=True, model=None):
@@ -32,11 +33,16 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     # The latest valid trade of each area group: its price, contract date and recorded exclusive area all
     # describe the same trade, so a marker never pairs one trade's price with another's date or area.
     last_trades = {(r["complex_id"], r["area_group"]): r for r in db.execute("""
-        SELECT DISTINCT ON (complex_id, area_group) complex_id, area_group, price_manwon, contract_date, area
-        FROM trades
-        WHERE NOT is_cancelled AND (%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)
-        ORDER BY complex_id, area_group, contract_date DESC, trade_id DESC
+        SELECT DISTINCT ON (t.complex_id, t.area_group) t.complex_id, t.area_group, t.price_manwon,
+               t.contract_date, t.area, u.supply_area
+        FROM trades t
+        LEFT JOIN complex_unit_types u ON u.complex_id = t.complex_id AND u.exclusive_area = round(t.area, 2)
+        WHERE NOT t.is_cancelled AND (%s::text IS NULL OR split_part(t.complex_id, ' ', 2) = %s)
+        ORDER BY t.complex_id, t.area_group, t.contract_date DESC, t.trade_id DESC
     """, scope)}
+    district_filter = "(%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)"
+    group_pyeong = group_pyeongs(db, district_filter, scope)
+    statuses = supply_statuses(db, district_filter, scope)
     inputs = db.execute("""
         SELECT m.* FROM model_inputs m
         JOIN district_input_months d ON d.district=split_part(m.complex_id,' ',2) AND m.month=d.month
@@ -64,6 +70,10 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         row["marker_price_manwon"] = price if priced else None
         row["last_contract_date"] = last.get("contract_date") if priced else None
         row["last_area"] = last.get("area") if priced else None
+        row["last_supply_area"] = last.get("supply_area") if priced else None
+        row["last_pyeong"] = pyeong(row["last_supply_area"])
+        row["pyeong_min"], row["pyeong_max"] = group_pyeong.get(key, (None, None))
+        row["supply_status"] = statuses.get(cid)
         stat = stats.get(cid, {})
         row.update(trade_count=stat.get("trade_count", 0), last_trade=stat.get("last_trade"),
                    returns=returns.get(key, {}), sort_returns=sort_returns.get(cid, {}))

@@ -436,6 +436,13 @@ class DeleteTests(unittest.TestCase):
         self.assertEqual([q.split()[2] for q, _ in db.queries("INSERT INTO")],
                          [name for name, _ in reversed(dc.TABLES) if name != "complex_facilities"])
         self.assertTrue(db.queries("DELETE FROM complex_exclusions"))
+        # One written after the facility table but before the supply-area tables.
+        supply = ("complex_unit_types", "complex_supply_checks")
+        db = ScriptedDB()
+        with patch("builtins.print"):
+            dc.restore(db, self.archive_file(without=supply))
+        self.assertEqual([q.split()[2] for q, _ in db.queries("INSERT INTO")],
+                         [name for name, _ in reversed(dc.TABLES) if name not in supply])
 
     def test_any_other_difference_in_the_archived_tables_is_refused(self):
         for difference in ({"without": ("trades",)}, {"without": ("complex_facilities", "trades")},

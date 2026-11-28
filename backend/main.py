@@ -14,6 +14,7 @@ from facilities import SOURCES as FACILITY_SOURCES
 from complex_list import load_home_rows
 from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint
 from performance_report import load_performance
+from unit_types import group_pyeongs, pyeong, supply_statuses
 
 
 @asynccontextmanager
@@ -107,6 +108,16 @@ def complex_detail(complex_id: str = Query(min_length=1)):
             SELECT area_group, representative_area FROM area_groups
             WHERE complex_id = %s ORDER BY area_group
         """, (complex_id,)).fetchall()
+        pyeongs = group_pyeongs(db, "complex_id = %s", (complex_id,))
+        for group in detail["area_groups"]:
+            group["pyeong_min"], group["pyeong_max"] = pyeongs.get((complex_id, group["area_group"]), (None, None))
+        detail["supply_status"] = supply_statuses(db, "complex_id = %s", (complex_id,)).get(complex_id)
+        detail["unit_types"] = [
+            {**row, "pyeong": pyeong(row["supply_area"]), "area_group": int(round(float(row["exclusive_area"]) / 5)) * 5}
+            for row in db.execute("""
+                SELECT exclusive_area, supply_area, units FROM complex_unit_types
+                WHERE complex_id = %s ORDER BY exclusive_area
+            """, (complex_id,)).fetchall()]
         exists = db.execute("SELECT to_regclass('refresh_runs') AS runs").fetchone()["runs"]
         detail["last_sync_at"] = (db.execute(
             "SELECT max(finished_at) AS ts FROM refresh_runs"
@@ -121,12 +132,16 @@ def complex_detail(complex_id: str = Query(min_length=1)):
 @app.get("/api/trades")
 def list_trades(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)):
     with connect() as db:
-        return db.execute("""
-            SELECT contract_date, area, floor, price_manwon, is_cancelled
-            FROM trades
-            WHERE complex_id = %s AND area_group = %s
-            ORDER BY contract_date DESC, trade_id DESC
+        rows = db.execute("""
+            SELECT t.contract_date, t.area, t.floor, t.price_manwon, t.is_cancelled, u.supply_area
+            FROM trades t
+            LEFT JOIN complex_unit_types u ON u.complex_id = t.complex_id AND u.exclusive_area = round(t.area, 2)
+            WHERE t.complex_id = %s AND t.area_group = %s
+            ORDER BY t.contract_date DESC, t.trade_id DESC
         """, (complex_id, area_group)).fetchall()
+        for row in rows:
+            row["pyeong"] = pyeong(row["supply_area"])
+        return rows
 
 
 @app.get("/api/predict")

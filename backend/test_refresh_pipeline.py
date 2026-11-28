@@ -1622,7 +1622,7 @@ class RefreshPipelineTests(unittest.TestCase):
                  "latitude": 37.5, "longitude": 127.0, "area_group": g, "representative_area": g - 0.5,
                  "predictable": True, "demolition_confirmed": False} for g in (60, 85)]),
             ("SELECT complex_id, count(*)", []),
-            ("SELECT DISTINCT ON (complex_id, area_group)", []),
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
             ("SELECT m.* FROM model_inputs", [{"complex_id": cid, "area_group": 60}, {"complex_id": cid, "area_group": 85}]),
         ])
         rates = [[math.log(1.01), math.log(1.02), math.log(1.03)], [math.log(0.99), math.log(0.98), math.log(0.97)]]
@@ -3510,7 +3510,7 @@ class RefreshDesignAcceptanceTests(unittest.TestCase):
                 },
             ]),
             ("SELECT complex_id, count(*)", [{"complex_id": cid_a, "trade_count": 12, "last_trade": date(2026, 10, 10)}]),
-            ("SELECT DISTINCT ON (complex_id, area_group)", [{"complex_id": cid_a, "area_group": 85, "price_manwon": 120000,
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", [{"complex_id": cid_a, "area_group": 85, "price_manwon": 120000,
                                                              "contract_date": date(2026, 10, 10), "area": 84.97}]),
             ("SELECT m.* FROM model_inputs", []),
         ])
