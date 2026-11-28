@@ -25,7 +25,7 @@ updater의 월간 작업이 매달 1일 06:00(KST)에 K-apt 갱신과 검증 메
 | `batches/monthly-<날짜>/` | `manifest.json`, `results.jsonl`, `proposals.jsonl`, `fingerprints.json` | 영구 |
 | `reports/monthly-<날짜>/` | `report.md`, `auto_confirmed.csv`, `review.csv`, `holds.csv` | 영구 |
 
-`reference/`와 DB의 `complex_lifecycle_*` 표는 다음 달 판정의 기준이므로 함께 백업합니다.
+`reference/`와 DB의 `complex_lifecycle_*` 표는 다음 달 판정의 기준이므로 함께 백업합니다. 저장소 루트의 `backup.ps1`이 둘을 한 폴더에 묶습니다([백업과 복원](backup.md)).
 
 ## 설정 (`.env`)
 
