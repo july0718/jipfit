@@ -17,6 +17,21 @@ def is_in_input_window(month, anchor):
     return first <= month <= last
 
 
+def valid_trades(rows, dates):
+    """Rows the training data keeps: built by the contract year, with a positive area and price."""
+    return rows.built.between(1, dates.dt.year) & rows.area.gt(0) & rows.price_manwon.gt(0)
+
+
+def monthly_ppm(trades):
+    """Median price per ㎡ of each (complex, area group), one column per contract month."""
+    return trades.groupby(["complex_id", "area_group", "period"]).ppm.median().unstack("period")
+
+
+def target_ppm(monthly, end):
+    """Realized price per ㎡ of the target ending in ``end``: the median of its three monthly medians."""
+    return monthly.reindex(columns=pd.period_range(end - 2, end, freq="M")).median(axis=1)
+
+
 def build_inputs(trades, anchor, macro_path):
     macro, _ = load_monthly_macro(macro_path, [anchor])
     if not macro.iloc[0]["macro_complete"]:

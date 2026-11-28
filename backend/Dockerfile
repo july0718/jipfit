@@ -5,7 +5,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 ENV OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 COPY indexed_reference.py backfill_history.py import_coordinates.py districts.py refresh.py automatic_metadata.py lifecycle_results.py lifecycle_inbox.py molit.py features.py fetch_macro.py macro_features.py ./
 COPY apply_lifecycle_baseline.py delete_complexes.py lifecycle_admin.py facilities.py ./
-COPY import_backtest.py ./
+COPY forecast_tracking.py import_backtest.py ./
 COPY lifecycle_check/*.py lifecycle_check/
 COPY facilities_seed/ facilities_seed/
 COPY db/user_accounts.sql db/trade_status.sql db/regions.sql db/metadata_refresh.sql db/trade_revisions.sql db/forecast_performance.sql db/

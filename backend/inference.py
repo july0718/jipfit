@@ -1,3 +1,6 @@
+from functools import lru_cache
+from hashlib import sha256
+from io import BytesIO
 import math
 import os
 from pathlib import Path
@@ -8,12 +11,26 @@ import pandas as pd
 from districts import DISTRICTS
 from indexed_reference import uses_indexed_reference
 
+MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
+
 
 def load_model():
-    artifact = joblib.load(Path(__file__).with_name("joint_model.joblib"))
+    artifact = joblib.load(MODEL_PATH)
     if set(artifact.get("scope", ())) != set(DISTRICTS):
         raise ValueError("The production HGB artifact must cover all 25 Seoul districts")
     return artifact["model"]
+
+
+@lru_cache(maxsize=1)
+def model_fingerprint():
+    """SHA-256 and training cutoff of the production artifact, read once per process."""
+    content = MODEL_PATH.read_bytes()
+    cutoff = joblib.load(BytesIO(content))["cutoff"]
+    return {"sha256": sha256(content).hexdigest(), "cutoff": str(cutoff)}
+
+
+def indexed_reference_enabled():
+    return os.getenv("JIPFIT_INDEXED_REFERENCE") == "1"
 
 
 HORIZONS = (3, 6, 12)
@@ -25,10 +42,23 @@ def predict_growth(model, rows):
 
 
 def forecast(model, row):
-    growth = predict_growth(model, [row])[0]
+    return forecast_many(model, [row])[0]
+
+
+def forecast_many(model, rows):
+    """forecast() of many model-input rows with a single model call."""
+    rows = list(rows)
+    if not rows:
+        return []
+    return [_served_forecast(row, growth)
+            for row, growth in zip(rows, predict_growth(model, rows), strict=True)]
+
+
+def _served_forecast(row, growth):
+    """The API response of one input row and its predicted log growth per horizon."""
     indexed = row.get("indexed_log_current")
     log_current = row["log_current"]
-    if os.getenv("JIPFIT_INDEXED_REFERENCE") == "1" and indexed is not None and math.isfinite(indexed):
+    if indexed_reference_enabled() and indexed is not None and math.isfinite(indexed):
         log_current = indexed
     area = float(row["representative_area"])
     reference = math.exp(log_current) * area

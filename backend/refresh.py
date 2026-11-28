@@ -21,6 +21,7 @@ from automatic_metadata import address_key, refresh_automatic_metadata
 from districts import DISTRICTS, GWANGJIN
 from facilities import ensure_facilities, refresh_sources, sync_complex_facilities
 from features import build_inputs, input_month_range, is_in_input_window
+from forecast_tracking import evaluate_forecast_outcomes, snapshot_forecasts
 from lifecycle_check import run_month
 from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
@@ -1854,6 +1855,8 @@ def run_once(districts=None, *, metadata_dir=None, now=None, lifecycle_provider=
     metadata_failed.extend(run_lifecycle_month(slot_day))
     metadata_failed.extend(apply_lifecycle_inbox(slot_day))
     metadata_failed.extend(sync_facilities())
+    metadata_failed.extend(snapshot_forecasts())
+    metadata_failed.extend(evaluate_forecast_outcomes())
 
     errors = []
     if failed:
@@ -1904,6 +1907,8 @@ def main():
                     failed.append(f"verified-metadata:{type(exc).__name__}")
             failed.extend(apply_lifecycle_inbox(slot_day))
             failed.extend(sync_facilities())
+            failed.extend(snapshot_forecasts())
+            failed.extend(evaluate_forecast_outcomes())
             return failed
 
         while True:

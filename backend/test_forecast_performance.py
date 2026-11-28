@@ -54,6 +54,88 @@ GANGNAM = complex_id("강남구", 1)
 GURO = complex_id("구로구", 2)
 
 
+class LinearModel:
+    """A deterministic stand-in: growth depends on the row and the horizon only."""
+    features = ["area_group", "log_current", "momentum6"]
+
+    def predict(self, frame, months=(3, 6, 12)):
+        momentum = frame.momentum6.fillna(0.5).to_numpy()
+        base = 0.001 * frame.log_current.to_numpy() + 0.01 * momentum + 0.00001 * frame.area_group.to_numpy()
+        return np.column_stack([base * month for month in months])
+
+
+def input_row(cid, *, indexed=7.2, log_current=7.0, momentum6=0.1, month="2026-11", area_group=60):
+    return {"complex_id": cid, "area_group": area_group, "month": month, "representative_area": 59.5,
+            "log_current": log_current, "indexed_log_current": indexed, "momentum6": momentum6}
+
+
+class ForecastManyTests(unittest.TestCase):
+    ROWS = [input_row(GANGNAM), input_row(GURO, indexed=None, momentum6=None),
+            input_row(GURO, indexed=float("nan"), log_current=6.4, area_group=84),
+            input_row(GANGNAM, indexed=6.9, area_group=84)]
+
+    def test_every_row_equals_the_single_forecast(self):
+        for flag in ("0", "1"):
+            with self.subTest(flag=flag), patch.dict(os.environ, {FLAG: flag}):
+                many = inference.forecast_many(LinearModel(), self.ROWS)
+                self.assertEqual(many, [inference.forecast(LinearModel(), row) for row in self.ROWS])
+        self.assertEqual(inference.forecast_many(LinearModel(), []), [])
+
+    def test_the_served_values_are_unchanged(self):
+        row = input_row(GANGNAM)
+        growth = LinearModel().predict(pd.DataFrame([row], columns=LinearModel.features, dtype=float))[0]
+        for flag, anchors, current in (("0", (7.0, 7.0, 7.0), 7.0), ("1", (7.2, 7.2, 7.0), 7.2)):
+            with self.subTest(flag=flag), patch.dict(os.environ, {FLAG: flag}):
+                result = inference.forecast(LinearModel(), row)
+            self.assertEqual({key: result[key] for key in ("complex_id", "area_group", "representative_area",
+                                                           "as_of")},
+                             {"complex_id": GANGNAM, "area_group": 60, "representative_area": 59.5,
+                              "as_of": "2026-11"})
+            self.assertEqual(result["reference_price_manwon"], math.exp(current) * 59.5)
+            self.assertEqual(result["forecasts"], [
+                {"months": months, "price_manwon": math.exp(anchor + rate) * 59.5,
+                 "return_percent": 100 * math.expm1(anchor - current + rate)}
+                for months, anchor, rate in zip((3, 6, 12), anchors, growth)])
+
+    @unittest.skipUnless(installed("sklearn"), "scikit-learn is required")
+    def test_the_production_model_gives_the_same_rows_in_one_call(self):
+        inputs = pd.read_csv(ROOT / "db/gwangjin/inputs.csv", encoding="utf-8-sig")
+        rows = inputs.astype(object).where(inputs.notna(), None).to_dict("records")
+        for number, row in enumerate(rows):
+            row["representative_area"] = float(row["area_group"])
+            row["indexed_log_current"] = row["log_current"] + 0.03 if number % 3 else None
+            if number % 5 == 0:
+                row["complex_id"] = f"서울특별시 강남구 시험동|{number}|단지"
+        model = inference.load_model()
+        for flag in ("0", "1"):
+            with self.subTest(flag=flag), patch.dict(os.environ, {FLAG: flag}):
+                many = inference.forecast_many(model, rows)
+                self.assertEqual(len(many), len(rows))
+                for row, result in zip(rows, many):
+                    self.assert_same_forecast(result, inference.forecast(model, row))
+
+    def assert_same_forecast(self, found, expected):
+        """Equal up to the last bit: BLAS may sum a matrix product differently for one row and for many."""
+        self.assertEqual({k: v for k, v in found.items() if k != "forecasts"},
+                         {k: v for k, v in expected.items() if k != "forecasts"})
+        for a, b in zip(found["forecasts"], expected["forecasts"], strict=True):
+            self.assertEqual(a["months"], b["months"])
+            self.assertTrue(math.isclose(a["price_manwon"], b["price_manwon"], rel_tol=1e-13), (a, b))
+            self.assertTrue(math.isclose(a["return_percent"], b["return_percent"], rel_tol=1e-13, abs_tol=1e-12),
+                            (a, b))
+
+    @unittest.skipUnless(installed("sklearn"), "scikit-learn is required")
+    def test_the_fingerprint_is_the_file_hash_and_cutoff(self):
+        from hashlib import sha256
+
+        inference.model_fingerprint.cache_clear()
+        found = inference.model_fingerprint()
+        self.assertEqual(found["sha256"], sha256(inference.MODEL_PATH.read_bytes()).hexdigest())
+        self.assertEqual(found["cutoff"], joblib.load(inference.MODEL_PATH)["cutoff"])
+        with patch.object(inference.joblib, "load", side_effect=AssertionError("read twice")):
+            self.assertEqual(inference.model_fingerprint(), found)
+
+
 class HoldoutModel:
     """Stand-in for the April 2025 Seoul artifact (module level, so joblib can store it)."""
     spec, features = {}, []
@@ -366,6 +448,235 @@ class DatabaseCase(unittest.TestCase):
 
 
 @unittest.skipUnless(DSN and real_psycopg(), "set JIPFIT_TEST_DSN (and install psycopg) to run")
+class SnapshotTests(DatabaseCase):
+    OLD = {"sha256": "a" * 64, "cutoff": "2026-10"}
+    NEW = {"sha256": "b" * 64, "cutoff": "2026-11"}
+
+    def setUp(self):
+        super().setUp()
+        self.home(GANGNAM)
+        self.home(GURO, 60, 84)
+        self.model_input(GANGNAM, "2026-10", log_current=6.9)
+        self.model_input(GURO, "2026-10", indexed=None)
+
+    def rows(self, month):
+        cursor = self.db.execute("SELECT * FROM forecast_snapshots WHERE month=%s ORDER BY complex_id, area_group",
+                                 (month,))
+        names = [column.name for column in cursor.description]
+        return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+    def record(self, fingerprint, flag="1"):
+        import forecast_tracking
+
+        with patch.dict(os.environ, {FLAG: flag}), self.connect() as db:
+            return forecast_tracking.save_snapshots(db, LinearModel(), fingerprint)
+
+    def test_only_the_current_month_is_written_and_matches_the_api(self):
+        self.assertEqual(self.record(self.OLD), 2)
+        october = self.rows("2026-10")
+        self.assertEqual([r["district"] for r in october], ["11680", "11530"])
+        from psycopg.rows import dict_row
+
+        with self.psycopg.connect(self.conninfo, row_factory=dict_row) as db:
+            served = db.execute("""SELECT m.*, a.representative_area FROM model_inputs m
+                JOIN area_groups a USING (complex_id, area_group) WHERE m.complex_id=%s""", (GANGNAM,)).fetchone()
+        with patch.dict(os.environ, {FLAG: "1"}):
+            result = inference.forecast(LinearModel(), served)
+        row = october[0]
+        self.assertEqual((row["complex_id"], row["representative_area"], row["log_current"]), (GANGNAM, 59.5, 6.9))
+        for item in result["forecasts"]:
+            h = item["months"]
+            self.assertAlmostEqual(row[f"served_log_{h}"], math.log(item["price_manwon"] / 59.5), places=12)
+            self.assertEqual(row[f"return_{h}"], item["return_percent"])
+        self.assertEqual((row["indexed_reference"], row["model_sha256"], row["model_cutoff"]),
+                         (True, "a" * 64, "2026-10"))
+
+        # A new input month: it is recorded, and the finished month is left exactly as it was.
+        self.model_input(GANGNAM, "2026-11")
+        self.model_input(GURO, "2026-11")
+        self.model_input(GURO, "2026-11", group=84)
+        self.assertEqual(self.record(self.NEW, flag="0"), 3)
+        self.assertEqual(self.rows("2026-10"), october)
+        november = self.rows("2026-11")
+        self.assertEqual({(r["indexed_reference"], r["model_sha256"], r["model_cutoff"]) for r in november},
+                         {(False, "b" * 64, "2026-11")})
+        self.assertEqual(len(november), 3)
+
+        # A later run in the same month rewrites that month's rows.
+        self.db.execute("UPDATE model_inputs SET log_current=7.5 WHERE complex_id=%s AND month='2026-11'",
+                        (GANGNAM,))
+        self.record(self.NEW, flag="0")
+        again = self.rows("2026-11")
+        self.assertEqual((len(again), again[0]["log_current"]), (3, 7.5))
+        self.assertGreater(again[0]["updated_at"], november[0]["updated_at"])
+        self.assertEqual(self.rows("2026-10"), october)
+
+    def test_each_district_follows_its_own_current_month(self):
+        self.model_input(GANGNAM, "2026-11")
+        self.record(self.NEW)
+        self.assertEqual(self.db.execute("SELECT month, complex_id FROM forecast_snapshots ORDER BY month").fetchall(),
+                         [("2026-10", GURO), ("2026-11", GANGNAM)])
+
+    def test_the_daily_step_records_and_labels_its_failure(self):
+        import forecast_tracking
+
+        with patch.object(forecast_tracking.psycopg, "connect", self.connect), patch("builtins.print"), \
+             patch.object(forecast_tracking, "production_model", return_value=LinearModel()), \
+             patch.object(forecast_tracking, "model_fingerprint", return_value=self.NEW):
+            self.assertEqual(forecast_tracking.snapshot_forecasts(), [])
+            self.assertEqual(forecast_tracking.evaluate_forecast_outcomes(), [])
+            self.assertEqual(self.value("SELECT count(*) FROM forecast_snapshots"), 2)
+        with patch.object(forecast_tracking.psycopg, "connect", self.connect), patch("builtins.print"), \
+             patch.object(forecast_tracking, "production_model", side_effect=OSError("secret path")) :
+            self.assertEqual(forecast_tracking.snapshot_forecasts(), ["forecast:snapshot"])
+
+
+@unittest.skipUnless(DSN and real_psycopg(), "set JIPFIT_TEST_DSN (and install psycopg) to run")
+class OutcomeTests(DatabaseCase):
+    def setUp(self):
+        super().setUp()
+        self.home(GURO, 60, 84)
+        self.home(GANGNAM)
+
+    def evaluate(self):
+        import forecast_tracking
+
+        with self.connect() as db:
+            return forecast_tracking.save_outcomes(db)
+
+    def outcomes(self):
+        return self.db.execute("""SELECT complex_id, area_group, horizon, predicted_pct, actual_pct
+            FROM forecast_outcomes ORDER BY horizon, complex_id, area_group""").fetchall()
+
+    def test_a_result_is_scored_once_when_it_becomes_final(self):
+        self.snapshot(GURO, "2026-01")
+        self.trade(GURO, date(2026, 2, 3), 1000)
+        self.trade(GURO, date(2026, 3, 3), 1200)
+        self.trade(GURO, date(2026, 3, 9), 1400)
+        self.trade(GURO, date(2026, 4, 30), 1500)
+        self.trade(GURO, date(2026, 1, 31), 5000)  # before the 3-month target window
+        self.trade(GURO, date(2026, 5, 1), 5000)  # after it
+        self.model_input(GURO, "2026-05")
+        self.assertEqual(self.evaluate(), 0)
+        self.db.execute("UPDATE model_inputs SET month='2026-06'")
+        self.assertEqual(self.evaluate(), 1)
+        ((cid, group, horizon, predicted, actual),) = self.outcomes()
+        self.assertEqual((cid, group, horizon), (GURO, 60, 3))
+        self.assertAlmostEqual(predicted, 100 * math.expm1(7.01 - 7.0), places=10)
+        # Monthly medians 1000, 1300 and 1500: their median.
+        self.assertAlmostEqual(actual, 100 * math.expm1(math.log(1300) - 7.0), places=8)
+        stored = self.outcomes()
+        self.trade(GURO, date(2026, 4, 2), 9000)
+        self.assertEqual(self.evaluate(), 0)
+        self.assertEqual(self.outcomes(), stored)
+
+    def test_each_horizon_waits_for_its_own_month(self):
+        self.snapshot(GURO, "2025-01")
+        self.model_input(GURO, "2025-08")  # 6 months: 2025-01 + 6 + 2 = 2025-09
+        self.assertEqual(self.evaluate(), 1)
+        self.db.execute("UPDATE model_inputs SET month='2025-09'")
+        self.assertEqual(self.evaluate(), 1)
+        self.db.execute("UPDATE model_inputs SET month='2026-03'")  # 12 months: 2026-03
+        self.assertEqual(self.evaluate(), 1)
+        self.assertEqual([row[2] for row in self.outcomes()], [3, 6, 12])
+
+    def test_the_district_month_decides_and_missing_results_are_null(self):
+        self.snapshot(GURO, "2026-01", group=84)
+        self.snapshot(GANGNAM, "2026-01")
+        self.model_input(GURO, "2026-06")
+        self.model_input(GANGNAM, "2026-05")
+        self.trade(GURO, date(2026, 3, 1), 1000, group=60)  # another area group of the same complex
+        self.assertEqual(self.evaluate(), 1)
+        self.assertEqual([row[:3] + row[4:] for row in self.outcomes()], [(GURO, 84, 3, None)])
+
+    def test_cancelled_excluded_and_invalid_trades_are_ignored(self):
+        self.snapshot(GURO, "2026-01")
+        self.snapshot(GURO, "2026-01", group=84)
+        self.snapshot(GANGNAM, "2026-01")
+        self.trade(GURO, date(2026, 3, 1), 1000)
+        self.trade(GURO, date(2026, 3, 2), 9000, cancelled=True)
+        self.trade(GURO, date(2026, 4, 20), 9000)
+        self.exclude(GURO, date(2026, 4, 1))
+        self.trade(GURO, date(2026, 4, 21), 7000, group=84)
+        self.trade(GANGNAM, date(2026, 3, 1), 2000)
+        self.db.execute("UPDATE complexes SET built=2027 WHERE complex_id=%s", (GANGNAM,))
+        self.model_input(GURO, "2026-06")
+        self.model_input(GANGNAM, "2026-06")
+        self.assertEqual(self.evaluate(), 3)
+        actual = {(row[0], row[1]): row[4] for row in self.outcomes()}
+        self.assertAlmostEqual(actual[(GURO, 60)], 100 * math.expm1(math.log(1000) - 7.0), places=8)
+        self.assertEqual((actual[(GURO, 84)], actual[(GANGNAM, 60)]), (None, None))
+
+    def test_a_failure_carries_its_label(self):
+        import forecast_tracking
+
+        with patch.object(forecast_tracking.psycopg, "connect", side_effect=OSError("down")), patch("builtins.print"):
+            self.assertEqual(forecast_tracking.evaluate_forecast_outcomes(), ["forecast:outcomes"])
+
+    @unittest.skipUnless(installed("sklearn"), "scikit-learn is required")
+    def test_the_realized_prices_equal_the_training_targets(self):
+        """actual_log_prices and read_trades + audit_panel must agree on the same stored trades."""
+        from evaluate_districts import audit_panel
+        import forecast_tracking
+        from train_seoul import read_trades
+
+        random = np.random.default_rng(7)
+        homes = [complex_id("구로구", number) for number in range(10, 18)]
+        months = pd.period_range("2023-06", "2026-09", freq="M")
+        for index, cid in enumerate(homes):
+            self.home(cid, 60, 84)
+            for group in (60, 84):
+                for period in months:
+                    # Some homes trade rarely, so some target windows are empty.
+                    for _ in range(random.integers(0, 4) if index % 3 else int(random.random() < 0.12)):
+                        self.trade(cid, date(period.year, period.month, int(random.integers(1, 28))),
+                                   float(random.uniform(800, 2200)), group=group,
+                                   cancelled=bool(random.random() < 0.15))
+            self.trade(cid, date(2024, 1, 5), 1000, group=60)
+            for month in range(1, 13):  # Enough history for model inputs at every origin.
+                self.trade(cid, date(2025, month, 15), 1000 + month, group=60)
+        self.exclude(homes[1], date(2025, 8, 14))
+        self.db.execute("UPDATE complexes SET built=2026 WHERE complex_id=%s", (homes[2],))
+        asof = pd.Period("2026-11", freq="M")
+        with self.connect() as db, patch("builtins.print"):
+            trades = read_trades(db, "11530", "구로구", asof)
+            origins = pd.period_range("2025-04", "2026-06", freq="M")
+            panel = audit_panel(trades, ROOT / "macro_raw.csv", origins)
+            compared = missing = 0
+            cache = {}
+            for row in panel.itertuples():
+                for horizon in (3, 6, 12):
+                    end = pd.Period(row.month, freq="M") + horizon
+                    if end + 2 > asof:
+                        continue
+                    if end not in cache:
+                        cache[end] = forecast_tracking.actual_log_prices(db, homes, end)
+                    expected = getattr(row, f"y{horizon}") + row.log_current
+                    found = cache[end].get((row.complex_id, row.area_group))
+                    if math.isnan(expected):
+                        self.assertIsNone(found, (row.complex_id, row.area_group, str(end)))
+                        missing += 1
+                    else:
+                        self.assertIsNotNone(found, (row.complex_id, row.area_group, str(end)))
+                        self.assertAlmostEqual(found, expected, places=12)
+                        compared += 1
+        self.assertGreater(compared, 150)
+        self.assertGreater(missing, 5)
+
+    def test_deleting_a_complex_keeps_its_forecast_records(self):
+        import delete_complexes as dc
+
+        self.snapshot(GURO, "2026-01")
+        self.db.execute("""INSERT INTO forecast_outcomes(month,complex_id,area_group,horizon,district,model_sha256,
+            predicted_pct,actual_pct) VALUES ('2026-01',%s,60,3,'11530',%s,1,2)""", (GURO, "a" * 64))
+        with TemporaryDirectory() as temp, patch("builtins.print"):
+            dc.delete(self.db, {GURO: "빌라"}, Path(temp) / "archive.json", date(2026, 11, 28))
+        self.assertEqual(self.value("SELECT count(*) FROM complexes WHERE complex_id=%s", (GURO,)), 0)
+        self.assertEqual((self.value("SELECT count(*) FROM forecast_snapshots"),
+                          self.value("SELECT count(*) FROM forecast_outcomes")), (1, 1))
+
+
+@unittest.skipUnless(DSN and real_psycopg(), "set JIPFIT_TEST_DSN (and install psycopg) to run")
 class ImportAndReportTests(DatabaseCase):
     CURRENT = {"sha256": "b" * 64, "cutoff": "2026-11", "indexed_reference": True}
 
@@ -422,7 +733,7 @@ class PackagingTests(unittest.TestCase):
     def test_the_image_holds_the_new_files(self):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         copied = " ".join(line for line in dockerfile.splitlines() if line.startswith("COPY "))
-        for name in ("import_backtest.py",
+        for name in ("forecast_tracking.py", "import_backtest.py",
                      "db/forecast_performance.sql", "evaluate_seoul_holdout.py", "train_seoul.py"):
             self.assertIn(name, copied.split())
 
@@ -436,6 +747,14 @@ class PackagingTests(unittest.TestCase):
         # No reference to a table another file creates.
         import re
         self.assertEqual(set(re.findall(r"REFERENCES (\w+)", sql)), {"forecast_backtest_runs"})
+
+    def test_the_api_and_the_updater_share_the_reference_flag(self):
+        compose = (ROOT.parent / "compose.yaml").read_text(encoding="utf-8")
+        api = compose.split("\n  api:")[1].split("\n  web:")[0]
+        updater = compose.split("\n  updater:")[1]
+        line = f"{FLAG}: ${{{FLAG}:-0}}"
+        self.assertIn(line, api)
+        self.assertIn(line, updater)
 
 
 if __name__ == "__main__":
