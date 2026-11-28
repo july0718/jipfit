@@ -29,31 +29,42 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         WHERE NOT is_cancelled AND (%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)
         GROUP BY complex_id
     """, scope)}
-    last_prices = {(r["complex_id"], r["area_group"]): r["price_manwon"] for r in db.execute("""
-        SELECT DISTINCT ON (complex_id, area_group) complex_id, area_group, price_manwon
+    # The latest valid trade of each area group: its price, contract date and recorded exclusive area all
+    # describe the same trade, so a marker never pairs one trade's price with another's date or area.
+    last_trades = {(r["complex_id"], r["area_group"]): r for r in db.execute("""
+        SELECT DISTINCT ON (complex_id, area_group) complex_id, area_group, price_manwon, contract_date, area
         FROM trades
         WHERE NOT is_cancelled AND (%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)
         ORDER BY complex_id, area_group, contract_date DESC, trade_id DESC
     """, scope)}
     inputs = db.execute("""
-        SELECT DISTINCT ON (complex_id) m.* FROM model_inputs m
+        SELECT m.* FROM model_inputs m
         JOIN district_input_months d ON d.district=split_part(m.complex_id,' ',2) AND m.month=d.month
         WHERE (%s::text IS NULL OR d.district = %s)
-        ORDER BY complex_id, area_group
+        ORDER BY m.complex_id, m.area_group
     """, scope).fetchall()
+    # Expected change (%) per area group and horizon, from the same input month as /api/predict.
     returns = {}
     if inputs:
         for row, rates in zip(inputs, predict_growth(model if model is not None else load_model(), inputs), strict=True):
-            returns[row["complex_id"]] = {
+            returns[row["complex_id"], row["area_group"]] = {
                 horizon: 100 * expm1(float(rate)) for horizon, rate in zip(HORIZONS, rates, strict=True)
                 if isfinite(float(rate))
             }
+    # sort_returns keeps its old meaning for existing clients: the smallest area group that has inputs.
+    sort_returns = {}
+    for (cid, _), value in sorted(returns.items()):
+        sort_returns.setdefault(cid, value)
     for row in rows:
         cid = row["complex_id"]
         key = cid, row["area_group"]
-        price = last_prices.get(key)
-        row["marker_price_manwon"] = price if price is not None and isfinite(float(price)) else None
+        last = last_trades.get(key) or {}
+        price = last.get("price_manwon")
+        priced = price is not None and isfinite(float(price))
+        row["marker_price_manwon"] = price if priced else None
+        row["last_contract_date"] = last.get("contract_date") if priced else None
+        row["last_area"] = last.get("area") if priced else None
         stat = stats.get(cid, {})
         row.update(trade_count=stat.get("trade_count", 0), last_trade=stat.get("last_trade"),
-                   sort_returns=returns.get(cid, {}))
+                   returns=returns.get(key, {}), sort_returns=sort_returns.get(cid, {}))
     return rows
