@@ -1,6 +1,6 @@
 # 운영 서버 백업과 복원
 
-운영 서버를 다시 세우는 데 필요한 자료는 세 군데에 있습니다. `backup.ps1`이 이것을 날짜별 폴더 하나에 묶습니다. 나머지(코드, 모델 파일, 표 정의, 시설 처음 자료)는 Git에서 받습니다.
+운영 서버를 다시 세우는 데 필요한 자료는 세 군데에 있습니다. `operations\backup.ps1`이 이것을 날짜별 폴더 하나에 묶습니다. 나머지(코드, 모델 파일, 표 정의, 시설 처음 자료)는 Git에서 받습니다.
 
 | 자료 | 위치 | 백업 안 하면 |
 | :--- | :--- | :--- |
@@ -20,7 +20,7 @@ cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
 ```
 
 ```powershell
-.\backup.ps1
+.\operations\backup.ps1
 ```
 
 - 기본 저장 위치는 저장소 옆의 `jipfit-backups\jipfit-backup-<날짜-시각>\`입니다. 다른 곳에 두려면 `-Destination D:\jipfit-backups`처럼 지정합니다.
@@ -97,7 +97,7 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --b
 
 ```powershell
 docker compose exec api python verify_service.py http://web
-python verify_public.py
+python operations\verify_public.py
 ```
 
 2026-11-28에 첫 백업(`jipfit-backup-20261128-231810`)의 덤프를 빈 PostgreSQL 18에 복원해 단지 9,286, 실거래 1,448,994, 지문 9,219, 계정 3, 단지별 시설 9,286행이 그대로인 것을 확인했습니다.

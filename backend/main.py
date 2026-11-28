@@ -72,12 +72,11 @@ def list_districts():
 
 
 @app.get("/api/complexes")
-def list_complexes(include_sort: bool = False, district: str | None = None, live_only: bool = False):
+def list_complexes(include_sort: bool = False, district: str | None = None):
     if district is not None and district not in DISTRICTS.values():
         raise HTTPException(422, "지원하지 않는 자치구입니다.")
     with connect() as db:
-        return load_home_rows(db, district=district, include_sort=include_sort,
-                              live_only=live_only, model=app.state.model)
+        return load_home_rows(db, district=district, include_sort=include_sort, model=app.state.model)
 
 
 @app.get("/api/facilities")

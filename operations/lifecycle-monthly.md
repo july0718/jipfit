@@ -2,7 +2,7 @@
 
 updater의 월간 작업이 매달 1일 06:00(KST)에 K-apt 갱신과 검증 메타데이터 반영을 마친 뒤 모든 단지의 존치를 판정합니다. 확정 판정은 바로 DB에 반영되고 공개 API에 바로 보입니다. **운영자가 할 일은 보류 단지를 판정해 반영하는 것입니다.**
 
-설계는 저장소 루트의 `plan-lifecycle-auto.md`, 코드는 `backend/lifecycle_check/`와 `backend/lifecycle_admin.py`에 있습니다.
+설계는 [`development/plans/plan-lifecycle-auto.md`](../development/plans/plan-lifecycle-auto.md), 코드는 `backend/lifecycle_check/`와 `backend/lifecycle_admin.py`에 있습니다.
 
 ## 반영되는 것
 
@@ -25,7 +25,7 @@ updater의 월간 작업이 매달 1일 06:00(KST)에 K-apt 갱신과 검증 메
 | `batches/monthly-<날짜>/` | `manifest.json`, `results.jsonl`, `proposals.jsonl`, `fingerprints.json` | 영구 |
 | `reports/monthly-<날짜>/` | `report.md`, `auto_confirmed.csv`, `review.csv`, `holds.csv` | 영구 |
 
-`reference/`와 DB의 `complex_lifecycle_*` 표는 다음 달 판정의 기준이므로 함께 백업합니다. 저장소 루트의 `backup.ps1`이 둘을 한 폴더에 묶습니다([백업과 복원](backup.md)).
+`reference/`와 DB의 `complex_lifecycle_*` 표는 다음 달 판정의 기준이므로 함께 백업합니다. `operations\backup.ps1`이 둘을 한 폴더에 묶습니다([백업과 복원](backup.md)).
 
 ## 설정 (`.env`)
 

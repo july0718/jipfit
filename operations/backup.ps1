@@ -13,17 +13,18 @@ The dump is a full one, accounts included (unlike the team-share dump). The fold
 keys: keep it on this PC or on private storage only, never in Git or a shared folder.
 
 Refuses to start while the monthly existence check runs, because DB tables and lifecycle-data/ change together
-then. Restore steps are in docs/backup.md.
+then. Restore steps are in operations/backup.md.
 
 .PARAMETER Destination
 Folder that receives the dated backup folders. Default: jipfit-backups next to this repository.
+The script runs docker compose from the repository root (the parent of operations/).
 
 .EXAMPLE
-.\backup.ps1
-.\backup.ps1 -Destination D:\jipfit-backups
+.\operations\backup.ps1
+.\operations\backup.ps1 -Destination D:\jipfit-backups
 #>
 param(
-    [string]$Destination = (Join-Path (Split-Path $PSScriptRoot -Parent) 'jipfit-backups')
+    [string]$Destination = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'jipfit-backups')
 )
 $ErrorActionPreference = 'Stop'
 $LifecycleLock = 2011280100  # backend/lifecycle_check/store.py LOCK_KEY
@@ -66,7 +67,7 @@ function Copy-Folder([string]$Source, [string]$Target) {
     }
 }
 
-Push-Location $PSScriptRoot
+Push-Location (Split-Path $PSScriptRoot -Parent)  # repository root: compose.yaml, lifecycle-data/, .env
 $partial = $null
 try {
     Invoke-Checked 'Database check (is the db container up?)' { docker compose exec -T db pg_isready -U jipfit -d jipfit } | Out-Null
@@ -129,7 +130,7 @@ try {
     Rename-Item $partial (Split-Path $final -Leaf)
     $partial = $null
     Write-Host "Done: $final"
-    Write-Host 'It contains .env with the API keys: keep it private. Restore: docs/backup.md'
+    Write-Host 'It contains .env with the API keys: keep it private. Restore: operations/backup.md'
 } catch {
     if ($partial) { Write-Host "Backup incomplete; left as $partial" -ForegroundColor Red }
     throw

@@ -13,7 +13,7 @@ import sys
 
 HORIZONS = (3, 6, 12)
 MIN_SAMPLES = 30
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def quantile(values, fraction):

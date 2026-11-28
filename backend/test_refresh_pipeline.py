@@ -1600,11 +1600,11 @@ class RefreshPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "district"):
             refresh_metadata.validate(bad_prefix, "2026-11", 2026)
 
-    def test_load_home_rows_live_only_includes_address_and_built(self):
+    def test_load_home_rows_includes_address_and_built(self):
         import complex_list
 
         db = ScriptedDB([])
-        rows = complex_list.load_home_rows(db, district="광진구", include_sort=False, live_only=True)
+        rows = complex_list.load_home_rows(db, district="광진구", include_sort=False)
         self.assertEqual(rows, [])
         query, _ = db.calls[0]
         self.assertIn("c.address", query)

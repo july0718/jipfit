@@ -1,4 +1,4 @@
--- Forecast performance (docs/forecast-performance.md). These tables hold records of what was measured or
+-- Forecast performance (operations/forecast-performance.md). These tables hold records of what was measured or
 -- served, so nothing here refers to another table: complex deletion and the first start of a new volume,
 -- which runs db/*.sql by file name, never depend on them.
 
