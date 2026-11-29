@@ -16,6 +16,8 @@ from test_forecast_performance import DSN, DatabaseCase, holdout_trades, install
 
 ASOF = pd.Period("2026-11", freq="M")
 START = pd.Period("2024-01", freq="M")      # A short history keeps the export small.
+SPARSE = "서울특별시 광진구 시험동|7|드묾"     # Few trades: never three in 12 months.
+STALE = "서울특별시 광진구 시험동|8|옛거래"    # Enough trades, but none recently at the latest anchors.
 
 
 @unittest.skipUnless(DSN and real_psycopg() and installed("sklearn", "pyarrow"),
@@ -38,6 +40,11 @@ class ExportPanelTests(DatabaseCase):
             rows.extend((r.complex_id, r.area_group, r.contract_date, r.area, r.floor, r.price_manwon)
                         for r in trades.itertuples(index=False))
             self.db.execute("INSERT INTO trade_history_imports VALUES (%s, '2024-01-01', 1)", (code,))
+        for cid, months in ((SPARSE, ("2025-03", "2025-11", "2026-06")),
+                            (STALE, ("2025-09", "2025-10", "2025-11", "2025-12"))):
+            self.home(cid, 60)
+            rows.extend((cid, 60, pd.Period(month, freq="M").to_timestamp().date(), 60.0, 4, 54000 + number)
+                        for number, month in enumerate(months))
         with self.db.cursor() as cursor:
             cursor.executemany("""INSERT INTO trades(complex_id,area_group,contract_date,area,floor,price_manwon)
                 VALUES (%s,%s,%s,%s,%s,%s)""", rows)
@@ -74,7 +81,7 @@ class ExportPanelTests(DatabaseCase):
         self.assertEqual((manifest["asof"], manifest["first_origin"], manifest["last_origin"], manifest["rows"]),
                          ("2026-11", "2025-08", "2026-06", len(frame)))
         self.assertEqual(list(frame.district.unique()), list(DISTRICTS))
-        self.assertEqual(len(panel.manifest["files"]), 2 + 25)
+        self.assertEqual(len(panel.manifest["files"]), 4 + 25)
         np.testing.assert_array_equal(frame.anchor_month, pd.PeriodIndex(frame.month, freq="M").month)
         np.testing.assert_array_equal(frame.district_apt_index_change_3m, frame.gwangjin_apt_index_change_3m)
         origins = pd.period_range("2025-08", "2026-06", freq="M")
@@ -84,7 +91,7 @@ class ExportPanelTests(DatabaseCase):
                     trades = train_seoul.read_trades(db, code, DISTRICTS[code], ASOF)
                 macro = self.temp / "panel/macro" / f"{code}.csv"
                 expected = audit_panel(trades, macro, origins)
-                found = frame[frame.district == code]
+                found = frame[(frame.district == code) & frame.eligible]
                 self.assertEqual(found.complex_id.tolist(), expected.complex_id.tolist())
                 for column in expected.columns.drop(["complex_id", "month"]):
                     np.testing.assert_array_equal(found[column].to_numpy(float),
@@ -93,11 +100,50 @@ class ExportPanelTests(DatabaseCase):
                 sequences = build_sequences(trades, origins, macro, expected)
                 np.testing.assert_array_equal(panel.sequences.values[found.index], sequences.values)
                 np.testing.assert_array_equal(panel.sequences.mask[found.index], sequences.mask)
+                self.check_sparse_rows(panel, code, trades, macro, origins)
+        self.check_coverage(panel)
         with self.assertRaisesRegex(ValueError, "new output directory"):
             self.export()
         (self.temp / "panel/macro/11215.csv").write_text("changed", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "differs from the manifest: macro/11215.csv"):
             load_panel(self.temp / "panel")
+
+    def check_sparse_rows(self, panel, code, trades, macro, origins):
+        """Sparse rows carry the values and targets the same calculation gives with a lower minimum."""
+        from evaluate_districts import audit_panel
+        from sequence_inputs import build_sequences
+
+        every = audit_panel(trades, macro, origins, min_count12=1)
+        expected = every[every.count12 < 3].reset_index(drop=True)
+        found = panel.frame[(panel.frame.district == code) & ~panel.frame.eligible]
+        self.assertEqual(list(zip(found.complex_id, found.month)), list(zip(expected.complex_id, expected.month)))
+        for column in ("log_current", "count12", "momentum6", "volatility", "y3", "y6", "y12"):
+            np.testing.assert_array_equal(found[column].to_numpy(float), expected[column].to_numpy(float),
+                                          err_msg=column)
+        if code == "11215":
+            # STALE is sparse only while its first trades are the only ones in the window.
+            self.assertEqual(set(found.complex_id), {SPARSE, STALE})
+            self.assertLessEqual(found[found.complex_id == STALE].month.max(), "2025-12")
+            self.assertTrue(found.y3.notna().any())
+            np.testing.assert_array_equal(panel.sequences.values[found.index],
+                                          build_sequences(trades, origins, macro, expected).values)
+
+    def check_coverage(self, panel):
+        eligibility = pd.read_parquet(self.temp / "panel/eligibility.parquet")
+        self.assertEqual((eligibility.month.min(), eligibility.month.max()), ("2025-08", "2026-11"))
+        self.assertEqual(set(eligibility.dong), {"시험동"})
+        # Every eligible panel row is ``ok``, and every ``ok`` of an origin is an eligible panel row.
+        origins = eligibility[(eligibility.month <= "2026-06") & (eligibility.reason == "ok")]
+        rows = panel.frame[panel.frame.eligible]
+        self.assertEqual(sorted(zip(origins.complex_id, origins.month)),
+                         sorted(zip(rows.complex_id, rows.month)))
+        coverage = pd.read_csv(self.temp / "panel/coverage.csv", dtype={"district": str}).set_index("district")
+        self.assertEqual(len(coverage), 25)
+        # At 2026-11: two monthly homes are ok, SPARSE has two trades, STALE traded 11..15 months ago.
+        self.assertEqual(coverage.loc["11215", ["month", "total", "ok", "count_lt3", "no_recent_price", "both"]]
+                         .tolist(), ["2026-11", 4, 2, 1, 1, 0])
+        self.assertEqual(coverage.loc["11215"].provided_pct, 50.0)
+        self.assertEqual(coverage.loc["11680", ["total", "ok"]].tolist(), [2, 2])
 
     def test_an_incomplete_history_leaves_nothing_behind(self):
         self.db.execute("DELETE FROM trade_history_imports WHERE district='11680'")

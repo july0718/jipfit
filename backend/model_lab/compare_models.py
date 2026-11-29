@@ -2,7 +2,7 @@
 
     python -m model_lab.compare_models --panel DIR --folds all \\
         --baseline-dir candidates/joint_curve --candidate-dir candidates/x \\
-        [--extra-features x.csv] --output reports/x
+        [--extra-features x.csv] [--include-sparse] --output reports/x
 
 Each directory holds one ``<recipe>-<cutoff>.joblib`` per fold (train_candidate --folds). A verdict needs
 every fold. Every run adds a line to model_lab/holdout-ledger.csv, which is committed with the pull request.
@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from feature_registry import leak_warnings
+from indexed_reference import uses_indexed_reference
 from inference import predict_panel
 from joint_model import HORIZONS
 from model_contract import (CURRENT_JOINT_CURVE_SPEC, SAME_MODEL_KEYS, artifact_format, load_artifact,
@@ -34,9 +35,10 @@ COUNT_BINS = ("3-5", "6-12", "13+")
 BREAKDOWNS = {"summary": [], "district": ["district"], "month": ["month"], "count12": ["count12_bin"]}
 
 
-def fold_rows(frame, fold):
-    """Row positions of the fold's test months."""
-    return np.flatnonzero(frame.month.between(fold.first, fold.last).to_numpy())
+def fold_rows(frame, fold, eligible=True):
+    """Row positions of the fold's test months: the rows the service predicts, or the sparse ones."""
+    return np.flatnonzero(frame.month.between(fold.first, fold.last).to_numpy()
+                          & (frame.eligible.to_numpy(bool) == eligible))
 
 
 def predictions_for(artifact, frame, sequences, missing):
@@ -84,11 +86,61 @@ def score_rows(frame, predictions, fold):
     return pd.concat(parts, ignore_index=True), excluded
 
 
-def metric_tables(rows):
-    """One table per breakdown, per fold; the selection folds are also pooled as fold ``selection``."""
+def price_inputs(frame, horizon):
+    """(area, log_current, indexed reference as the service applies it) of panel rows for one horizon."""
+    area = frame.representative_area.to_numpy(float)
+    original = frame.log_current.to_numpy(float)
+    indexed = frame.indexed_log_current.to_numpy(float)
+    indexed = np.where(np.isfinite(indexed), indexed, original)
+    corrected = np.array([uses_indexed_reference(code, int(horizon)) for code in frame.district])
+    return area, original, np.where(corrected, indexed, original)
+
+
+def sparse_rows(frame, predictions, fold):
+    """One row per sparse test row a model predicts: whether its target is known, and its errors."""
+    asof = pd.Period(fold.asof, freq="M")
+    months = pd.PeriodIndex(frame.month, freq="M").asi8
+    parts = []
+    for j, horizon in enumerate(HORIZONS):
+        y = frame[f"y{horizon}"].to_numpy(float)
+        known = np.isfinite(y) & (months + int(horizon) + 2 <= asof.ordinal)
+        area, original, reference = price_inputs(frame, horizon)
+        realized = area * np.exp(original + y)
+        for name, prediction in predictions.items():
+            answered = np.isfinite(prediction[:, j])
+            scored = known & answered
+            price = area[scored] * np.exp(reference[scored] + prediction[scored, j])
+            error = np.full(len(frame), np.nan)
+            error[scored] = 100 * (np.expm1(prediction[scored, j]) - np.expm1(y[scored]))
+            price_error = np.full(len(frame), np.nan)
+            price_error[scored] = np.abs(price - realized[scored])
+            parts.append(pd.DataFrame({
+                "fold": fold.name, "horizon": int(horizon), "model": name, "known": scored,
+                "error": error, "price_error": price_error,
+                "price_rate": 100 * price_error / realized})[answered])
+    return pd.concat(parts, ignore_index=True)
+
+
+def sparse_table(rows):
+    """Per fold, horizon and model: predictions given, the share with a known target, and the errors."""
+    rows = with_pooled_selection(rows).assign(absolute=lambda r: r.error.abs())
+    table = rows.groupby(["fold", "horizon", "model"], as_index=False).agg(
+        predicted=("known", "size"), with_target=("known", "sum"), mae_pp=("absolute", "mean"),
+        bias_pp=("error", "mean"), price_mae_manwon=("price_error", "mean"), price_ape_pct=("price_rate", "mean"))
+    table.insert(5, "target_rate_pct", 100 * table.with_target / table.predicted)
+    return table
+
+
+def with_pooled_selection(rows):
+    """The rows, followed by those of the selection folds again as fold ``selection``."""
     selection = {fold.name for fold in FOLDS if fold.role == SELECTION}
     pooled = rows[rows.fold.isin(selection)].assign(fold=COMBINED)
-    rows = pd.concat([rows, pooled], ignore_index=True)
+    return pd.concat([rows, pooled], ignore_index=True)
+
+
+def metric_tables(rows):
+    """One table per breakdown, per fold; the selection folds are also pooled as fold ``selection``."""
+    rows = with_pooled_selection(rows)
     rows = rows.assign(absolute=rows.error.abs(), square=rows.error ** 2)
     tables = {}
     for table, keys in BREAKDOWNS.items():
@@ -206,7 +258,8 @@ def append_ledger(path, row):
         writer.writerow(row)
 
 
-def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_path=None, ledger=LEDGER):
+def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_path=None, ledger=LEDGER,
+            include_sparse=False):
     """Write the CSVs and report.json into ``output``; return the report."""
     folds = select_folds(folds) if isinstance(folds, str) else list(folds)
     output = Path(output)
@@ -221,8 +274,18 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
     frame, extras = with_extra(panel, extra_path)
 
     warnings = list(extras.warnings)
-    rows_by_fold, own_rows, excluded = {}, {}, {}
+    rows_by_fold, own_rows, excluded, sparse = {}, {}, {}, []
     for fold in folds:
+        if include_sparse:
+            positions = fold_rows(frame, fold, eligible=False)
+            if len(positions):
+                test = frame.iloc[positions].reset_index(drop=True)
+                sparse.append(sparse_rows(test, {
+                    side: predictions_for(artifacts[fold.name][1], test, panel.sequences.take(positions),
+                                          extras.missing)
+                    for side, artifacts in sides.items()}, fold))
+            else:
+                warnings.append(f"{fold.name}: 희소 면적군 행이 없음")
         positions = fold_rows(frame, fold)
         test = frame.iloc[positions].reset_index(drop=True)
         sequences = panel.sequences.take(positions)
@@ -269,6 +332,8 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         "baseline_reproduction": repeated, "warnings": warnings,
     }
     output.mkdir(parents=True, exist_ok=True)
+    if sparse:      # Reported apart: sparse rows are never part of the judged sample.
+        tables = {**tables, "sparse": sparse_table(pd.concat(sparse, ignore_index=True))}
     for name, table in tables.items():
         table.to_csv(output / f"{name}.csv", index=False)
     write_json(output / "report.json", report)
@@ -286,10 +351,12 @@ def main(argv=None):
     parser.add_argument("--baseline-dir", required=True, type=Path)
     parser.add_argument("--candidate-dir", required=True, type=Path)
     parser.add_argument("--extra-features", type=Path)
+    parser.add_argument("--include-sparse", action="store_true",
+                        help="Also report the sparsely traded rows (sparse.csv); never judged")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     report = compare(args.panel, args.folds, args.baseline_dir, args.candidate_dir, args.output,
-                     args.extra_features, ledger=LEDGER)
+                     args.extra_features, ledger=LEDGER, include_sparse=args.include_sparse)
     print(report["headline"])
     print(pd.DataFrame(report["metrics"]).round(3).to_string(index=False))
     for warning in report["warnings"]:

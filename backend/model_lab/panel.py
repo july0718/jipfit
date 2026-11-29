@@ -1,4 +1,9 @@
-"""The exported panel on disk: panel.parquet, sequences.npz, macro/ and manifest.json."""
+"""The exported panel on disk: panel.parquet, sequences.npz, eligibility.parquet, coverage.csv, macro/ and
+manifest.json.
+
+panel.parquet also holds sparsely traded rows (eligible=False): groups with a recent price but fewer than
+three trades in 12 months. Training and the judged comparison use only eligible rows.
+"""
 from dataclasses import dataclass
 from hashlib import file_digest
 import json
@@ -13,6 +18,8 @@ from sequence_inputs import SequenceBatch
 PANEL_FILE = "panel.parquet"
 SEQUENCE_FILE = "sequences.npz"
 MANIFEST_FILE = "manifest.json"
+ELIGIBILITY_FILE = "eligibility.parquet"
+COVERAGE_FILE = "coverage.csv"
 
 
 @dataclass

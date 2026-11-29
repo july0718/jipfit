@@ -70,6 +70,10 @@ def fold_frame():
         built=rng.choice([1985.0, 1995.0, 2005.0, 2015.0], rows), log_current=rng.normal(7, 0.3, rows),
         representative_area=59.5)
     frame["indexed_log_current"] = frame.log_current + 0.01
+    frame["eligible"] = True
+    sparse = np.arange(rows) % 11 == 5
+    frame.loc[sparse, "eligible"] = False
+    frame.loc[sparse, "count12"] = rng.choice([1.0, 2.0], int(sparse.sum()))
     for horizon in (3, 6, 12):
         target = 0.05 * horizon * frame.momentum6 + rng.normal(0.002 * horizon, 0.01, rows)
         # As in a real export: no target whose window lies beyond the last trade month.

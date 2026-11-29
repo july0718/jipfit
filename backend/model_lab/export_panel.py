@@ -19,17 +19,20 @@ import psycopg
 from districts import DISTRICTS, GWANGJIN
 from evaluate_districts import audit_panel
 from feature_registry import CORE_FEATURES, add_aliases, compute_extra, load_providers, provider_definitions
+from features import MIN_COUNT12, input_eligibility, input_month_range
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
 from model_contract import CURRENT_JOINT_CURVE_SPEC
 from model_lab import compare_models, train_candidate
 from model_lab.folds import FOLDS
-from model_lab.panel import MANIFEST_FILE, PANEL_FILE, SEQUENCE_FILE, Extras, file_sha256, write_json
+from model_lab.panel import (COVERAGE_FILE, ELIGIBILITY_FILE, MANIFEST_FILE, PANEL_FILE, SEQUENCE_FILE, Extras,
+                             file_sha256, write_json)
 from sequence_inputs import build_sequences, concat
 import train_seoul
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = tuple(f"y{horizon}" for horizon in HORIZONS)
+REASONS = ("ok", "count_lt3", "no_recent_price", "both")
 
 
 def district_macro_files(directory):
@@ -57,16 +60,46 @@ def check_backfill(db):
         raise ValueError(f"Incomplete historical import: {', '.join(incomplete)}")
 
 
+def dong_of(complex_id):
+    """The 법정동 of "서울특별시 {자치구} {법정동}|지번|단지명"."""
+    return complex_id.split("|")[0].split(" ", 2)[2]
+
+
+def district_eligibility(trades, code, months):
+    """Per anchor month, why each traded group of the district has or lacks a model input."""
+    parts = []
+    for month in months:
+        first, last = input_month_range(month)
+        window = trades.loc[trades.period.between(first, last)]
+        parts.append(input_eligibility(window, month))
+    found = pd.concat(parts, ignore_index=True)
+    return found.assign(district=code, dong=found.complex_id.map(dong_of))
+
+
+def coverage_table(eligibility, month):
+    """The anchor month's groups per district: how many get a model input, and why the others do not."""
+    latest = eligibility[eligibility.month == str(month)]
+    counts = pd.crosstab(latest.district, latest.reason).reindex(
+        index=list(DISTRICTS), columns=list(REASONS), fill_value=0)
+    counts.insert(0, "total", counts.sum(axis=1))
+    counts["provided_pct"] = 100 * counts.ok / counts.total.where(counts.total > 0)
+    counts.insert(0, "month", str(month))
+    return counts.rename_axis(index="district", columns=None).reset_index()
+
+
 def district_panel(db, code, asof, macro_path, origins, providers):
-    """One district's table rows (inputs and targets) and their sequences."""
+    """One district's table rows (inputs and targets), their sequences and its eligibility."""
     coverage, _ = load_monthly_macro(macro_path, origins)
     if not coverage.macro_complete.all():
         missing = coverage.loc[~coverage.macro_complete, "month"].tolist()
         raise ValueError(f"{code}: incomplete macro data for {', '.join(missing)}")
     trades = train_seoul.read_trades(db, code, DISTRICTS[code], asof)
-    rows = audit_panel(trades, macro_path, origins)
+    # One build covers both: the minimum only decides which rows exist, never their values.
+    rows = audit_panel(trades, macro_path, origins, min_count12=1)
+    rows["eligible"] = rows.count12 >= MIN_COUNT12
     availability = pd.PeriodIndex(rows.month, freq="M").asi8[:, None] + HORIZONS + 2
     mature = np.isfinite(rows[list(TARGETS)].to_numpy(float)) & (availability <= asof.ordinal)
+    mature &= rows.eligible.to_numpy()[:, None]
     if not mature.any(axis=0).all():
         raise ValueError(f"{code}: missing mature targets for one or more horizons")
     if providers:
@@ -75,7 +108,9 @@ def district_panel(db, code, asof, macro_path, origins, providers):
             month = rows.loc[rows.month == str(origin)]
             parts.append(compute_extra(db, month, origin, providers).set_index(month.index))
         rows = rows.join(pd.concat(parts))
-    return rows.assign(district=code), build_sequences(trades, origins, macro_path, rows)
+    # Eligibility also covers the months after the last origin, up to the as-of month itself.
+    eligibility = district_eligibility(trades, code, pd.period_range(origins[0], asof, freq="M"))
+    return (rows.assign(district=code), build_sequences(trades, origins, macro_path, rows), eligibility)
 
 
 def panel_columns(frame, extras):
@@ -84,7 +119,7 @@ def panel_columns(frame, extras):
     features = [name for d in CORE_FEATURES for name in (d.legacy_name, d.name)
                 if name and name != "area_group"]
     numbers = [*features, "representative_area", "indexed_log_current", *TARGETS, *extras]
-    frame = frame[["complex_id", "area_group", "month", "district", *numbers]]
+    frame = frame[["complex_id", "area_group", "month", "district", "eligible", *numbers]]
     return frame.astype({**{name: "float64" for name in numbers}, "area_group": "int64"})
 
 
@@ -94,15 +129,18 @@ def build_panel(db, asof, macro_paths, providers):
     if not len(origins):
         raise ValueError("The as-of month is too early for a mature target")
     check_backfill(db)
-    frames, batches = [], []
+    frames, batches, eligibility = [], [], []
     for code in DISTRICTS:
         print(f"{code}: building inputs for {origins[0]} to {origins[-1]}", flush=True)
-        rows, sequences = district_panel(db, code, asof, macro_paths[code], origins, providers)
-        print(f"{code}: {len(rows):,} input rows", flush=True)
+        rows, sequences, eligible = district_panel(db, code, asof, macro_paths[code], origins, providers)
+        print(f"{code}: {int(rows.eligible.sum()):,} input rows, {int((~rows.eligible).sum()):,} sparse rows",
+              flush=True)
         frames.append(rows)
         batches.append(sequences)
+        eligibility.append(eligible)
     extras = list(provider_definitions(providers))
-    return panel_columns(pd.concat(frames, ignore_index=True), extras), concat(batches), origins
+    return (panel_columns(pd.concat(frames, ignore_index=True), extras), concat(batches),
+            pd.concat(eligibility, ignore_index=True), origins)
 
 
 def baseline_performance(frame, sequences, asof, panel_sha256):
@@ -155,11 +193,14 @@ def export(db, asof, output):
     try:
         (staging / "macro").mkdir()
         macro_paths = district_macro_files(staging / "macro")
-        frame, sequences, origins = build_panel(db, asof, macro_paths, providers)
+        frame, sequences, eligibility, origins = build_panel(db, asof, macro_paths, providers)
         frame.to_parquet(staging / PANEL_FILE, index=False)
         np.savez_compressed(staging / SEQUENCE_FILE, values=sequences.values, mask=sequences.mask,
                             channels=np.array(sequences.channels), row_id=np.arange(len(frame)))
-        files = [PANEL_FILE, SEQUENCE_FILE, *(f"macro/{path.name}" for path in macro_paths.values())]
+        eligibility.to_parquet(staging / ELIGIBILITY_FILE, index=False)
+        coverage_table(eligibility, asof).to_csv(staging / COVERAGE_FILE, index=False)
+        files = [PANEL_FILE, SEQUENCE_FILE, ELIGIBILITY_FILE, COVERAGE_FILE,
+                 *(f"macro/{path.name}" for path in macro_paths.values())]
         hashes = {name: file_sha256(staging / name) for name in files}
         baseline = baseline_performance(frame, sequences, asof, hashes[PANEL_FILE])
         manifest = {

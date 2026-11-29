@@ -47,7 +47,34 @@ def window_monthly(trades, anchor):
     return periods, monthly
 
 
-def build_inputs(trades, anchor, macro_path):
+MIN_COUNT12 = 3     # Fewer trades in the last 12 months give no model input.
+
+
+def input_eligibility(trades, anchor):
+    """Why each (complex, area group) that traded in the input window has, or lacks, a model input.
+
+    The aggregation and the two rules are those of build_inputs: reason is ``ok``, ``count_lt3``,
+    ``no_recent_price`` (no trade in the last six months) or ``both``.
+    """
+    periods, monthly = window_monthly(trades, anchor)
+    columns = ["complex_id", "area_group", "month", "count12", "has_recent_price", "reason"]
+    if monthly.empty:
+        return pd.DataFrame(columns=columns)
+    table = monthly[["ppm", "count"]].unstack(level=2)
+    count12 = table["count"].reindex(columns=periods[-12:]).fillna(0).sum(axis=1)
+    recent = table["ppm"].reindex(columns=periods[-6:]).notna().any(axis=1)
+    enough = count12 >= MIN_COUNT12
+    reason = np.select([enough & recent, ~enough & recent, enough & ~recent],
+                       ["ok", "count_lt3", "no_recent_price"], "both")
+    return pd.DataFrame({
+        "complex_id": table.index.get_level_values(0), "area_group": table.index.get_level_values(1).astype(int),
+        "month": str(anchor), "count12": count12.to_numpy(int), "has_recent_price": recent.to_numpy(bool),
+        "reason": reason}, columns=columns)
+
+
+def build_inputs(trades, anchor, macro_path, min_count12=MIN_COUNT12):
+    """The model inputs of ``anchor``. The service always uses the default ``min_count12``; the panel export
+    lowers it to also describe sparsely traded groups."""
     macro, _ = load_monthly_macro(macro_path, [anchor])
     if not macro.iloc[0]["macro_complete"]:
         raise ValueError("Update macro_raw.csv before publishing this forecast month")
@@ -61,7 +88,7 @@ def build_inputs(trades, anchor, macro_path):
         current = prices.iloc[-6:].median()
         last_year = frame.iloc[-12:]
         count12 = last_year["count"].sum()
-        if pd.isna(current) or count12 < 3:
+        if pd.isna(current) or count12 < min_count12:
             continue
         def momentum(lag):
             historic = prices.iloc[-6-lag:-lag].dropna()

@@ -59,7 +59,8 @@ CORE_NAMES = frozenset(name for d in CORE_FEATURES for name in (d.name, d.legacy
 KEYS = ("complex_id", "area_group", "month")
 # Panel and model_inputs columns an extra feature may not overwrite.
 RESERVED = CORE_NAMES | {*KEYS, "available_at", "district", "representative_area", "indexed_log_current",
-                         "y3", "y6", "y12", "extra", "sequence", "row_id"}
+                         "y3", "y6", "y12", "extra", "sequence", "row_id", "eligible", "dong", "price_band",
+                         "last_trade_band", "built_band"}
 
 # Anything derived from the existence (demolition/reconstruction) judgment is decided after the fact.
 FORBIDDEN = ("existence", "lifecycle", "demolition", "demolish", "reconstruction", "redevelopment",
@@ -230,6 +231,8 @@ def leak_warnings(panel, names, cutoff):
     cutoff = pd.Period(cutoff, freq="M")
     months = pd.PeriodIndex(panel.month.astype(str), freq="M")
     training = (months < cutoff) & (months.asi8 + 12 + 2 <= cutoff.ordinal)
+    if "eligible" in panel:
+        training &= panel.eligible.to_numpy(bool)
     warnings = []
     for name in names:
         pairs = pd.DataFrame({"x": panel[name].to_numpy(float)[training],

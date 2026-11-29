@@ -55,7 +55,8 @@ def build_artifact(frame, sequences, extras, panel_info, recipe_name, spec, cuto
     available = pd.PeriodIndex(frame.month, freq="M").asi8[:, None] + np.array(HORIZONS) + 2
     y = frame[TARGETS].to_numpy(float)
     mature = available_mask(frame, y, available, cutoff)
-    keep = mature.any(axis=1) & ~rejected_rows(frame, features, extras.missing)
+    # Sparsely traded rows (eligible=False) are not part of training.
+    keep = frame.eligible.to_numpy(bool) & mature.any(axis=1) & ~rejected_rows(frame, features, extras.missing)
     if not keep.any():
         raise ValueError("No training row has a target known by the cutoff")
     columns = list(dict.fromkeys(["complex_id", "area_group", "month", *features]))

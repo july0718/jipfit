@@ -252,6 +252,32 @@ class CompareTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already holds a report"):
             self.compare(candidate)
 
+    def test_sparse_rows_are_reported_apart_and_never_judged(self):
+        from model_lab.panel import load_panel
+
+        candidate = stub_folds(self.directory / "flat", "flat", Shifted(0.01, silent_every=5))
+        plain = self.compare(candidate, name="plain")
+        from model_lab.compare_models import compare
+
+        report = compare(self.panel, "all", self.baseline, candidate, self.directory / "sparse",
+                         ledger=self.ledger, include_sparse=True)
+        self.assertEqual(report["metrics"], plain["metrics"])
+        self.assertEqual(report["rows"], plain["rows"])
+        self.assertEqual(report["verdict"], plain["verdict"])
+        self.assertFalse((self.directory / "plain/sparse.csv").exists())
+        table = pd.read_csv(self.directory / "sparse/sparse.csv").set_index(["fold", "horizon", "model"])
+        frame = load_panel(self.panel).frame
+        sparse = frame[~frame.eligible & frame.month.between("2023-04", "2023-09")]
+        baseline = table.loc[("F2023", 12, "baseline")]
+        self.assertEqual((baseline.predicted, baseline.with_target), (len(sparse), sparse.y12.notna().sum()))
+        self.assertEqual(baseline.target_rate_pct, 100 * baseline.with_target / baseline.predicted)
+        # The silent candidate predicts fewer rows; the rate's denominator is what it predicted.
+        self.assertLess(table.loc[("F2023", 12, "candidate")].predicted, baseline.predicted)
+        for column in ("mae_pp", "price_mae_manwon", "price_ape_pct"):
+            self.assertGreater(baseline[column], 0)
+        self.assertEqual(table.loc[("selection", 3, "baseline")].predicted,
+                         sum(table.loc[(f"F{year}", 3, "baseline")].predicted for year in range(2021, 2025)))
+
     def test_part_of_the_folds_gives_no_verdict_but_is_recorded(self):
         report = self.compare(self.baseline, folds="selection", name="part")
         self.assertIsNone(report["verdict"])

@@ -119,6 +119,19 @@ class BuildArtifactTests(unittest.TestCase):
         self.assertIsNone(seen["sequence"])
         self.assertEqual(artifact["training"]["rows"], len(seen["table"]))
 
+    def test_sparse_rows_are_not_trained_on(self):
+        import lab_fixtures
+        from model_lab.panel import load_panel
+
+        self.panel = load_panel(lab_fixtures.fold_panel_directory())
+        self.assertFalse(self.panel.frame.eligible.all())
+        seen = self.build()["model"].seen["table"]
+        frame = self.panel.frame.set_index(["complex_id", "area_group", "month"])
+        keys = pd.MultiIndex.from_frame(seen[["complex_id", "area_group", "month"]])
+        self.assertTrue(frame.loc[keys].eligible.all())
+        known = frame[(frame.index.get_level_values("month") <= "2024-11") & frame.eligible]
+        self.assertEqual(len(seen), len(known))
+
     def test_targets_and_unknown_columns_are_not_features(self):
         for features in (["y12"], ["representative_area"], ["no_such_column"]):
             with self.subTest(features=features), self.assertRaisesRegex(ValueError, "Not a feature"):
