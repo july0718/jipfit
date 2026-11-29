@@ -32,11 +32,8 @@ def target_ppm(monthly, end):
     return monthly.reindex(columns=pd.period_range(end - 2, end, freq="M")).median(axis=1)
 
 
-def build_inputs(trades, anchor, macro_path):
-    macro, _ = load_monthly_macro(macro_path, [anchor])
-    if not macro.iloc[0]["macro_complete"]:
-        raise ValueError("Update macro_raw.csv before publishing this forecast month")
-    district_index = published_index(macro_path, anchor)
+def window_monthly(trades, anchor):
+    """The anchor's input months and the monthly aggregates of their trades per (complex, area group)."""
     trades = trades.copy()
     trades["month"] = pd.to_datetime(trades.contract_date).dt.to_period("M")
     trades["ppm"] = trades.price_manwon.astype(float) / trades.area.astype(float)
@@ -47,6 +44,16 @@ def build_inputs(trades, anchor, macro_path):
     monthly = recent.groupby(["complex_id", "area_group", "month"]).agg(
         ppm=("ppm", "median"), count=("ppm", "size"), area=("area", "median"),
         floor=("floor", "median"), built=("built", "first"))
+    return periods, monthly
+
+
+def build_inputs(trades, anchor, macro_path):
+    macro, _ = load_monthly_macro(macro_path, [anchor])
+    if not macro.iloc[0]["macro_complete"]:
+        raise ValueError("Update macro_raw.csv before publishing this forecast month")
+    district_index = published_index(macro_path, anchor)
+    periods, monthly = window_monthly(trades, anchor)
+    last = periods[-1]
     result = []
     for (cid, group), frame in monthly.groupby(level=[0, 1]):
         frame = frame.droplevel([0, 1]).reindex(periods)

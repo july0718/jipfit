@@ -13,6 +13,7 @@ from districts import DISTRICTS
 from feature_registry import CORE_NAMES, expand_row, provider_definitions
 from indexed_reference import uses_indexed_reference
 from model_contract import HORIZONS, model_version, validate_artifact
+from sequence_inputs import from_records
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
 
@@ -82,7 +83,10 @@ def predict_growth(model, rows):
     if hasattr(model, "input_kind"):
         check_inputs(model, rows)
     table = feature_table(model, rows)
-    return checked_growth(run_model(model, table), len(table))
+    sequence = None
+    if getattr(model, "input_kind", "tabular") == "sequence":
+        sequence = from_records([row.get("sequence") for row in rows], model.sequence["channels"])
+    return checked_growth(run_model(model, table, sequence), len(table))
 
 
 def forecast(model, row):

@@ -264,6 +264,15 @@ def load_providers():
     return load()
 
 
+def extra_records(values):
+    """One JSON text per row for model_inputs.extra, or None everywhere when there is no extra feature."""
+    if not len(values.columns):
+        return [None] * len(values)
+    return [json.dumps({name: None if np.isnan(value) else float(value) for name, value in row.items()},
+                       ensure_ascii=False, allow_nan=False)
+            for row in values.to_dict("records")]
+
+
 def compute_extra(db, keys, anchor, providers=None):
     """Provider values for the rows of ``keys`` (complex_id, area_group), in their order. One column per
     provider feature; no column when there is no provider."""

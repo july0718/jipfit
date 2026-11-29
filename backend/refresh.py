@@ -20,6 +20,7 @@ import psycopg
 from automatic_metadata import address_key, refresh_automatic_metadata
 from districts import DISTRICTS, GWANGJIN
 from facilities import ensure_facilities, refresh_sources, sync_complex_facilities
+from feature_registry import compute_extra, extra_records
 from features import build_inputs, input_month_range, is_in_input_window
 from forecast_tracking import evaluate_forecast_outcomes, snapshot_forecasts
 from lifecycle_check import run_month
@@ -27,6 +28,7 @@ from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
 from molit import fetch_month
 from refresh_metadata import apply_metadata, apply_verified_complex_records, validate as validate_metadata
+from sequence_inputs import build_sequences, to_records
 import supply_areas
 
 ROOT = Path(__file__).resolve().parent
@@ -800,15 +802,23 @@ def publish(db, anchor, macro_path, district):
     """, (DISTRICTS[district], first_period.start_time.date(), (last_period + 1).start_time.date()))
     frame = pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
     inputs = build_inputs(frame, anchor, macro_path)
+    sequences = to_records(build_sequences(frame, [anchor], macro_path, inputs))
+    extra = extra_records(compute_extra(db, inputs, anchor))
     with db.cursor() as cur:
         cur.executemany("UPDATE area_groups SET representative_area=%s WHERE complex_id=%s AND area_group=%s",
                         inputs[["representative_area","complex_id","area_group"]].itertuples(index=False,name=None))
         cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS indexed_log_current double precision")
+        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS extra jsonb")
+        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS sequence jsonb")
         columns = inputs.drop(columns="representative_area")
         clean = columns.astype(object).where(columns.notna(), None)
+        # Object series: pandas would otherwise turn a missing text into NaN.
+        clean["extra"] = pd.Series(extra, index=clean.index, dtype=object)
+        clean["sequence"] = pd.Series(sequences, index=clean.index, dtype=object)
+        placeholders = ["%s::jsonb" if name in ("extra", "sequence") else "%s" for name in clean.columns]
         cur.execute("DELETE FROM model_inputs WHERE month=%s AND split_part(complex_id,' ',2)=%s", (str(anchor),DISTRICTS[district]))
-        cur.executemany("INSERT INTO model_inputs ("+",".join(columns.columns)+") VALUES ("+
-                        ",".join(["%s"]*len(columns.columns))+")", clean.itertuples(index=False,name=None))
+        cur.executemany("INSERT INTO model_inputs ("+",".join(clean.columns)+") VALUES ("+
+                        ",".join(placeholders)+")", clean.itertuples(index=False,name=None))
     return len(inputs)
 
 

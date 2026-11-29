@@ -38,14 +38,11 @@ def _release_dates(df, name, fallback):
     return dates, False
 
 
-def load_monthly_macro(path, months, max_staleness_months=3):
-    """Return one macro row per model anchor month, known on its first day.
+def read_macro(path):
+    """The validated macro CSV, one row per reference month with each value's release date.
 
-    Derived changes are computed over reference months before the publication
-    join. Availability is the latest release date of every observation used.
-    Missing reference months remain missing and are never backfilled.
+    Returns (raw, policy_assumed, index_assumed); ``assumed`` marks default release dates.
     """
-    path = Path(path)
     raw = pd.read_csv(path, encoding="utf-8-sig")
     required = {"reference_month", "policy_rate", "gwangjin_apt_index"}
     if not required.issubset(raw.columns):
@@ -70,6 +67,18 @@ def load_monthly_macro(path, months, max_staleness_months=3):
         early = raw[name].notna() & (raw[name+"_available_at"] < raw["reference_month"].dt.to_timestamp())
         if early.any():
             raise ValueError(f"{name}: release date precedes its reference month")
+    return raw, policy_assumed, index_assumed
+
+
+def load_monthly_macro(path, months, max_staleness_months=3):
+    """Return one macro row per model anchor month, known on its first day.
+
+    Derived changes are computed over reference months before the publication
+    join. Availability is the latest release date of every observation used.
+    Missing reference months remain missing and are never backfilled.
+    """
+    path = Path(path)
+    raw, policy_assumed, index_assumed = read_macro(path)
     full_index = pd.period_range(raw["reference_month"].min(), raw["reference_month"].max(), freq="M")
     monthly = raw.set_index("reference_month").reindex(full_index)
     monthly["policy_rate_change_3m"] = monthly["policy_rate"] - monthly["policy_rate"].shift(3)
