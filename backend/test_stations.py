@@ -110,10 +110,15 @@ class SeedTests(unittest.TestCase):
             with self.subTest(pattern=pattern), self.assertRaisesRegex(ValueError, pattern):
                 station_openings.read_seed(self.seed(rows))
 
-    def test_the_shipped_seed_holds_no_unverified_dates(self):
+    def test_the_shipped_seed_dates_every_shipped_station_line(self):
         import station_openings
 
-        self.assertEqual(station_openings.read_seed(), [])
+        stations = json.loads((Path(station_openings.__file__).parent / "facilities_seed" / "stations.json")
+                              .read_text(encoding="utf-8"))["rows"]
+        wanted = {(name, line) for _, name, line in station_openings.station_lines(stations)}
+        seeded = {(station_openings.normalize(name), station_openings.normalize(line))
+                  for name, line, _, _ in station_openings.read_seed()}
+        self.assertEqual(seeded, wanted)
 
 
 @unittest.skipUnless(DSN and real_psycopg(), "set JIPFIT_TEST_DSN (and install psycopg) to run")

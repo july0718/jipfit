@@ -100,7 +100,7 @@ docker compose run --rm --no-deps updater python -u rent_trades.py sync
 docker compose run --rm --no-deps updater python rent_trades.py report
 ```
 
-**역 개통일.** `backend/facilities_seed/station_openings.json`은 **비어 있습니다.** 운영기관의 공식 개통 연혁으로 채우고(형식은 [시설 자료 안내](../backend/facilities_seed/README.md)) 커밋·재빌드한 뒤 적재합니다.
+**역 개통일.** `backend/facilities_seed/station_openings.json`은 610개 역·노선이 모두 채워져 있습니다(대체값 규칙은 [시설 자료 안내](../backend/facilities_seed/README.md)). 재빌드한 이미지로 적재합니다.
 
 ```powershell
 docker compose run --rm --no-deps updater python station_openings.py load

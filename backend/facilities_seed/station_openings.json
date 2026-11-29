@@ -1,1 +1,3665 @@
-{"source": "서울 지하철·수도권 전철 역별·노선별 개통일. 운영기관의 공식 개통 연혁으로 작성 (아직 비어 있음)", "rows": []}
+{
+ "source": "Gemini 조사 초안(2026-11-29) · 서울교통공사/코레일 등 · 2004년 이전 개통은 1900-01-01, 미확인 노선은 같은 역 다른 노선 개통일로 대체",
+ "rows": [
+  [
+   "동대문",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동묘앞",
+   "1호선",
+   "2005-12-21",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "서울역",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "시청",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신설동",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "제기동",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "종각",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "종로3가",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "종로5가",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "청량리",
+   "1호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "강남",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "강변",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "건대입구",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "교대",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "구로디지털단지",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "구의",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "낙성대",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "당산",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "대림",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "도림천",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동대문역사문화공원",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "뚝섬",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "문래",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "방배",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "봉천",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "사당",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "삼성",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "상왕십리",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "서울대입구",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "서초",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "선릉",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "성수",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "시청",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신답",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신당",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신대방",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신도림",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신림",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신설동",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신정네거리",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신촌",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "아현",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "양천구청",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "역삼",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "영등포구청",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "왕십리",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "용답",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "용두",
+   "2호선",
+   "2005-10-20",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "을지로3가",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "을지로4가",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "을지로입구",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "이대",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "잠실",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "잠실나루",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "잠실새내",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "종합운동장",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "충정로",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "한양대",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "합정",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "홍대입구",
+   "2호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "가락시장",
+   "3호선",
+   "2010-02-18",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "경복궁",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "경찰병원",
+   "3호선",
+   "2010-02-18",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "고속터미널",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "교대",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "구파발",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "금호",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "남부터미널",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "녹번",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "대청",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "대치",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "도곡",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "독립문",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동대입구",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "매봉",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "무악재",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "불광",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "수서",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신사",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "안국",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "압구정",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "약수",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "양재",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "연신내",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "오금",
+   "3호선",
+   "2010-02-18",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "옥수",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "을지로3가",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "일원",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "잠원",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "종로3가",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "지축",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "충무로",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "학여울",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "홍제",
+   "3호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "길음",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "남태령",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "노원",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동대문",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동대문역사문화공원",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동작",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "명동",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "미아",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "미아사거리",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "불암산",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "사당",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "삼각지",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "상계",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "서울역",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "성신여대입구",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "수유",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "숙대입구",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신용산",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "쌍문",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "이촌",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "창동",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "총신대입구",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "충무로",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "한성대입구",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "혜화",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "회현",
+   "4호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "강동",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "강일",
+   "5호선",
+   "2021-03-27",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "개롱",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "개화산",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "거여",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "고덕",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "공덕",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "광나루",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "광화문",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "군자",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "굽은다리",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "길동",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "김포공항",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "까치산",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "답십리",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동대문역사문화공원",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "둔촌동",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "마곡",
+   "5호선",
+   "2008-06-20",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "마장",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "마천",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "마포",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "명일",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "목동",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "미사",
+   "5호선",
+   "2020-08-08",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "발산",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "방이",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "방화",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "상일동",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "서대문",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "송정",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신금호",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신길",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신정",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "아차산",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "애오개",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "양평",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "여의나루",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "여의도",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "영등포구청",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "영등포시장",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "오금",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "오목교",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "올림픽공원",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "왕십리",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "우장산",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "을지로4가",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "장한평",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "종로3가",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "천호",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "청구",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "충정로",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "하남검단산",
+   "5호선",
+   "2021-03-27",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "하남시청",
+   "5호선",
+   "2021-03-27",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "하남풍산",
+   "5호선",
+   "2020-08-08",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "행당",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "화곡",
+   "5호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "고려대",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "공덕",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "광흥창",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "구산",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "녹사평",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "대흥",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "독바위",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "돌곶이",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "동묘앞",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "디지털미디어시티",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "마포구청",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "망원",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "버티고개",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "보문",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "봉화산",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "불광",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "삼각지",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "상수",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "상월곡",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "새절",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "석계",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신내",
+   "6호선",
+   "2019-12-21",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신당",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "안암",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "약수",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "역촌",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "연신내",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "월곡",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "월드컵경기장",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "응암",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "이태원",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "증산",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "창신",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "청구",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "태릉입구",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "한강진",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "합정",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "화랑대",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "효창공원앞",
+   "6호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "가산디지털단지",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "강남구청",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "건대입구",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "고속터미널",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "공릉",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "광명사거리",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "군자",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "남구로",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "남성",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "내방",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "노원",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "논현",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "대림",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "도봉산",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "마들",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "먹골",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "면목",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "반포",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "보라매",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "부천종합운동장",
+   "7호선",
+   "2012-10-27",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "사가정",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "상도",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "상봉",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "수락산",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "숭실대입구",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신대방삼거리",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신풍",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "어린이대공원",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "온수",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "용마산",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "이수",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "자양",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "장승배기",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "장암",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "중계",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "중곡",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "중화",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "천왕",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "철산",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "청담",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "태릉입구",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "하계",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "학동",
+   "7호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "가락시장",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "강동구청",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "남위례",
+   "8호선",
+   "2021-12-18",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "남한산성입구",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "단대오거리",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "모란",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "몽촌토성",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "문정",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "복정",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "산성",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "석촌",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "송파",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "수진",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "신흥",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "암사",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "암사역사공원",
+   "8호선",
+   "2024-08-10",
+   "http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "잠실",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "장지",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "천호",
+   "8호선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · http://www.seoulmetro.co.kr/kr/page.do?menuIdx=531"
+  ],
+  [
+   "가양",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "개화",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "고속터미널",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "공항시장",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "구반포",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "국회의사당",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "김포공항",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "노들",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "노량진",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "당산",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "동작",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "등촌",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "마곡나루",
+   "9호선",
+   "2014-05-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "사평",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "샛강",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "선유도",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "신논현",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "신목동",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "신반포",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "신방화",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "양천향교",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "여의도",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "염창",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "증미",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "흑석",
+   "9호선",
+   "2009-07-24",
+   "https://www.metro9.co.kr/site/program/board/basicboard/list?boardtypeid=32&menuid=001004002"
+  ],
+  [
+   "둔촌오륜",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "봉은사",
+   "9호선2~3단계",
+   "2015-03-28",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "삼성중앙",
+   "9호선2~3단계",
+   "2015-03-28",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "삼전",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "석촌",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "석촌고분",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "선정릉",
+   "9호선2~3단계",
+   "2015-03-28",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "송파나루",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "언주",
+   "9호선2~3단계",
+   "2015-03-28",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "올림픽공원",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "종합운동장",
+   "9호선2~3단계",
+   "2015-03-28",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "중앙보훈병원",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "한성백제",
+   "9호선2~3단계",
+   "2018-12-01",
+   "https://news.seoul.go.kr/traffic/archives/499844"
+  ],
+  [
+   "경기광주",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "곤지암",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "부발",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "삼동",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "성남",
+   "경강선",
+   "2024-03-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "세종대왕릉",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신둔도예촌",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "여주",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "이매",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "이천",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "초월",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "판교",
+   "경강선",
+   "2016-09-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "가산디지털단지",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "관악",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "광명",
+   "경부선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "구로",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "군포",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "금정",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "금천구청",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "남영",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "노량진",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "당정",
+   "경부선",
+   "2010-01-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "대방",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "독산",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "명학",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "병점",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서동탄",
+   "경부선",
+   "2010-02-26",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서울역",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서정리",
+   "경부선",
+   "2005-01-20",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "석수",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "성균관대",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "세류",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "세마",
+   "경부선",
+   "2005-12-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "송탄",
+   "경부선",
+   "2005-01-20",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "수원",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신길",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신도림",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "안양",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "영등포",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "오산",
+   "경부선",
+   "2005-01-20",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "오산대",
+   "경부선",
+   "2005-12-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "용산",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "의왕",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "진위",
+   "경부선",
+   "2006-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "평택지제",
+   "경부선",
+   "2006-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "화서",
+   "경부선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "가능",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "광운대",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "녹양",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "녹천",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "덕계",
+   "경원선",
+   "2007-12-28",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "덕정",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "도봉",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "도봉산",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "동두천",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "동두천중앙",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "망월사",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "방학",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "보산",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서빙고",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "석계",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "소요산",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신이문",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "양주",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "연천",
+   "경원선",
+   "2023-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "옥수",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "왕십리",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "외대앞",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "월계",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "응봉",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "의정부",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "이촌",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "전곡",
+   "경원선",
+   "2023-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "지행",
+   "경원선",
+   "2006-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "창동",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "청량리",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "청산",
+   "경원선",
+   "2023-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "한남",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "회룡",
+   "경원선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "가좌",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "강매",
+   "경의선",
+   "2014-10-25",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "검암",
+   "경의선",
+   "2007-03-23",
+   "노선 개통일 미확인, 같은 역 다른 노선 최초 개통일로 대체 · https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "계양",
+   "경의선",
+   "2007-03-23",
+   "노선 개통일 미확인, 같은 역 다른 노선 최초 개통일로 대체 · https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "곡산",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "공덕",
+   "경의선",
+   "2012-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "금릉",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "금촌",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "김포공항",
+   "경의선",
+   "1900-01-01",
+   "노선 개통일 미확인, 같은 역 다른 노선 최초 개통일로 대체 · https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "능곡",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "디지털미디어시티",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "문산",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "백마",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서강대",
+   "경의선",
+   "2012-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서울역",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "수색",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신촌",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "야당",
+   "경의선",
+   "2015-10-31",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "운정",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "운천",
+   "경의선",
+   "2022-12-17",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "월롱",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "일산",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "임진강",
+   "경의선",
+   "2020-03-28",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "탄현",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "파주",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "풍산",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "한국항공대",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "행신",
+   "경의선",
+   "2009-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "홍대입구",
+   "경의선",
+   "2012-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "효창공원앞",
+   "경의선",
+   "2014-12-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "간석",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "개봉",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "구일",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "도원",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "도화",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "동암",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "동인천",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "백운",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "부개",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "부천",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "부평",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "소사",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "송내",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "역곡",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "오류동",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "온수",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "인천",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "제물포",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "주안",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "중동",
+   "경인선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "가평",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "갈매",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "강촌",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "굴봉산",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "금곡",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "김유정",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "남춘천",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "대성리",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "마석",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "백양리",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "별내",
+   "경춘선",
+   "2012-12-15",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "사릉",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "상천",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신내",
+   "경춘선",
+   "2013-12-28",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "천마산",
+   "경춘선",
+   "2013-11-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "청평",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "춘천",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "퇴계원",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "평내호평",
+   "경춘선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "검암",
+   "공항철도 1호선",
+   "2007-03-23",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "계양",
+   "공항철도 1호선",
+   "2007-03-23",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "공덕",
+   "공항철도 1호선",
+   "2011-11-30",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "공항화물청사",
+   "공항철도 1호선",
+   "2007-03-23",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "김포공항",
+   "공항철도 1호선",
+   "2007-03-23",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "디지털미디어시티",
+   "공항철도 1호선",
+   "2010-12-29",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "마곡나루",
+   "공항철도 1호선",
+   "2018-09-29",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "서울역",
+   "공항철도 1호선",
+   "2010-12-29",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "영종",
+   "공항철도 1호선",
+   "2016-03-26",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "운서",
+   "공항철도 1호선",
+   "2007-03-23",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "인천공항1터미널",
+   "공항철도 1호선",
+   "2007-03-23",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "인천공항2터미널",
+   "공항철도 1호선",
+   "2018-01-13",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "청라국제도시",
+   "공항철도 1호선",
+   "2014-06-21",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "홍대입구",
+   "공항철도 1호선",
+   "2010-12-29",
+   "https://www.arex.or.kr/content.do?menuNo=MN201503300000000026"
+  ],
+  [
+   "경마공원",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "과천",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "대공원",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "범계",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "선바위",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "인덕원",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "정부과천청사",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "평촌",
+   "과천선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "가천대",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "강남구청",
+   "분당선",
+   "2012-10-06",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "개포동",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "구룡",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "구성",
+   "분당선",
+   "2011-12-28",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "기흥",
+   "분당선",
+   "2011-12-28",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "대모산입구",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "도곡",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "망포",
+   "분당선",
+   "2012-12-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "매교",
+   "분당선",
+   "2013-11-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "매탄권선",
+   "분당선",
+   "2013-11-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "모란",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "미금",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "보정",
+   "분당선",
+   "2011-12-28",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "복정",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "상갈",
+   "분당선",
+   "2012-12-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서울숲",
+   "분당선",
+   "2012-10-06",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "서현",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "선릉",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "선정릉",
+   "분당선",
+   "2012-10-06",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "수내",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "수서",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "수원",
+   "분당선",
+   "2013-11-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "수원시청",
+   "분당선",
+   "2013-11-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신갈",
+   "분당선",
+   "2011-12-28",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "압구정로데오",
+   "분당선",
+   "2012-10-06",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "야탑",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "영통",
+   "분당선",
+   "2012-12-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "오리",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "이매",
+   "분당선",
+   "2004-01-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "정자",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "죽전",
+   "분당선",
+   "2007-12-24",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "청명",
+   "분당선",
+   "2012-12-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "태평",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "한티",
+   "분당선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "김포공항",
+   "서해선",
+   "2023-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "부천종합운동장",
+   "서해선",
+   "2023-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "원종",
+   "서해선",
+   "2023-07-01",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "고색",
+   "수인선",
+   "2020-09-12",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "남동인더스파크",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "달월",
+   "수인선",
+   "2014-12-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "사리",
+   "수인선",
+   "2020-09-12",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "소래포구",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "송도",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "숭의",
+   "수인선",
+   "2016-02-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신포",
+   "수인선",
+   "2016-02-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "야목",
+   "수인선",
+   "2020-09-12",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "어천",
+   "수인선",
+   "2020-09-12",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "연수",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "오목천",
+   "수인선",
+   "2020-09-12",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "원인재",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "월곶",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "인천",
+   "수인선",
+   "2016-02-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "인천논현",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "인하대",
+   "수인선",
+   "2016-02-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "호구포",
+   "수인선",
+   "2012-06-30",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "관악산",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "당곡",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "대방",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "보라매",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "보라매공원",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "보라매병원",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "샛강",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "서울대벤처타운",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "서울지방병무청",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "서원",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "신림",
+   "신림선",
+   "2022-05-28",
+   "https://www.sillimlrt.com/kr/sub/company/history.asp"
+  ],
+  [
+   "고잔",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "대야미",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "반월",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "산본",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "상록수",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "수리산",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신길온천",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "안산",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "오이도",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "정왕",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "중앙",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "초지",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "한대앞",
+   "안산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "4.19민주묘지",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "가오리",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "보문",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "북한산보국문",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "북한산우이",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "삼양",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "삼양사거리",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "성신여대입구",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "솔밭공원",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "솔샘",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "신설동",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "정릉",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "화계",
+   "우이신설선",
+   "2017-09-02",
+   "http://www.ui-line.com/contents/sub05_01.html"
+  ],
+  [
+   "대곡",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "대화",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "마두",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "백석",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "삼송",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "원당",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "원흥",
+   "일산선",
+   "2014-12-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "정발산",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "주엽",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "지축",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "화정",
+   "일산선",
+   "1900-01-01",
+   "2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "구리",
+   "중앙선",
+   "2005-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "국수",
+   "중앙선",
+   "2008-12-29",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "덕소",
+   "중앙선",
+   "2005-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "도농",
+   "중앙선",
+   "2005-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "도심",
+   "중앙선",
+   "2007-12-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "망우",
+   "중앙선",
+   "2005-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "상봉",
+   "중앙선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "신원",
+   "중앙선",
+   "2009-12-23",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "아신",
+   "중앙선",
+   "2009-12-23",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "양수",
+   "중앙선",
+   "2008-12-29",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "양원",
+   "중앙선",
+   "2005-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "양정",
+   "중앙선",
+   "2005-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "양평",
+   "중앙선",
+   "2009-12-23",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "오빈",
+   "중앙선",
+   "2010-12-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "용문",
+   "중앙선",
+   "2009-12-23",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "운길산",
+   "중앙선",
+   "2008-12-29",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "원덕",
+   "중앙선",
+   "2009-12-23",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "중랑",
+   "중앙선",
+   "2005-12-16",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "지평",
+   "중앙선",
+   "2017-01-21",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "팔당",
+   "중앙선",
+   "2007-12-27",
+   "https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ],
+  [
+   "회기",
+   "중앙선",
+   "2005-12-16",
+   "중앙선 전철 회기~덕소 개통(2005-12-16) · 2004년 이전 개통(일자 대체값) · https://info.korail.com/mbs/info/sub.jsp?id=info_030201000000"
+  ]
+ ]
+}
