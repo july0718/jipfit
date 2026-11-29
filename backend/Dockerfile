@@ -15,4 +15,5 @@ COPY db/gwangjin/ db/gwangjin/
 COPY model_contract.py feature_registry.py sequence_inputs.py ./
 COPY models/*.py models/
 COPY feature_providers/*.py feature_providers/
+COPY model_lab/ model_lab/
 CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
