@@ -71,7 +71,8 @@ def candidate_inputs(db, model, trades, panel, tests, macro_path):
         return panel, None
     extras = [name for name in model.features if name not in CORE_NAMES]
     if extras:
-        providers = load_providers()
+        providers = [provider for provider in load_providers()
+                     if any(definition.name in extras for definition in provider.FEATURES)]
         definitions = provider_definitions(providers)
         lacking = [name for name in extras if name not in definitions]
         if lacking:

@@ -4,6 +4,7 @@ New data takes one of two paths:
 - experiment: ``--extra-features name.csv`` with ``name.features.json``, joined to a panel offline.
 - operation: a module in feature_providers/, called by the panel export and by refresh.publish.
 """
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -276,24 +277,46 @@ def extra_records(values):
             for row in values.to_dict("records")]
 
 
-def compute_extra(db, keys, anchor, providers=None):
-    """Provider values for the rows of ``keys`` (complex_id, area_group), in their order. One column per
-    provider feature; no column when there is no provider."""
+def _provider_values(db, provider, base, anchor, names):
+    """One provider's columns for the rows of ``base``. A failing provider leaves the transaction usable."""
+    transaction = getattr(db, "transaction", None)
+    with transaction() if transaction else nullcontext():
+        found = provider.compute(db, base.copy(), anchor)
+    lacking = [name for name in ("complex_id", "area_group", *names) if name not in found]
+    if lacking:
+        raise ExtraFeatureError(f"{provider.__name__}: result lacks {', '.join(lacking)}")
+    joined = base[["complex_id", "area_group"]].merge(
+        found[["complex_id", "area_group", *names]], how="left", on=["complex_id", "area_group"],
+        validate="many_to_one")
+    for name in names:
+        values = joined[name].to_numpy(float)
+        if np.isinf(values).any():
+            raise ExtraFeatureError(f"{name}: provider returned a non-finite value")
+        joined[name] = values
+    return joined[list(names)]
+
+
+def compute_extra(db, keys, anchor, providers=None, serving_features=None):
+    """Provider values for the rows of ``keys`` (complex_id, area_group and, if present, log_current), in
+    their order. One column per provider feature; no column when there is no provider.
+
+    Without ``serving_features`` (the panel export) every failure raises. The publication passes a function
+    returning the production model's features: a provider that model does not read may then fail without
+    holding back the forecasts, and its values are stored as missing.
+    """
     providers = load_providers() if providers is None else providers
     provider_definitions(providers)
-    base = keys[["complex_id", "area_group"]].reset_index(drop=True)
-    result = pd.DataFrame(index=base.index)
+    base = keys[[name for name in ("complex_id", "area_group", "log_current") if name in keys]] \
+        .reset_index(drop=True)
+    parts = [pd.DataFrame(index=base.index)]
     for provider in providers:
         names = [definition.name for definition in provider.FEATURES]
-        found = provider.compute(db, base.copy(), anchor)
-        lacking = [name for name in ("complex_id", "area_group", *names) if name not in found]
-        if lacking:
-            raise ExtraFeatureError(f"{provider.__name__}: result lacks {', '.join(lacking)}")
-        joined = base.merge(found[["complex_id", "area_group", *names]], how="left",
-                            on=["complex_id", "area_group"], validate="many_to_one")
-        for name in names:
-            values = joined[name].to_numpy(float)
-            if np.isinf(values).any():
-                raise ExtraFeatureError(f"{name}: provider returned a non-finite value")
-            result[name] = values
-    return result
+        try:
+            parts.append(_provider_values(db, provider, base, anchor, names))
+        except Exception as exc:
+            if serving_features is None or set(names) & set(serving_features()):
+                raise
+            print(f"Feature provider {provider.__name__} failed ({type(exc).__name__}); the production model "
+                  "does not use it, so its values are stored as missing.", flush=True)
+            parts.append(pd.DataFrame(np.nan, index=base.index, columns=names))
+    return pd.concat(parts, axis=1)

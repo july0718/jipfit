@@ -22,7 +22,7 @@ from districts import DISTRICTS, GWANGJIN
 from facilities import ensure_facilities, refresh_sources, sync_complex_facilities
 from feature_registry import compute_extra, extra_records
 from features import build_inputs, input_month_range, is_in_input_window
-from forecast_tracking import evaluate_forecast_outcomes, snapshot_forecasts
+from forecast_tracking import evaluate_forecast_outcomes, production_model, snapshot_forecasts
 from lifecycle_check import run_month
 from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
@@ -808,7 +808,8 @@ def publish(db, anchor, macro_path, district):
     frame = window_trades(db, anchor, district)
     inputs = build_inputs(frame, anchor, macro_path)
     sequences = to_records(build_sequences(frame, [anchor], macro_path, inputs))
-    extra = extra_records(compute_extra(db, inputs, anchor))
+    extra = extra_records(compute_extra(db, inputs, anchor,
+                                        serving_features=lambda: production_model().features))
     with db.cursor() as cur:
         cur.executemany("UPDATE area_groups SET representative_area=%s WHERE complex_id=%s AND area_group=%s",
                         inputs[["representative_area","complex_id","area_group"]].itertuples(index=False,name=None))

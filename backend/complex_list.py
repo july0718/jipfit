@@ -1,5 +1,7 @@
+import json
 from math import expm1, isfinite
 
+from feature_registry import CORE_NAMES
 from inference import HORIZONS, load_model, predict_growth
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -43,10 +45,15 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     district_filter = "(%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)"
     group_pyeong = group_pyeongs(db, district_filter, scope)
     statuses = supply_statuses(db, district_filter, scope)
-    # The stored sequences are large and only a sequence model reads them: otherwise they are blanked in the
-    # database (a no-op while the column does not exist yet).
-    needs_sequence = model is None or getattr(model, "input_kind", None) == "sequence"
-    blanked = "{}" if needs_sequence else '{"sequence": null}'
+    # The stored sequences and extra features are large: a column the model does not read is blanked in the
+    # database (a no-op while it does not exist yet).
+    features = getattr(model, "features", None)
+    blanked = []
+    if model is not None and getattr(model, "input_kind", None) != "sequence":
+        blanked.append("sequence")
+    if features is not None and set(features) <= CORE_NAMES:
+        blanked.append("extra")
+    blanked = json.dumps(dict.fromkeys(blanked))
     inputs = db.execute("""
         SELECT m.* FROM model_inputs i
         JOIN district_input_months d ON d.district=split_part(i.complex_id,' ',2) AND i.month=d.month

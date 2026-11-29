@@ -88,7 +88,7 @@ def coverage_table(eligibility, month):
     return counts.rename_axis(index="district", columns=None).reset_index()
 
 
-def district_panel(db, code, asof, macro_path, origins, providers):
+def district_panel(db, code, asof, macro_path, origins):
     """One district's table rows (inputs and targets), their sequences and its eligibility."""
     coverage, _ = load_monthly_macro(macro_path, origins)
     if not coverage.macro_complete.all():
@@ -103,12 +103,6 @@ def district_panel(db, code, asof, macro_path, origins, providers):
     mature &= rows.eligible.to_numpy()[:, None]
     if not mature.any(axis=0).all():
         raise ValueError(f"{code}: missing mature targets for one or more horizons")
-    if providers:
-        parts = []
-        for origin in origins:
-            month = rows.loc[rows.month == str(origin)]
-            parts.append(compute_extra(db, month, origin, providers).set_index(month.index))
-        rows = rows.join(pd.concat(parts))
     # Eligibility also covers the months after the last origin, up to the as-of month itself.
     eligibility = district_eligibility(trades, code, pd.period_range(origins[0], asof, freq="M"))
     return (rows.assign(district=code), build_sequences(trades, origins, macro_path, rows), eligibility)
@@ -147,6 +141,17 @@ def panel_columns(frame, extras):
     return frame.astype({**{name: "float64" for name in numbers}, "area_group": "int64"})
 
 
+def provider_columns(db, frame, origins, providers):
+    """The operational extra features, computed one anchor month at a time for all districts together."""
+    parts = []
+    for origin in origins:
+        month = frame.loc[frame.month == str(origin)]
+        parts.append(compute_extra(db, month, origin, providers).set_index(month.index))
+        if origin.month == 12 or origin == origins[-1]:
+            print(f"Extra features through {origin}", flush=True)
+    return pd.concat(parts)
+
+
 def build_panel(db, asof, macro_paths, providers):
     first = train_seoul.TRADE_START + 19      # All districts start with the full 18-month history window.
     origins = pd.period_range(first, asof - (int(HORIZONS.min()) + 2), freq="M")
@@ -156,15 +161,17 @@ def build_panel(db, asof, macro_paths, providers):
     frames, batches, eligibility = [], [], []
     for code in DISTRICTS:
         print(f"{code}: building inputs for {origins[0]} to {origins[-1]}", flush=True)
-        rows, sequences, eligible = district_panel(db, code, asof, macro_paths[code], origins, providers)
+        rows, sequences, eligible = district_panel(db, code, asof, macro_paths[code], origins)
         print(f"{code}: {int(rows.eligible.sum()):,} input rows, {int((~rows.eligible).sum()):,} sparse rows",
               flush=True)
         frames.append(rows)
         batches.append(sequences)
         eligibility.append(eligible)
     extras = list(provider_definitions(providers))
-    return (panel_columns(pd.concat(frames, ignore_index=True), extras), concat(batches),
-            pd.concat(eligibility, ignore_index=True), origins)
+    frame = pd.concat(frames, ignore_index=True)
+    if providers:
+        frame = frame.join(provider_columns(db, frame, origins, providers))
+    return (panel_columns(frame, extras), concat(batches), pd.concat(eligibility, ignore_index=True), origins)
 
 
 def baseline_performance(frame, sequences, asof, panel_sha256):

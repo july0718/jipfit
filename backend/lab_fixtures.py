@@ -120,7 +120,9 @@ def panel_directory():
 
     temporary = TemporaryDirectory()
     directory = Path(temporary.name) / "panel"
-    with synthetic_source(), redirect_stdout(StringIO()):
+    # The stand-in database has no trades to compute operational extra features from.
+    with synthetic_source(), redirect_stdout(StringIO()), \
+         patch.object(export_panel, "load_providers", lambda: []):
         export_panel.export(BackfilledDatabase(), ASOF, directory)
     panel_directory.temporary = temporary    # Removed when the process ends.
     return directory

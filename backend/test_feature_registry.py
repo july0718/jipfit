@@ -200,8 +200,32 @@ class ProviderTests(unittest.TestCase):
             registry.compute_extra(None, self.KEYS, None,
                                    [provider(lambda db, keys, anchor: keys, self.HOUSEHOLDS)])
 
-    def test_there_is_no_operational_provider_yet(self):
-        self.assertEqual(registry.load_providers(), [])
+    def test_the_operational_providers_declare_valid_features(self):
+        providers = registry.load_providers()
+        self.assertEqual([p.__name__.split(".")[-1] for p in providers], ["market_activity"])
+        definitions = registry.provider_definitions(providers)
+        self.assertTrue(all(d.kind == "extra" for d in definitions.values()))
+
+    def test_only_a_provider_the_production_model_ignores_may_fail(self):
+        def broken(db, keys, anchor):
+            raise RuntimeError("no data")
+
+        providers = [provider(broken, self.HOUSEHOLDS)]
+        with patch("builtins.print") as printed:
+            found = registry.compute_extra(None, self.KEYS, None, providers,
+                                           serving_features=lambda: ["log_current"])
+        self.assertTrue(found.households.isna().all())
+        self.assertIn("RuntimeError", printed.call_args.args[0])
+        for serving in (None, lambda: ["households"]):
+            with self.subTest(serving=serving), self.assertRaisesRegex(RuntimeError, "no data"):
+                registry.compute_extra(None, self.KEYS, None, providers, serving_features=serving)
+
+    def test_providers_receive_the_current_price_of_each_row(self):
+        def compute(db, keys, anchor):
+            return keys[["complex_id", "area_group"]].assign(households=keys.log_current)
+
+        found = registry.compute_extra(None, self.KEYS, None, [provider(compute, self.HOUSEHOLDS)])
+        np.testing.assert_array_equal(found.households, self.KEYS.log_current)
 
 
 if __name__ == "__main__":

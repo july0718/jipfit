@@ -223,11 +223,12 @@ class PublishDatabase:
 
 @unittest.skipUnless(importlib.util.find_spec("psycopg"), "psycopg is required")
 class PublishTests(SequenceCase):
-    def publish(self):
+    def publish(self, providers=()):
         import refresh
 
         database = PublishDatabase(trades())
-        self.assertEqual(refresh.publish(database, ANCHOR, self.macro, "11530"), 2)
+        with patch.object(feature_registry, "load_providers", lambda: list(providers)):
+            self.assertEqual(refresh.publish(database, ANCHOR, self.macro, "11530"), 2)
         return database
 
     def test_every_publish_stores_the_sequences(self):
@@ -247,8 +248,7 @@ class PublishTests(SequenceCase):
             return pd.DataFrame({"complex_id": [HOMES[0]], "area_group": [60], "households": [12]})
 
         provider = SimpleNamespace(__name__="stub", FEATURES=[definition], compute=compute)
-        with patch.object(feature_registry, "load_providers", lambda: [provider]):
-            database = self.publish()
+        database = self.publish([provider])
         self.assertEqual([json.loads(row["extra"]) for row in database.inserted],
                          [{"households": 12.0}, {"households": None}])
 
@@ -277,20 +277,25 @@ class StoredSequenceTests(DatabaseCase):
         model = SequenceModel()
         inference.predict_growth(model, served)
         np.testing.assert_array_equal(model.seen.values, batch.values)
-        self.assertEqual([row["extra"] for row in served], [None, None])
-        # The home list reads the sequences only for a sequence model; every other value is unchanged.
+        self.assertEqual([row["extra"]["act_district_n"] for row in served], [float(len(trades()) - 2)] * 2)
+        # The home list reads the large columns only for a model that uses them; every other value is unchanged.
         import complex_list
 
-        for model, expected in ((SequenceModel(), True), (TabularModel(), False)):
-            with self.subTest(sequence=expected), \
+        extra_model = TabularModel()
+        extra_model.features = ["log_current", "peer_n"]
+        cases = ((SequenceModel(), True, False), (TabularModel(), False, False), (extra_model, False, True))
+        for model, sequence, extra in cases:
+            with self.subTest(sequence=sequence, extra=extra), \
                  patch.object(complex_list, "predict_growth", wraps=inference.predict_growth) as spy, \
                  self.psycopg.connect(self.conninfo, row_factory=dict_row) as db:
                 homes = complex_list.load_home_rows(db, model=model)
             listed = spy.call_args.args[1]
-            self.assertEqual([row["sequence"] is not None for row in listed], [expected, expected])
+            self.assertEqual([(row["sequence"] is not None, row["extra"] is not None) for row in listed],
+                             [(sequence, extra)] * 2)
             for found, stored in zip(listed, served):
-                self.assertEqual({k: v for k, v in found.items() if k != "sequence"},
-                                 {k: v for k, v in stored.items() if k not in ("sequence", "representative_area")})
+                self.assertEqual({k: v for k, v in found.items() if k not in ("sequence", "extra")},
+                                 {k: v for k, v in stored.items()
+                                  if k not in ("sequence", "extra", "representative_area")})
             self.assertEqual([home["returns"] for home in homes], [{3: 0.0, 6: 0.0, 12: 0.0}] * 2)
 
 
