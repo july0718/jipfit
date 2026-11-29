@@ -14,13 +14,14 @@ which is exactly the area the MOLIT trade records carry, so a trade's type is fo
 The mapping is kept only where the register supports it (see judge()). Old registers often hold no separate
 common shares, so their "supply" would equal the exclusive area; such complexes are rejected, never guessed.
 
-The updater runs collect and sync once a day (daily_run, refresh.py), so the first fill spreads over the days
-the portal's daily quota allows and later only new complexes are fetched.
+The daily trade refresh (refresh.py) calls daily_run right after the new trades are in: it fetches only the
+complexes traded in the last RECENT_DAYS that are not cached yet (a new complex, typically), retries those the
+register could not identify a month ago, and syncs, so a new complex's trades come with their 평형 the same day.
+The first fill of all Seoul is a manual `collect` (resumable over days, stops at the daily quota) and `sync`.
 
   JIPFIT_LIFECYCLE_DATA   data folder; the cache is <data>/supply, 법정동 codes come from <data>/reference
-  JIPFIT_SUPPLY_AUTO      0 turns the daily run off (default 1)
-  JIPFIT_SUPPLY_HOUR      KST hour of the daily run (default 3, before the 06:00 trade sync)
-  JIPFIT_SUPPLY_MINUTES   longest a daily collect fetches (default 150)
+  JIPFIT_SUPPLY_AUTO      0 turns the daily step off (default 1)
+  JIPFIT_SUPPLY_MINUTES   longest the daily step fetches (default 20)
 """
 import argparse
 import os
@@ -158,21 +159,44 @@ def collection_order(db, ids):
     return sorted(ids, key=lambda cid: (ranks.get(cid, (True, 0)), cid))
 
 
-def collect(db, limit=None, deadline=None):
-    """Fetch uncached registers until limit complexes, the deadline (time.monotonic()) or the daily quota."""
+RECENT_DAYS = 31  # The daily step looks at complexes with a valid trade contracted this many days back.
+RETRY_DAYS = 30  # A register with no rows for a complex is asked again after this many days (new buildings).
+
+
+def recent_complexes(db, today):
+    return {row["complex_id"] for row in db.execute(
+        "SELECT DISTINCT complex_id FROM trades WHERE NOT is_cancelled AND contract_date >= %s",
+        (today - timedelta(days=RECENT_DAYS),))}
+
+
+def stale_unidentified(db, today):
+    return {row["complex_id"] for row in db.execute(
+        "SELECT complex_id FROM complex_supply_checks WHERE status = 'unidentified' AND retrieved_on < %s",
+        (today - timedelta(days=RETRY_DAYS),))}
+
+
+def collect(db, limit=None, deadline=None, *, today=None):
+    """Fetch uncached registers until limit complexes, the deadline (time.monotonic()) or the daily quota.
+
+    With today (the daily step) only recently traded complexes are fetched, and stale unidentified ones again."""
     data = data_dir()
     cache, reference = data / "supply", data / "reference"
     found = parcels(load_complexes(db), reference)
     keys = sources.credentials()
-    todo = [cid for cid in collection_order(db, found) if cached(cache, SERVICE, found[cid]) is None]
-    print(f"Supply areas: {len(found):,} complexes with a lot, {len(todo):,} not cached yet", flush=True)
+    retry = set()
+    if today is not None:
+        retry = stale_unidentified(db, today) & found.keys()
+        found = {cid: found[cid] for cid in recent_complexes(db, today) | retry if cid in found}
+    todo = [cid for cid in collection_order(db, found)
+            if cid in retry or cached(cache, SERVICE, found[cid]) is None]
+    print(f"Supply areas: {len(found):,} complexes with a lot, {len(todo):,} to fetch", flush=True)
     done = failed = 0
     for cid in todo[:limit]:
         if deadline is not None and time.monotonic() >= deadline:
             print("Supply areas: time budget used up", flush=True)
             break
         try:
-            fetch(cache, keys, SERVICE, found[cid])
+            fetch(cache, keys, SERVICE, found[cid], refresh=cid in retry)
             done += 1
         except SourceError as exc:
             if str(exc).startswith(QUOTA_CODES):
@@ -218,9 +242,6 @@ def sync(db):
 
 
 KST = timezone(timedelta(hours=9))
-# The monthly existence check reads the same register API on the 1st; leaving it the first days of the month
-# keeps this backfill from spending the quota it needs.
-SKIPPED_DAYS = {1, 2}
 
 
 def setting(name, default):
@@ -230,29 +251,19 @@ def setting(name, default):
         return default
 
 
-def next_run(now):
-    """The next KST datetime the daily run starts: the configured hour, skipping the first days of a month."""
-    hour = min(23, max(0, setting("JIPFIT_SUPPLY_HOUR", 3)))
-    start = now.astimezone(KST).replace(hour=hour, minute=0, second=0, microsecond=0)
-    if start <= now:
-        start += timedelta(days=1)
-    while start.day in SKIPPED_DAYS:
-        start += timedelta(days=1)
-    return start
-
-
-def daily_run(connect):
-    """One day's collect and sync; returns failure labels like the other updater jobs."""
+def daily_run(connect, today=None):
+    """The daily trade refresh's 평형 step: collect what new trades need, then sync. Returns failure labels."""
     if os.environ.get("JIPFIT_SUPPLY_AUTO", "1") == "0":
         return []
     if not sources.credentials().get(sources.KEY_NAME):
         print("Supply areas skipped (MOLIT_SERVICE_KEY not configured).", flush=True)
         return []
-    deadline = time.monotonic() + 60 * max(1, setting("JIPFIT_SUPPLY_MINUTES", 150))
+    deadline = time.monotonic() + 60 * max(1, setting("JIPFIT_SUPPLY_MINUTES", 20))
+    today = today or datetime.now(KST).date()
     try:
         with connect() as db:
             db.execute((ROOT / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
-            collect(db, deadline=deadline)
+            collect(db, deadline=deadline, today=today)
             sync(db)
     except Exception as exc:
         print(f"Supply areas failed ({type(exc).__name__}).", flush=True)

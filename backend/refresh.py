@@ -1855,6 +1855,7 @@ def run_once(districts=None, *, metadata_dir=None, now=None, lifecycle_provider=
     metadata_failed.extend(refresh_facility_sources(slot_day))
     metadata_failed.extend(run_lifecycle_month(slot_day))
     metadata_failed.extend(apply_lifecycle_inbox(slot_day))
+    metadata_failed.extend(supply_areas.daily_run(supply_areas.connect_autocommit, slot_day))
     metadata_failed.extend(sync_facilities())
     metadata_failed.extend(snapshot_forecasts())
     metadata_failed.extend(evaluate_forecast_outcomes())
@@ -1907,6 +1908,8 @@ def main():
                 except Exception as exc:
                     failed.append(f"verified-metadata:{type(exc).__name__}")
             failed.extend(apply_lifecycle_inbox(slot_day))
+            # New trades in: fetch the 평형 of the complexes they belong to before the forecast snapshot.
+            failed.extend(supply_areas.daily_run(supply_areas.connect_autocommit, slot_day))
             failed.extend(sync_facilities())
             failed.extend(snapshot_forecasts())
             failed.extend(evaluate_forecast_outcomes())
@@ -1959,19 +1962,8 @@ def main():
             )
             clock.sleep(max(1, wait))
 
-    # 3. 건축물대장 공급면적(평형) 수집: 매일 새벽, 한도 안에서 이어 받고 DB에 반영
-    def supply_worker():
-        print("Supply area worker started", flush=True)
-        while True:
-            start = supply_areas.next_run(datetime.now(KST))
-            clock.sleep(max(1, (start - datetime.now(KST)).total_seconds()))
-            supply_areas.daily_run(supply_areas.connect_autocommit)
-
     ensure_schema()
     seed_facilities()
-
-    supply_thread = Thread(target=supply_worker, name="supply-areas", daemon=True)
-    supply_thread.start()
 
     daily_thread = Thread(
         target=daily_worker,

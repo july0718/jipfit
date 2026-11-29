@@ -290,7 +290,7 @@ class SeedTests(unittest.TestCase):
              patch.object(refresh, "seed_facilities", lambda: calls.append("seed")), \
              patch.object(refresh, "Thread", Thread), patch("sys.argv", ["refresh.py"]):
             refresh.main()
-        self.assertEqual(calls, ["schema", "seed", "thread", "thread", "thread"])
+        self.assertEqual(calls, ["schema", "seed", "thread", "thread"])
 
     def test_only_the_updater_and_the_commands_seed(self):
         for name in ("main.py", "apply_lifecycle_baseline.py", "delete_complexes.py", "lifecycle_admin.py",

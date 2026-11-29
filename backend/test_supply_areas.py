@@ -64,18 +64,16 @@ class JudgeTest(unittest.TestCase):
 
 
 class DailyRunTest(unittest.TestCase):
-    def test_next_run_is_the_configured_hour_and_skips_the_first_days_of_a_month(self):
-        from datetime import datetime
+    def test_the_daily_step_fetches_only_recently_traded_and_stale_unidentified_complexes(self):
+        from datetime import date
         from unittest import mock
-        kst = supply_areas.KST
-        with mock.patch.dict("os.environ", {"JIPFIT_SUPPLY_HOUR": "3"}):
-            self.assertEqual(supply_areas.next_run(datetime(2026, 11, 29, 2, 0, tzinfo=kst)),
-                             datetime(2026, 11, 29, 3, 0, tzinfo=kst))
-            self.assertEqual(supply_areas.next_run(datetime(2026, 11, 29, 3, 0, tzinfo=kst)),
-                             datetime(2026, 11, 30, 3, 0, tzinfo=kst))
-            # The existence check reads the same API on the 1st: the run waits until the 3rd.
-            self.assertEqual(supply_areas.next_run(datetime(2026, 11, 30, 5, 0, tzinfo=kst)),
-                             datetime(2026, 12, 3, 3, 0, tzinfo=kst))
+        found = {"old": {"a": 1}, "new": {"a": 2}, "cached": {"a": 3}, "retry": {"a": 4}}
+        fetched = []
+        with mock.patch.object(supply_areas, "parcels", return_value=found),                 mock.patch.object(supply_areas, "load_complexes"),                 mock.patch.object(supply_areas.sources, "credentials", return_value={}),                 mock.patch.object(supply_areas, "collection_order", side_effect=lambda db, ids: sorted(ids)),                 mock.patch.object(supply_areas, "recent_complexes", return_value={"new", "cached", "gone"}),                 mock.patch.object(supply_areas, "stale_unidentified", return_value={"retry"}),                 mock.patch.object(supply_areas, "cached", side_effect=lambda c, s, p: {} if p["a"] >= 3 else None),                 mock.patch.object(supply_areas, "fetch",
+                                  side_effect=lambda c, k, s, p, refresh=False: fetched.append((p["a"], refresh))),                 mock.patch("builtins.print"):
+            self.assertEqual(supply_areas.collect(None, today=date(2026, 11, 29)), 2)
+        # "old" is not cached but had no recent trade: the manual backfill covers it.
+        self.assertEqual(fetched, [(2, False), (4, True)])
 
     def test_daily_run_can_be_turned_off_and_reports_failures(self):
         from unittest import mock
