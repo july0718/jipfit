@@ -1,7 +1,7 @@
 # 집핏 운영·작동 흐름 안내
 
-> 기준: 2026-11-29, `backend` 브랜치 `8847ec0`. 이 문서는 전체 흐름을 한눈에 보는 안내서입니다. 세부 절차는 끝의 [관련 문서](#관련-문서)를 따릅니다.
-> 예측 성능 화면의 일간 두 단계(예측 저장·채점)는 `1032425` 기준이며 아직 배포 전입니다. 화면과 과거 검증은 [예측 성능 화면 운영 안내](forecast-performance.md)를 따릅니다.
+> 기준: 2026-11-29, `backend` 브랜치 `c20d154`(평형 수집·모델 실험실 포함). 이 문서는 전체 흐름을 한눈에 보는 안내서입니다. 세부 절차는 끝의 [관련 문서](#관련-문서)를 따릅니다.
+> 예측 성능 화면과 과거 검증은 [예측 성능 화면 운영 안내](forecast-performance.md), 모델 후보 비교·교체·되돌리기는 [모델 승격 안내](model-promotion.md)를 따릅니다.
 
 ## 한 줄 요약
 
@@ -41,14 +41,16 @@ updater 안에서 두 개의 시계가 돌아갑니다. 회차마다 실행 기�
 | :--- | :--- | :--- |
 | 국토부 실거래 API | 25개 구 아파트 매매 | `trades`, `complexes`, `area_groups` |
 | 한국은행, 한국부동산원 | 기준금리, 구별 매매가격지수 | 모델 입력 계산(②-2) |
+| 한국은행 ECOS | 주담대 금리(하루 한 번, `ECOS_API_KEY`가 있을 때) | 모델 입력의 실험용 피처(현행 모델은 쓰지 않음) |
 | 네이버 지오코딩 | 좌표 없는 단지의 위도·경도 | `complexes` |
 | `verified-metadata/new-*.json` | 운영자가 승인한 개별 수정 | `complexes` |
+| 건축HUB 전유공용면적 | 최근 거래가 들어온 단지의 공급면적·평형 | `complex_unit_types`, `complex_supply_checks` |
 
 - 최근 4개 계약월(`M-3 … M`)을 매일 다시 받습니다. 신고 기한과 뒤늦은 정정·취소 때문에 최근 몇 달은 계속 바뀝니다.
 - 구마다 하루 한 달씩 과거월을 2006년까지 거슬러 다시 확인합니다.
 - 처음 수집하는 구는 19개월 전부터, 며칠 쉬었으면 마지막 성공 시점부터 따라잡습니다.
 - 실거래에 처음 보는 단지가 나오면 기존 단지의 별칭인지 먼저 보고, 아니면 새 ID로 등록합니다. 삭제한 단지 ID(`complex_exclusions`)는 다시 등록하지 않습니다.
-- 이어서 남은 생애주기 묶음을 반영하고 단지별 시설(가까운 역·학교)을 다시 계산합니다.
+- 이어서 남은 생애주기 묶음을 반영하고, 새 거래가 들어온 단지의 공급면적·평형을 받은 뒤(`JIPFIT_SUPPLY_MINUTES`, 기본 20분 한도), 단지별 시설(가까운 역·학교)을 다시 계산합니다.
 - 끝으로 그 달의 예측을 실시간 추적용으로 저장하고(`forecast_snapshots`), 결과가 확정된 지난 예측을 한 번 채점합니다(`forecast_outcomes`). 실패하면 `forecast:snapshot`·`forecast:outcomes`로 일간 재시도에 들어갑니다.
 
 ### 매월 1일 06:00 KST
@@ -97,7 +99,7 @@ updater 안에서 두 개의 시계가 돌아갑니다. 회차마다 실행 기�
 - 서울 25개 구 통합 HGB 모델 하나(`backend/joint_model.joblib`)가 3·6·12개월을 하나의 성장 곡선으로 함께 계산합니다.
 - 화면의 전망은 사용자가 볼 때마다 계산합니다. DB에 저장하는 것은 일간 작업이 남기는 실시간 추적 기록뿐입니다.
 - `JIPFIT_INDEXED_REFERENCE=1`이면 구별 지수로 시점을 보정한 기준가를 씁니다.
-- 학습은 운영 중에 일어나지 않습니다. 사람이 `train_seoul.py`로 새 후보를 만들고 평가합니다.
+- 학습은 운영 중에 일어나지 않습니다. 사람이 `model_lab`(패널 내보내기 → 후보 학습 → 회차 비교)으로 후보를 만들고 평가합니다. `train_seoul.py`는 DB에서 바로 학습하는 기존 도구로, 과거 검증 모델(2025-04) 재현에 씁니다.
 - 차트의 오차 음영은 2025-04~09 과거 검증 결과입니다. MAE는 3개월 7.63%p, 6개월 10.83%p, 12개월 15.54%p입니다.
 
 ### ②-4 단지 생애주기 (멸실·재건축)
@@ -161,7 +163,7 @@ Pages Worker는 허용된 15개 경로·메서드만 통과시키고, POST는 �
 매달 1일     [자동] 월간 판정 ─► 결과 확인 ─► 백업
 매달 중      [사람] 보류 처리 (accept는 반드시 다음 달 1일 전)
 수시         [사람] 코드 배포·재빌드 (05:30~07:30 KST 피함) · 터널 주소 확인
-가끔         [사람] 모델 학습·평가 (운영 모델 교체 절차는 미정)
+가끔         [사람] 모델 후보 학습·비교·승격 (모델 승격 안내)
 ```
 
 ### 보류 대기열
@@ -203,7 +205,9 @@ Pages Worker는 허용된 15개 경로·메서드만 통과시키고, POST는 �
 
 ### 모델 관리
 
-후보 학습(`train_seoul.py`, 운영 파일 경로로는 출력하지 않음)과 홀드아웃 평가(`evaluate_seoul_holdout.py`)는 있습니다. 후보를 운영 모델로 교체하는 정식 절차와 롤백 방법은 아직 없습니다(README 28번 보류).
+- 후보는 `model_lab.export_panel`로 만든 패널에서 `model_lab.train_candidate`로 학습하고, `model_lab.compare_models`가 평가 회차(F2021~F2025) 합격 기준으로 판정합니다. 운영 파일 경로로는 출력하지 않습니다.
+- 합격한 후보만 `model_lab.promote_model`이 운영 모델(`joint_model.joblib`, `model_manifest.json`)과 교체하고, 물러난 모델은 `backend/model_archive/`에 남깁니다. `--rollback`이 직전 모델로 되돌립니다. 커밋과 api·updater 재빌드는 사람이 합니다.
+- 과거 검증(`evaluate_seoul_holdout.py`)과 예측 성능 화면 가져오기는 [예측 성능 화면 운영 안내](forecast-performance.md), 교체 절차는 [모델 승격 안내](model-promotion.md)를 따릅니다(README 28번).
 
 ## 데이터가 있는 곳
 
@@ -213,6 +217,7 @@ Pages Worker는 허용된 15개 경로·메서드만 통과시키고, POST는 �
 | 생애주기 기준 자료·월별 캐시·결과 묶음·보고서 | 운영 PC `lifecycle-data/` (약 609MB) | Git 제외 |
 | 검증 메타데이터 수신함 | 운영 PC `verified-metadata/` | Git 제외 |
 | 운영 모델, 평가 감사 자료 | 저장소 `backend/` → api 이미지에 복사 | 바꾸면 재빌드 |
+| 물러난 운영 모델 | 저장소 `backend/model_archive/` | 롤백 원천이므로 Git에 커밋 |
 | 평가 개별 결과 | 운영 PC `backend/holdout-output/`, `backend/pilot_cache/` | Git 제외 |
 | 백업 | 저장소 옆 `jipfit-backups\` | `.env`·계정 포함, 공유 금지 |
 | 브라우저가 받는 파일 | Cloudflare Pages | 화면 파일과 오차 요약 JSON뿐 |
@@ -238,7 +243,7 @@ flowchart TB
         caddy["Caddy gateway · 80/443<br/>Pages 대신 직접 공개하는 대안 · 현재 미가동"]:::alternative
 
         subgraph updater["updater · refresh.py · --profile updates 필요"]
-            daily["일간 작업 · 매일 06:00 KST<br/>① 거래 대조·모델 입력 생성 (금리·지수 수집 포함)<br/>② 좌표 보완<br/>③ 검증 메타데이터 new-*.json 반영<br/>④ 생애주기 배치 반영<br/>⑤ 단지별 시설 재계산<br/>⑥ 그 달 예측 저장 (실시간 추적)<br/>⑦ 확정된 예측 결과 채점"]
+            daily["일간 작업 · 매일 06:00 KST<br/>① 거래 대조·모델 입력 생성 (금리·지수·주담대 금리 수집 포함)<br/>② 좌표 보완<br/>③ 검증 메타데이터 new-*.json 반영<br/>④ 생애주기 배치 반영<br/>⑤ 공급면적·평형 수집<br/>⑥ 단지별 시설 재계산<br/>⑦ 그 달 예측 저장 (실시간 추적)<br/>⑧ 확정된 예측 결과 채점"]
             inbox["묶음 반영 · lifecycle_inbox.apply_inbox<br/>월간 판정 직후 + 일간 ④에서 남은 묶음 재시도"]
 
             monthly["월간 작업 · 매월 1일 06:00 KST<br/>① K-apt 기본정보 점검<br/>(이 단계의 생애주기 연결은 비어 있음)<br/>② 검증 메타데이터 반영<br/>③ 시설 공공자료 갱신"]
@@ -262,7 +267,7 @@ flowchart TB
         end
 
         subgraph offline["오프라인 모델 학습·평가"]
-            train["train_seoul.py · 오프라인 학습"]
+            train["model_lab 패널·후보 학습·회차 비교<br/>(train_seoul.py · 과거 검증 모델 재현)"]
             candidate["새 후보 모델 · 지정한 .joblib 경로"]
             evaluate["evaluate_seoul_holdout.py"]
             aggregate["평가 출력 · 집계 JSON"]
@@ -275,7 +280,7 @@ flowchart TB
     end
 
     subgraph sources["외부 원자료"]
-        trade["국토부 실거래 · 한국은행 기준금리<br/>한국부동산원 지수 · 네이버 지오코딩"]
+        trade["국토부 실거래 · 한국은행 기준금리·ECOS 주담대 금리<br/>한국부동산원 지수 · 네이버 지오코딩<br/>건축HUB 전유공용면적(평형)"]
         facility["K-apt · 서울 열린데이터(공동주택)<br/>NEIS 학교 · T-data 지하철역"]
         registers["건축HUB 건축물대장 · 폐쇄말소대장<br/>해체·멸실 신고 · 거래 상세<br/>K-apt는 기준 자료 캐시에서 참조"]
     end
@@ -327,5 +332,7 @@ flowchart TB
 | [README.md](../README.md) | 기능 표, 설치·갱신·공개 배포 절차, 보류 조회·승인 방법 |
 | [lifecycle-monthly.md](lifecycle-monthly.md) | 월간 멸실 판정 전환·매달 확인·보류 처리·되돌리기·문제 대응 |
 | [backup.md](backup.md) | 백업과 복원 |
+| [forecast-performance.md](forecast-performance.md) | 예측 성능 화면, 과거 검증과 가져오기 |
+| [model-promotion.md](model-promotion.md) | 새 데이터 최초 준비, 모델 후보 비교·승격·되돌리기 |
 | [feature19-forecast-reference.md](../development/feature19-forecast-reference.md) | 서울 홀드아웃 오차 참고범위 |
 | [backend/facilities_seed/README.md](../backend/facilities_seed/README.md) | 시설 자료 초기 적재와 갱신 |

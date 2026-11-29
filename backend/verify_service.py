@@ -87,9 +87,7 @@ def verify(base, district=GWANGJIN):
                     require(a["months"] == b["months"] and all(isclose(a[k],b[k],abs_tol=1e-8)
                             for k in ("price_manwon","return_percent")), "Forecast mismatch")
             print("PASS", item["name"], item["area_group"], len(rows), "trades; predictable =", predictable)
-        sync = db.execute("SELECT max(finished_at) AS ts FROM refresh_runs").fetchone()["ts"]
-        if district != GWANGJIN:
-            sync = db.execute("SELECT max(finished_at) AS ts FROM district_refresh_runs WHERE district=%s", (district,)).fetchone()["ts"]
+        sync = db.execute("SELECT max(finished_at) AS ts FROM district_refresh_runs WHERE district=%s", (district,)).fetchone()["ts"]
         detail = fetch("/api/complex", {"complex_id": item["complex_id"]})
         require(sync is not None and detail["last_sync_at"] and datetime.fromisoformat(detail["last_sync_at"]) == sync,
                 "Latest successful sync timestamp mismatch")

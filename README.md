@@ -121,7 +121,7 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 | 예측기 | 27 | 후보 모델 비교 검증 | 서울 통합·광진구 전이·가격 유지 등 비교 모델을 홀드아웃 표본에서 평가합니다. 운영 승격 관리는 28번을 참조하세요. | `evaluate_districts_holdout.py`의 `evaluate()`·`evaluate_seoul()`이 비교 평가를 진행하고, `score()`가 지표를 계산합니다. | **구현** |
 | 예측기 | 26 | 예측 오차 진단 | 과거 평가 자료에서 기간별 MAE·편향을 보고, 서울 홀드아웃의 구·월별 오차·방향 적중률·평가 범위를 분석합니다. 운영 예측 추적은 53번을 참조하세요. | `model_diagnostics.py`의 `summarize()`가 오차를 계산하고, `evaluate_seoul_holdout.py`의 `aggregate()`가 기간·지역별 지표를 집계합니다. | **구현** |
 | 예측기 | 48 | 서울 통합 HGB 홀드아웃 검증 | 2025-04 학습 검증 모델의 2025-04~09 홀드아웃에서 오차를 집계하고, 3·6·12개월 오차의 10·90백분위를 참고용 JSON으로 제공합니다. | `evaluate_seoul_holdout.py`의 `main()`이 평가하고, `seoul_reference.py`의 `build_reference()`·`write_reference()`가 참고 범위를 계산해 저장합니다. | **검증 집계 포함** |
-| 예측기 | 77 | 광진구 과거 오차 참고자료 생성 | 과거 광진구 평가의 오차 분포를 요약해 정적 JSON을 생성합니다. 48번 서울 HGB 홀드아웃과 평가 대상이 다릅니다. | `reference_band.py`의 `historical_reference()`가 분포를 요약하고, `development/tools/export_historical_reference.py`의 `export_reference()`가 JSON을 생성합니다. | **과거 평가용 도구 구현** |
+| 예측기 | 77 | 광진구 과거 오차 참고자료 생성 | 과거 광진구 평가의 오차 분포를 요약해 정적 JSON을 생성합니다. 48번 서울 HGB 홀드아웃과 평가 대상이 다릅니다. 현재 화면은 이 파일을 읽지 않고, CI가 재현 여부만 확인합니다. | `development/tools/export_historical_reference.py`의 `export_reference()`가 `backend/audit.csv.gz`의 분포를 요약해 JSON을 생성합니다. | **과거 평가용 도구 구현** |
 | 운영 도구 | 70 | 생애주기 기준선·기준 자료 준비 | 기존 판정을 반영하기 전에 영향을 확인하고, 월간 판정에서 사용할 기준 자료와 초기 지문을 준비합니다. | `apply_lifecycle_baseline.py`의 `dry_run()`·`run_apply()`가 기준선 반영을 점검·적용하고, `lifecycle_admin.py`의 `import_reference()`·`seed_fingerprints()`가 비교 자료를 준비합니다. | **수동 도구 구현** |
 | 운영 도구 | 79 | 과거 거래·기존 좌표 수동 적재 | 과거 거래를 구·월 단위로 적재하고 완료 지점부터 재개합니다. 별도 도구로 기존 좌표 파일을 DB에 반영합니다. | `backfill_history.py`의 `backfill()`이 과거 거래를 재개 가능한 방식으로 적재하고, `import_coordinates.py`의 `apply()`가 좌표를 가져옵니다. | **수동 도구 구현** |
 | 운영 도구 | 80 | 과거 예측 검증 결과 가져오기 | 평가 모델·범위·산출물을 확인한 뒤 과거 지표를 DB에 적재합니다. 적재 결과는 52번에서 조회합니다. | `import_backtest.py`의 `run()`이 산출물·모델·범위를 검증하고, `import_run()`이 평가 지표를 적재합니다. | **로컬 구현 · GitHub 반영 전** |
@@ -240,7 +240,7 @@ backend/db/gwangjin은 기존 광진구 자료에서 추출한 단지·면적군
 docker compose --profile updates up -d --build --wait web updater
 docker compose exec api python validate.py
 docker compose logs --tail 30 updater
-docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM refresh_runs ORDER BY day DESC LIMIT 5;"
+docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM district_refresh_runs ORDER BY day DESC, district LIMIT 25;"
 ```
 
 갱신 서비스는 최초 기동 시 당일 작업을 시도하고 이후 매일 한국시간 06시에 실행합니다. 컨테이너가 실행 중이어야 합니다.
@@ -254,7 +254,7 @@ docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM refresh_runs O
   - 월간 기본정보 후보 승인: `SELECT * FROM complex_metadata_candidates WHERE status IN ('pending', 'held');`로 주소·준공연도 변경 후보를 확인한 뒤, `verified-metadata/YYYY-MM.json` 또는 `verified-metadata/new-*.json`에 `complex_id`, `expected_address`(필요 시 `expected_name`, `expected_built`), `evidence`, `changes`, 후보를 승인할 때 `expected_name`, `expected_built`, `candidate_id` 또는 `candidate_ids`와 필드별 `field_evidence`를 담아 배치합니다. 주소만 정정되면 기존 좌표가 즉시 비워지고 `complex_geocode_pending`을 통해 새 주소 좌표가 보완되며, 검증 좌표쌍(`latitude`, `longitude`)을 함께 넣으면 재조회 없이 즉시 반영됩니다. 준공연도 변경이나 예측 입력 창(`M-19 … M-2`) 내 거래 소속 이동은 건수 변화가 0건이어도 `refresh_publish_pending`을 통해 구별 모델 입력 재계산으로 이어집니다.
 - **멸실·재건축 판정**: 판정 코드는 `backend/lifecycle_check/`에 있고 기본값(`JIPFIT_LIFECYCLE_AUTO=0`)에서는 실행하지 않습니다. 판정 보류(`pending`)는 기존 상태와 가격 마커 표시 자격을 그대로 유지하며, 근거·기준일·버전을 갖춘 멸실 확정(`demolished`) 단지만 과거 거래·상세·관심단지를 보존한 채 지도 가격 마커에서 제외합니다. 운영자는 보류 단지만 처리합니다. 처음 켜는 절차, 보류 처리, 되돌리기는 [월간 판정 운영 안내](operations/lifecycle-monthly.md)를 따릅니다. 월간 `lifecycle_provider`는 같은 판정을 두 번 반영하지 않도록 빈 제공자(`empty_lifecycle_provider`)로 둡니다. 판정 한 번은 같은 캐시 파일을 디스크에서 한 번만 읽습니다. 문제 해결용으로 `.env`에 `JIPFIT_LIFECYCLE_READ_ONCE=0`을 넣고 updater를 다시 올리면 이를 끕니다(기본값 `1`). 수집은 API별로 초당 `JIPFIT_LIFECYCLE_RATE`회(기본 `2`) 이하로 호출하고, HTTP 429를 받으면 `JIPFIT_LIFECYCLE_RATE_MIN`(기본 `1`)까지 스스로 낮춥니다.
 
-공개된 금리·광진구 매매가격지수를 확인한 뒤 모델 입력을 다시 계산합니다. 모델의 거래 시차는 2개월입니다. 예를 들어 11월 기준 예측에는 9월 계약까지 사용합니다. 수집·지표 확인·입력 저장을 모두 마친 날만 refresh_runs에 기록합니다. 앱은 가장 최근 공개 월에 입력이 있는 면적군을 예측합니다.
+공개된 금리와 각 구의 한국부동산원 매매가격지수(입력 열 이름은 `gwangjin_apt_index_*` 그대로)를 확인한 뒤 모델 입력을 다시 계산합니다. 모델의 거래 시차는 2개월입니다. 예를 들어 11월 기준 예측에는 9월 계약까지 사용합니다. 수집·지표 확인·입력 저장을 모두 마친 날만 구별로 `district_refresh_runs`에 기록하고, 단지 상세의 "거래 동기화" 시각도 이 표에서 읽습니다(`refresh_runs`는 광진구 기록을 함께 남기는 옛 표입니다). 앱은 가장 최근 공개 월에 입력이 있는 면적군을 예측합니다.
 
 validate.py는 동봉한 기준 자료의 입력과 예측값을 재현한 뒤 기존 시계열 평가 표본의 수익률 오차를 퍼센트포인트(pp)로 집계합니다. 이 결과는 과거 표본 평가입니다.
 

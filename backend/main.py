@@ -118,14 +118,10 @@ def complex_detail(complex_id: str = Query(min_length=1)):
                 SELECT exclusive_area, supply_area, units FROM complex_unit_types
                 WHERE complex_id = %s ORDER BY exclusive_area
             """, (complex_id,)).fetchall()]
-        exists = db.execute("SELECT to_regclass('refresh_runs') AS runs").fetchone()["runs"]
-        detail["last_sync_at"] = (db.execute(
-            "SELECT max(finished_at) AS ts FROM refresh_runs"
-        ).fetchone()["ts"] if exists else None)
-        district = complex_id.split(" ")[1]
-        if district != "광진구":
-            detail["last_sync_at"] = db.execute("SELECT max(finished_at) AS ts FROM district_refresh_runs WHERE district=%s",
-                                                (next((k for k,v in DISTRICTS.items() if v == district), None),)).fetchone()["ts"]
+        # Every district, 광진구 included, records its successful runs here (refresh_runs is the old 광진구-only copy).
+        code = next((k for k, v in DISTRICTS.items() if v == complex_id.split(" ")[1]), None)
+        detail["last_sync_at"] = db.execute("SELECT max(finished_at) AS ts FROM district_refresh_runs WHERE district=%s",
+                                            (code,)).fetchone()["ts"]
         return detail
 
 
@@ -158,7 +154,6 @@ def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)
     if row is None:
         raise HTTPException(404, "선택한 단지와 면적군의 모델 입력이 없습니다.")
     result = forecast(app.state.model, row)
-    result["pilot"] = complex_id.split(" ")[1] != "광진구"
     result["calculated_at"] = datetime.now(timezone.utc)
     result["model_version"] = model_fingerprint()["model_version"]
     return result

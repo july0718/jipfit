@@ -191,7 +191,7 @@ class PredictResponseTests(unittest.TestCase):
         with patch.object(main, "connect", OneRow), patch.dict(os.environ, {FLAG: "0"}):
             response = main.predict(row["complex_id"], row["area_group"], row["month"])
             served = inference.forecast(main.app.state.model, row)
-        self.assertEqual(set(response) - set(served), {"pilot", "calculated_at", "model_version"})
+        self.assertEqual(set(response) - set(served), {"calculated_at", "model_version"})
         self.assertEqual(response["model_version"], "joint_curve_allhistory@2026-11")
         self.assertEqual({key: response[key] for key in served}, served)
         self.assertTrue(all(math.isfinite(item["price_manwon"]) for item in response["forecasts"]))

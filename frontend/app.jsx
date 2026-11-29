@@ -174,7 +174,7 @@ function Comparison({ items, months, setMonths, remove, close }) {
     useComparedHome(items[2]), useComparedHome(items[3])].filter(column => column.item);
   useEffect(() => { dialog.current.showModal(); }, []);
   const fields = [
-    ["예측 기준월", d => d.forecast ? d.forecast.as_of + (d.forecast.pilot ? " · 시범" : "") : "—"],
+    ["예측 기준월", d => d.forecast ? d.forecast.as_of : "—"],
     ["전용면적군", d => d.item.area_group + "㎡군"],
     ["모델 대표면적", d => d.forecast ? d.forecast.representative_area + "㎡" : "—"],
     ["준공연도", d => (d.item.built === undefined ? d.detail.built : d.item.built) + "년"],

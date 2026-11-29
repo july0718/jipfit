@@ -1,3 +1,4 @@
+// The name dates from the static-JSON era; every reader below calls the live /api/* routes.
 const homesCache = new Map();
 let catalogPromise;
 let liveHomesPromise;
