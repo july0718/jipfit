@@ -32,7 +32,9 @@ REPRODUCTION_TOLERANCE_PP = 1e-3
 MAE_LIMIT_PP = 0.5              # No fold and horizon may lose more than this.
 DISTRICT_ALERT_PP = 1.0
 COUNT_BINS = ("3-5", "6-12", "13+")
-BREAKDOWNS = {"summary": [], "district": ["district"], "month": ["month"], "count12": ["count12_bin"]}
+BREAKDOWNS = {"summary": [], "district": ["district"], "month": ["month"], "count12": ["count12_bin"],
+              "price_band": ["price_band"], "last_trade_band": ["last_trade_band"], "built_band": ["built_band"]}
+REFERENCES = ("original", "indexed")      # The current price the predicted growth is applied to.
 
 
 def fold_rows(frame, fold, eligible=True):
@@ -76,13 +78,22 @@ def score_rows(frame, predictions, fold):
             "unanswered": {name: int((known & ~np.isfinite(p[:, j])).sum())
                            for name, p in predictions.items() if name != "flat"}}
         actual = 100 * np.expm1(y[scored])
+        area, original, reference = price_inputs(frame, horizon)
+        realized = area[scored] * np.exp(original[scored] + y[scored])
         for name, prediction in predictions.items():
             predicted = 100 * np.expm1(prediction[scored, j])
+            prices = {}
+            for label, current in zip(REFERENCES, (original, reference)):
+                error = np.abs(area[scored] * np.exp(current[scored] + prediction[scored, j]) - realized)
+                prices[f"price_error_{label}"] = error
+                prices[f"price_rate_{label}"] = 100 * error / realized
             parts.append(pd.DataFrame({
                 "fold": fold.name, "horizon": int(horizon), "model": name,
                 "district": frame.district.to_numpy()[scored], "month": frame.month.to_numpy()[scored],
-                "count12_bin": bins[scored], "error": predicted - actual,
-                "hit": np.sign(predicted) == np.sign(actual)}))
+                "count12_bin": bins[scored],
+                **{band: frame[band].to_numpy()[scored]
+                   for band in ("price_band", "last_trade_band", "built_band")},
+                "error": predicted - actual, "hit": np.sign(predicted) == np.sign(actual), **prices}))
     return pd.concat(parts, ignore_index=True), excluded
 
 
@@ -138,8 +149,27 @@ def with_pooled_selection(rows):
     return pd.concat([rows, pooled], ignore_index=True)
 
 
+def price_table(rows, keys=()):
+    """The 2 x 2 price decomposition (§13-4): {baseline, candidate} returns x {original, index-corrected}
+    reference. The index correction covers what the service corrects (uses_indexed_reference)."""
+    rows = with_pooled_selection(rows)
+    rows = rows[rows.model.isin(("baseline", "candidate"))].rename(columns={"model": "returns"})
+    parts = []
+    for label in REFERENCES:
+        grouped = rows.groupby(["fold", *keys, "horizon", "returns"], as_index=False).agg(
+            n=(f"price_error_{label}", "size"), price_mae_manwon=(f"price_error_{label}", "mean"),
+            price_ape_pct=(f"price_rate_{label}", "mean"))
+        grouped.insert(len(keys) + 3, "reference", label)
+        parts.append(grouped)
+    return pd.concat(parts, ignore_index=True).sort_values(
+        ["fold", *keys, "horizon", "returns", "reference"], ignore_index=True)
+
+
 def metric_tables(rows):
-    """One table per breakdown, per fold; the selection folds are also pooled as fold ``selection``."""
+    """One table per breakdown, per fold; the selection folds are also pooled as fold ``selection``.
+
+    In a breakdown, ``share`` is the group's part of the fold's sample and ``bias_contribution_pp`` its part of
+    the fold's Bias (group Bias x share); the contributions of a breakdown add up to the summary Bias."""
     rows = with_pooled_selection(rows)
     rows = rows.assign(absolute=rows.error.abs(), square=rows.error ** 2)
     tables = {}
@@ -149,6 +179,9 @@ def metric_tables(rows):
             rmse_pp=("square", "mean"), direction_pct=("hit", "mean"))
         grouped["rmse_pp"] = np.sqrt(grouped.rmse_pp)
         grouped["direction_pct"] *= 100
+        if keys:
+            grouped["share"] = grouped.n / grouped.groupby(["fold", "horizon", "model"]).n.transform("sum")
+            grouped["bias_contribution_pp"] = grouped.bias_pp * grouped.share
         tables[table] = grouped
     return tables
 
@@ -299,7 +332,9 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
                 if count:
                     warnings.append(f"{fold.name} {horizon}개월: {side}이(가) 값을 내지 못한 {count}행을 "
                                     "모든 모델의 비교에서 제외")
-    tables = metric_tables(pd.concat(rows_by_fold.values(), ignore_index=True))
+    scored = pd.concat(rows_by_fold.values(), ignore_index=True)
+    tables = metric_tables(scored)
+    prices = {"price": price_table(scored), "price_by_band": price_table(scored, ("price_band",))}
 
     first = next(iter(sides["candidate"].values()))[1]
     used = [name for name in first["model"].features if name in extras.missing]
@@ -332,8 +367,9 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         "baseline_reproduction": repeated, "warnings": warnings,
     }
     output.mkdir(parents=True, exist_ok=True)
+    tables = {**tables, **prices}
     if sparse:      # Reported apart: sparse rows are never part of the judged sample.
-        tables = {**tables, "sparse": sparse_table(pd.concat(sparse, ignore_index=True))}
+        tables["sparse"] = sparse_table(pd.concat(sparse, ignore_index=True))
     for name, table in tables.items():
         table.to_csv(output / f"{name}.csv", index=False)
     write_json(output / "report.json", report)

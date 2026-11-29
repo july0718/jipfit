@@ -82,7 +82,9 @@ class FoldTableTests(unittest.TestCase):
 def frame(rows):
     """(district, month, count12, y3) rows; y6 and y12 repeat y3."""
     table = pd.DataFrame(rows, columns=["district", "month", "count12", "y3"])
-    return table.assign(y6=table.y3, y12=table.y3)
+    return table.assign(y6=table.y3, y12=table.y3, representative_area=50.0, log_current=7.0,
+                        indexed_log_current=7.1, price_band=1 + table.index % 2, last_trade_band="0",
+                        built_band="2010~")
 
 
 def summary_tables(changes=(), district=0.9):
@@ -138,6 +140,44 @@ class ScoreTests(unittest.TestCase):
         # 2025-01 + h + 2 > 2025-04 for every horizon.
         self.assertEqual({h: excluded[h]["scored"] for h in excluded}, {"3": 2, "6": 2, "12": 2})
         self.assertEqual(set(found.fold), {"T"})
+
+    def test_breakdowns_add_up_to_the_summary_bias(self):
+        from model_lab.compare_models import metric_tables, score_rows
+
+        data = frame([("11215", "2025-04", 3, 0.1), ("11215", "2025-05", 6, -0.2), ("11680", "2025-04", 13, 0.3)])
+        tables = metric_tables(score_rows(data, {"baseline": np.zeros((3, 3))}, BY_NAME["F2025"])[0])
+        total = tables["summary"].set_index(["fold", "horizon", "model"]).bias_pp
+        for name in ("district", "month", "count12", "price_band", "last_trade_band", "built_band"):
+            with self.subTest(breakdown=name):
+                parts = tables[name].groupby(["fold", "horizon", "model"])[["share", "bias_contribution_pp"]].sum()
+                np.testing.assert_allclose(parts.share, 1.0)
+                np.testing.assert_allclose(parts.bias_contribution_pp, total.loc[parts.index], atol=1e-12)
+        self.assertNotIn("share", tables["summary"])
+
+    def test_prices_are_decomposed_by_return_and_reference(self):
+        from model_lab.compare_models import price_table, score_rows
+
+        # Gangnam-gu keeps the original reference at 12 months, as the service does.
+        data = frame([("11215", "2025-04", 3, 0.1), ("11680", "2025-04", 3, 0.1)])
+        predictions = {"baseline": np.zeros((2, 3)), "candidate": np.full((2, 3), 0.1)}
+        rows = score_rows(data, predictions, BY_NAME["F2025"])[0]
+        table = price_table(rows).set_index(["fold", "horizon", "returns", "reference"])
+        self.assertEqual(len(table), 3 * 2 * 2)
+        realized = 50 * np.exp(7.0 + 0.1)
+
+        def expected(growth, references):
+            return np.mean([abs(50 * np.exp(reference + growth) - realized) for reference in references])
+
+        for horizon, indexed in ((3, (7.1, 7.1)), (12, (7.1, 7.0))):
+            for returns, growth in (("baseline", 0.0), ("candidate", 0.1)):
+                for reference, values in (("original", (7.0, 7.0)), ("indexed", indexed)):
+                    found = table.loc[("F2025", horizon, returns, reference)]
+                    self.assertAlmostEqual(found.price_mae_manwon, expected(growth, values), places=8)
+                    self.assertAlmostEqual(found.price_ape_pct, 100 * expected(growth, values) / realized,
+                                           places=8)
+        banded = price_table(rows, ("price_band",))
+        self.assertEqual(sorted(banded.price_band.unique()), [1, 2])
+        self.assertEqual(banded.n.sum(), table.n.sum())
 
     def test_selection_folds_are_pooled_by_row(self):
         from model_lab.compare_models import metric_tables, score_rows
@@ -238,7 +278,8 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(report["panel"]["sha256"],
                          json.loads((self.panel / "manifest.json").read_text())["files"]["panel.parquet"])
         self.assertEqual(sorted(p.name for p in (self.directory / "report").glob("*.csv")),
-                         ["count12.csv", "district.csv", "month.csv", "summary.csv"])
+                         ["built_band.csv", "count12.csv", "district.csv", "last_trade_band.csv", "month.csv",
+                          "price.csv", "price_band.csv", "price_by_band.csv", "summary.csv"])
         summary = pd.read_csv(self.directory / "report/summary.csv")
         self.assertEqual(sorted(summary.fold.unique()), [*(f.name for f in FOLDS), "selection"])
         self.assertTrue(any("다른 패널" in warning for warning in report["warnings"]))

@@ -33,6 +33,7 @@ import train_seoul
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = tuple(f"y{horizon}" for horizon in HORIZONS)
 REASONS = ("ok", "count_lt3", "no_recent_price", "both")
+BANDS = ("price_band", "last_trade_band", "built_band")
 
 
 def district_macro_files(directory):
@@ -113,13 +114,36 @@ def district_panel(db, code, asof, macro_path, origins, providers):
     return (rows.assign(district=code), build_sequences(trades, origins, macro_path, rows), eligibility)
 
 
+def price_bands(frame):
+    """1..5: the quintile of log_current among all Seoul eligible rows of the same anchor month. A value on a
+    boundary belongs to the lower band; sparse rows are placed on the eligible rows' boundaries."""
+    bands = pd.Series(0, index=frame.index, dtype="int64")
+    for _, rows in frame.groupby("month", sort=False):
+        reference = rows.log_current[rows.eligible] if rows.eligible.any() else rows.log_current
+        edges = np.quantile(reference.to_numpy(float), [0.2, 0.4, 0.6, 0.8])
+        bands[rows.index] = np.searchsorted(edges, rows.log_current.to_numpy(float), side="left") + 1
+    return bands
+
+
+def add_bands(frame):
+    """Grouping columns for error breakdowns (§13-3). They are reported on, never model features."""
+    months = frame.months_since_trade
+    built = frame.built
+    return frame.assign(
+        dong=frame.complex_id.map(dong_of),
+        price_band=price_bands(frame),
+        last_trade_band=np.select([months <= 0, months <= 2, months <= 5], ["0", "1-2", "3-5"], "6+"),
+        built_band=np.select([built <= 1989, built <= 1999, built <= 2009], ["~1989", "1990-99", "2000-09"],
+                             "2010~"))
+
+
 def panel_columns(frame, extras):
     """Fixed column order and types; every aliased feature under both names."""
-    frame = add_aliases(frame)
+    frame = add_bands(add_aliases(frame).reset_index(drop=True))
     features = [name for d in CORE_FEATURES for name in (d.legacy_name, d.name)
                 if name and name != "area_group"]
     numbers = [*features, "representative_area", "indexed_log_current", *TARGETS, *extras]
-    frame = frame[["complex_id", "area_group", "month", "district", "eligible", *numbers]]
+    frame = frame[["complex_id", "area_group", "month", "district", "dong", "eligible", *numbers, *BANDS]]
     return frame.astype({**{name: "float64" for name in numbers}, "area_group": "int64"})
 
 
