@@ -36,6 +36,16 @@ class Panel:
     def sha256(self):
         return self.manifest["files"][PANEL_FILE]
 
+    @property
+    def training_exclusions(self):
+        """False for a comparison panel that kept the excluded trades."""
+        return self.manifest.get("training_exclusions", True)
+
+    @property
+    def info(self):
+        """The ``panel`` entry of an artifact trained on this panel."""
+        return {"asof": str(self.asof), "sha256": self.sha256, "training_exclusions": self.training_exclusions}
+
 
 @dataclass
 class Extras:

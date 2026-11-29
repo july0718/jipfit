@@ -220,6 +220,15 @@ class PromotionTests(unittest.TestCase):
         (missing / "new-2021-04.joblib").unlink()
         self.refused("exactly one \\*-2021-04.joblib", folds=missing, report=report)
 
+    def test_a_comparison_panel_is_never_promoted(self):
+        panel = {"asof": "2026-11", "sha256": "0" * 64, "training_exclusions": False}
+        self.refused("without the training exclusions",
+                     service=self.save("excluded", artifact("2026-11", panel=panel)))
+        folds = self.save_folds("excluded-folds")
+        joblib.dump(artifact("2023-04", panel=panel), folds / "new-2023-04.joblib")
+        self.refused("without the training exclusions", folds=folds,
+                     report=self.save_report("x.json", directory=folds))
+
     def test_the_service_artifact_must_fit_the_service(self):
         self.refused("not the service month of 25", db=ServiceDatabase(month="2026-12"))
         self.refused("not the service month of 1 district.*강남구 2026-10",

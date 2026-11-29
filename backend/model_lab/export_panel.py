@@ -19,7 +19,7 @@ import psycopg
 from districts import DISTRICTS, GWANGJIN
 from evaluate_districts import audit_panel
 from feature_registry import CORE_FEATURES, add_aliases, compute_extra, load_providers, provider_definitions
-from features import MIN_COUNT12, input_eligibility, input_month_range
+from features import MIN_COUNT12, input_eligibility, input_month_range, valid_trades
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
 from model_contract import CURRENT_JOINT_CURVE_SPEC
@@ -88,13 +88,31 @@ def coverage_table(eligibility, month):
     return counts.rename_axis(index="district", columns=None).reset_index()
 
 
-def district_panel(db, code, asof, macro_path, origins):
+def excluded_trades(db, code, asof):
+    """The district's trades that train_seoul.read_trades leaves out for complex_training_exclusions, with the
+    same other filters."""
+    cursor = db.execute("""
+        SELECT t.complex_id, t.area_group, t.contract_date, t.area::float8 AS area,
+               t.floor, t.price_manwon::float8 AS price_manwon, c.built
+        FROM trades t JOIN complexes c USING (complex_id)
+        WHERE split_part(t.complex_id, ' ', 2) = %s AND NOT t.is_cancelled
+          AND t.contract_date >= %s AND t.contract_date < %s
+          AND EXISTS (SELECT 1 FROM complex_training_exclusions x
+                      WHERE x.complex_id = t.complex_id AND t.contract_date >= x.exclude_from)
+        """, (DISTRICTS[code], train_seoul.TRADE_START.start_time.date(), (asof - 1).start_time.date()))
+    rows = pd.DataFrame(cursor.fetchall(), columns=[column.name for column in cursor.description])
+    dates = pd.to_datetime(rows.contract_date)
+    rows = rows.loc[valid_trades(rows, dates)].copy()
+    rows["period"] = dates.loc[rows.index].dt.to_period("M")
+    return rows
+
+
+def district_panel(db, code, asof, macro_path, origins, trades):
     """One district's table rows (inputs and targets), their sequences and its eligibility."""
     coverage, _ = load_monthly_macro(macro_path, origins)
     if not coverage.macro_complete.all():
         missing = coverage.loc[~coverage.macro_complete, "month"].tolist()
         raise ValueError(f"{code}: incomplete macro data for {', '.join(missing)}")
-    trades = train_seoul.read_trades(db, code, DISTRICTS[code], asof)
     # One build covers both: the minimum only decides which rows exist, never their values.
     rows = audit_panel(trades, macro_path, origins, min_count12=1)
     rows["eligible"] = rows.count12 >= MIN_COUNT12
@@ -152,16 +170,29 @@ def provider_columns(db, frame, origins, providers):
     return pd.concat(parts)
 
 
-def build_panel(db, asof, macro_paths, providers):
+def build_panel(db, asof, macro_paths, providers, exclusions=True):
+    """(frame, sequences, eligibility, origins, standard). With ``exclusions`` false the frame keeps the trades
+    of complex_training_exclusions, and ``standard`` is what the usual panel's rows and sequences would be
+    (without extra features); otherwise it is None."""
     first = train_seoul.TRADE_START + 19      # All districts start with the full 18-month history window.
     origins = pd.period_range(first, asof - (int(HORIZONS.min()) + 2), freq="M")
     if not len(origins):
         raise ValueError("The as-of month is too early for a mature target")
     check_backfill(db)
-    frames, batches, eligibility = [], [], []
+    frames, batches, eligibility, usual, removed = [], [], [], [], {}
     for code in DISTRICTS:
         print(f"{code}: building inputs for {origins[0]} to {origins[-1]}", flush=True)
-        rows, sequences, eligible = district_panel(db, code, asof, macro_paths[code], origins)
+        trades = train_seoul.read_trades(db, code, DISTRICTS[code], asof)
+        if not exclusions:
+            kept = excluded_trades(db, code, asof)
+            if len(kept):
+                removed[code] = len(kept)
+                # Only a district with excluded trades differs between the two panels.
+                usual.append(district_panel(db, code, asof, macro_paths[code], origins, trades.copy())[:2])
+                trades = pd.concat([trades, kept], ignore_index=True)
+        rows, sequences, eligible = district_panel(db, code, asof, macro_paths[code], origins, trades)
+        if not exclusions and code not in removed:
+            usual.append((rows, sequences))
         print(f"{code}: {int(rows.eligible.sum()):,} input rows, {int((~rows.eligible).sum()):,} sparse rows",
               flush=True)
         frames.append(rows)
@@ -171,10 +202,32 @@ def build_panel(db, asof, macro_paths, providers):
     frame = pd.concat(frames, ignore_index=True)
     if providers:
         frame = frame.join(provider_columns(db, frame, origins, providers))
-    return (panel_columns(frame, extras), concat(batches), pd.concat(eligibility, ignore_index=True), origins)
+    standard = None
+    if not exclusions:
+        standard = (panel_columns(pd.concat([rows for rows, _ in usual], ignore_index=True), []),
+                    concat([sequences for _, sequences in usual]), removed)
+    return (panel_columns(frame, extras), concat(batches), pd.concat(eligibility, ignore_index=True), origins,
+            standard)
 
 
-def baseline_performance(frame, sequences, asof, panel_sha256):
+def exclusion_effect(frame, baseline, standard, standard_baseline, removed):
+    """What training and judging without the exclusions changes for the current recipe (§13-7)."""
+    folds = {}
+    for name, found in (baseline or {}).get("folds", {}).items():
+        usual = {item["horizon"]: item for item in standard_baseline["folds"][name]["metrics"]}
+        folds[name] = [{
+            "horizon": item["horizon"],
+            **{f"{key}_without_exclusions": item[key] for key in ("n", "mae_pp", "bias_pp")},
+            **{f"{key}_with_exclusions": usual[item["horizon"]][key] for key in ("n", "mae_pp", "bias_pp")},
+            "mae_change_pp": item["mae_pp"] - usual[item["horizon"]]["mae_pp"],
+        } for item in found["metrics"]]
+    return {"excluded_trades": removed, "rows_with_exclusions": int(standard.eligible.sum()),
+            "rows_without_exclusions": int(frame.eligible.sum()), "folds": folds,
+            "note": "Each panel is trained and judged on its own rows. Operational extra features keep the "
+                    "exclusions in both."}
+
+
+def baseline_performance(frame, sequences, asof, panel_sha256, exclusions=True):
     """The current recipe's errors on each fold this panel supports: the figures candidates are held against
     (§7-3, §13-1). None when it supports no fold."""
     first = pd.Period(frame.month.min(), freq="M")
@@ -185,7 +238,8 @@ def baseline_performance(frame, sequences, asof, panel_sha256):
             continue
         print(f"Measuring the current recipe on {fold.name}", flush=True)
         artifact = train_candidate.build_artifact(
-            frame, sequences, Extras({}, [], []), {"asof": str(asof), "sha256": panel_sha256}, "joint_curve",
+            frame, sequences, Extras({}, [], []),
+            {"asof": str(asof), "sha256": panel_sha256, "training_exclusions": exclusions}, "joint_curve",
             CURRENT_JOINT_CURVE_SPEC, cutoff)
         positions = compare_models.fold_rows(frame, fold)
         test = frame.iloc[positions].reset_index(drop=True)
@@ -212,8 +266,11 @@ def git_commit():
     return found.stdout.strip()
 
 
-def export(db, asof, output):
-    """Write the panel of ``asof`` into the new directory ``output`` and return its manifest."""
+def export(db, asof, output, exclusions=True):
+    """Write the panel of ``asof`` into the new directory ``output`` and return its manifest.
+
+    ``exclusions=False`` writes a comparison panel that keeps the excluded trades; its artifacts are never
+    promoted."""
     output = Path(output).resolve()
     if output.exists():
         raise ValueError(f"Choose a new output directory: {output} exists")
@@ -224,7 +281,8 @@ def export(db, asof, output):
     try:
         (staging / "macro").mkdir()
         macro_paths = district_macro_files(staging / "macro")
-        frame, sequences, eligibility, origins = build_panel(db, asof, macro_paths, providers)
+        frame, sequences, eligibility, origins, standard = build_panel(db, asof, macro_paths, providers,
+                                                                       exclusions)
         frame.to_parquet(staging / PANEL_FILE, index=False)
         np.savez_compressed(staging / SEQUENCE_FILE, values=sequences.values, mask=sequences.mask,
                             channels=np.array(sequences.channels), row_id=np.arange(len(frame)))
@@ -233,7 +291,12 @@ def export(db, asof, output):
         files = [PANEL_FILE, SEQUENCE_FILE, ELIGIBILITY_FILE, COVERAGE_FILE,
                  *(f"macro/{path.name}" for path in macro_paths.values())]
         hashes = {name: file_sha256(staging / name) for name in files}
-        baseline = baseline_performance(frame, sequences, asof, hashes[PANEL_FILE])
+        baseline = baseline_performance(frame, sequences, asof, hashes[PANEL_FILE], exclusions)
+        effect = None
+        if standard:
+            usual, usual_sequences, removed = standard
+            effect = exclusion_effect(frame, baseline, usual,
+                                      baseline_performance(usual, usual_sequences, asof, None), removed)
         manifest = {
             "format": 1, "asof": str(asof), "git_commit": git_commit(),
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -242,7 +305,9 @@ def export(db, asof, output):
             "extra_features": {name: {"unit": d.unit, "asof": d.asof, "missing": d.missing,
                                       "description": d.description} for name, d in definitions.items()},
             "files": hashes,
+            "training_exclusions": exclusions,
             "baseline": baseline,
+            **({"exclusion_effect": effect} if effect else {}),
         }
         write_json(staging / MANIFEST_FILE, manifest)
         staging.chmod(0o755)    # mkdtemp is private; the shared folder copy must be readable.
@@ -256,12 +321,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--asof", required=True, type=lambda value: pd.Period(value, freq="M"))
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--without-training-exclusions", action="store_true",
+                        help="A comparison panel that keeps the trades complex_training_exclusions removes")
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error("Choose a new output directory.")
     with psycopg.connect(connect_timeout=8) as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        manifest = export(db, args.asof, args.output)
+        manifest = export(db, args.asof, args.output, not args.without_training_exclusions)
     print(f"Saved {args.output}: {manifest['rows']:,} rows, as of {manifest['asof']}", flush=True)
 
 

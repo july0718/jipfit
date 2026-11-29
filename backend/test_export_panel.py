@@ -56,13 +56,59 @@ class ExportPanelTests(DatabaseCase):
         self.addCleanup(temp.cleanup)
         self.temp = Path(temp.name)
 
-    def export(self, name="panel", providers=()):
+    def export(self, name="panel", providers=(), **options):
         from model_lab import export_panel
 
         with self.connect() as db, redirect_stdout(StringIO()), \
              patch.object(export_panel, "load_providers", lambda: list(providers)):
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            return export_panel.export(db, ASOF, self.temp / name)
+            return export_panel.export(db, ASOF, self.temp / name, **options)
+
+    def test_a_comparison_panel_keeps_the_excluded_trades(self):
+        from model_lab import export_panel
+        from model_lab.panel import load_panel
+
+        excluded = holdout_trades("11215", DISTRICTS["11215"], ASOF).complex_id.iloc[0]
+        self.db.execute("""INSERT INTO complex_training_exclusions(complex_id, exclude_from, reason)
+            VALUES (%s, '2025-01-01', 'test')""", (excluded,))
+        measured = []
+
+        def baseline(frame, sequences, asof, sha, exclusions=True):
+            self.assertEqual(len(frame), len(sequences))
+            measured.append((int(frame.eligible.sum()), exclusions))
+            metrics = [{"horizon": h, "n": len(frame), "mae_pp": len(frame) / 100, "bias_pp": 0.0}
+                       for h in (3, 6, 12)]
+            return {"recipe": "joint_curve", "folds": {"F2025": {"metrics": metrics}}}
+
+        with patch.object(export_panel, "baseline_performance", baseline):
+            usual = self.export("usual")
+            comparison = self.export("comparison", exclusions=False)
+        self.assertEqual((usual["training_exclusions"], comparison["training_exclusions"]), (True, False))
+        self.assertNotIn("exclusion_effect", usual)
+        found = {name: load_panel(self.temp / name) for name in ("usual", "comparison")}
+        rows = {name: panel.frame[panel.frame.complex_id == excluded] for name, panel in found.items()}
+        # Trades from 2025-01 on are removed, so the home has no input at these origins in the usual panel.
+        self.assertEqual((len(rows["usual"]), len(rows["comparison"])), (0, 11))
+        self.assertFalse(found["comparison"].info["training_exclusions"])
+        effect = comparison["exclusion_effect"]
+        # 2025-01 .. 2026-09 is 21 monthly trades.
+        self.assertEqual(effect["excluded_trades"], {"11215": 21})
+        self.assertEqual(effect["rows_without_exclusions"] - effect["rows_with_exclusions"], 11)
+        self.assertEqual(measured[1:], [(effect["rows_without_exclusions"], False),
+                                        (effect["rows_with_exclusions"], True)])
+        change = effect["folds"]["F2025"][0]
+        self.assertAlmostEqual(change["mae_change_pp"],
+                               change["mae_pp_without_exclusions"] - change["mae_pp_with_exclusions"])
+        self.assertGreater(change["mae_change_pp"], 0)
+        # The rows the usual panel would have are exactly those it has.
+        self.assertEqual(effect["rows_with_exclusions"], int(found["usual"].frame.eligible.sum()))
+        # Without exclusions the panel matches one made from a database that has none.
+        self.db.execute("DELETE FROM complex_training_exclusions")
+        with patch.object(export_panel, "baseline_performance", baseline):
+            self.export("clean")
+        clean = load_panel(self.temp / "clean")
+        pd.testing.assert_frame_equal(found["comparison"].frame, clean.frame)
+        np.testing.assert_array_equal(found["comparison"].sequences.values, clean.sequences.values)
 
     def test_the_panel_equals_the_audit_panel(self):
         from evaluate_districts import audit_panel

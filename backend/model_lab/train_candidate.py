@@ -130,9 +130,10 @@ def main(argv=None):
     frame, extras = with_extra(panel, args.extra_features)
     for warning in extras.warnings:
         print(f"경고: {warning}", flush=True)
+    if not panel.training_exclusions:
+        print("경고: 학습 제외를 적용하지 않은 비교용 패널입니다. 이 산출물은 승격할 수 없습니다.", flush=True)
     for cutoff, output in jobs:
-        artifact = build_artifact(frame, panel.sequences, extras,
-                                  {"asof": str(panel.asof), "sha256": panel.sha256}, args.recipe, spec, cutoff)
+        artifact = build_artifact(frame, panel.sequences, extras, panel.info, args.recipe, spec, cutoff)
         used = [name for name in artifact["features"] if name in extras.missing]
         for warning in leak_warnings(frame, used, cutoff):
             print(f"경고: {warning}", flush=True)

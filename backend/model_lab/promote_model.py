@@ -79,6 +79,10 @@ def check_artifacts(service_path, fold_dir, report_path):
             raise Refused(f"The {fold.name} artifact cutoff must be {fold.cutoff}, not {artifact['cutoff']}")
         if report.get("candidate", {}).get(fold.name, {}).get("sha256") != file_sha256(path):
             raise Refused(f"The report judged another file than the {fold.name} artifact")
+    artifacts = [service, *(load_artifact(fold_path(Path(fold_dir), fold)) for fold in FOLDS)]
+    if report.get("panel", {}).get("training_exclusions") is False \
+            or any(artifact["panel"].get("training_exclusions") is False for artifact in artifacts):
+        raise Refused("Trained or judged on a panel without the training exclusions: for comparison only")
     if set(service["scope"]) != set(DISTRICTS):
         raise Refused("The service artifact does not cover all 25 Seoul districts")
     return service

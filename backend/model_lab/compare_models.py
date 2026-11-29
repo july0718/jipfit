@@ -344,6 +344,10 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         trained = {artifact.get("panel", {}).get("sha256") for _, artifact in artifacts.values()}
         if trained - {None, panel.sha256}:
             warnings.append(f"{side}은(는) 다른 패널로 학습한 산출물")
+        if any(artifact.get("panel", {}).get("training_exclusions") is False for _, artifact in artifacts.values()):
+            warnings.append(f"{side}은(는) 학습 제외를 적용하지 않은 패널로 학습함 (승격 불가)")
+    if not panel.training_exclusions:
+        warnings.append("학습 제외를 적용하지 않은 비교용 패널에서 평가")
     verdict = judge(tables) if {fold.name for fold in folds} == {fold.name for fold in FOLDS} else None
     repeated = reproduction(panel.manifest, own_rows)
     baseline = next(iter(sides["baseline"].values()))[1]
@@ -359,7 +363,7 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         "headline": headline(tables),
         "folds": [fold.name for fold in folds],
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "panel": {"asof": str(panel.asof), "sha256": panel.sha256},
+        "panel": panel.info,
         **{side: {name: describe(path, artifact) for name, (path, artifact) in artifacts.items()}
            for side, artifacts in sides.items()},
         "candidate_digest": digest(sides["candidate"]),
