@@ -791,7 +791,8 @@ def reconcile(db, month, complexes, wanted, district, *, history=False, refresh_
         )
 
 
-def publish(db, anchor, macro_path, district):
+def window_trades(db, anchor, district):
+    """The trades a district's inputs of ``anchor`` are built from."""
     first_period, last_period = input_month_range(anchor)
     cur = db.execute("""
         SELECT t.complex_id,t.area_group,t.contract_date,t.area,t.floor,t.price_manwon,c.built
@@ -800,7 +801,11 @@ def publish(db, anchor, macro_path, district):
           AND NOT EXISTS (SELECT 1 FROM complex_training_exclusions x
                           WHERE x.complex_id=t.complex_id AND t.contract_date >= x.exclude_from)
     """, (DISTRICTS[district], first_period.start_time.date(), (last_period + 1).start_time.date()))
-    frame = pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+    return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+
+
+def publish(db, anchor, macro_path, district):
+    frame = window_trades(db, anchor, district)
     inputs = build_inputs(frame, anchor, macro_path)
     sequences = to_records(build_sequences(frame, [anchor], macro_path, inputs))
     extra = extra_records(compute_extra(db, inputs, anchor))
