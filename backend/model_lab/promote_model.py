@@ -1,7 +1,7 @@
-"""Promote a candidate to the production model file, or roll back (plan-model-lab §9).
+"""Promote a candidate to the production model file, or roll back (plan-model-lab §9, §13-1).
 
     python -m model_lab.promote_model --service candidates/x-2026-11.joblib \\
-        --holdout candidates/x-2025-04.joblib --report reports/x-holdout/report.json
+        --fold-dir candidates/x --report reports/x/report.json
     python -m model_lab.promote_model --rollback
 
 Every check runs before anything changes. The tool only edits files in backend/ (joint_model.joblib,
@@ -20,14 +20,13 @@ import psycopg
 
 from districts import DISTRICTS
 from feature_registry import CORE_NAMES, load_providers, provider_definitions
-from model_contract import FORMAT, artifact_format, load_artifact, model_version
+from model_contract import FORMAT, SAME_MODEL_KEYS, artifact_format, load_artifact, model_version
 from model_lab.check_golden import check_offline
-from model_lab.compare_models import STAGES
+from model_lab.folds import FOLDS, fold_path
 from model_lab.golden import GOLDEN
 from model_lab.panel import file_sha256, write_json
 
 ROOT = Path(__file__).resolve().parent.parent
-SAME = ("recipe", "spec", "features", "input_kind", "sequence")
 
 
 class Refused(ValueError):
@@ -58,27 +57,28 @@ def check_archivable(root, entry):
         raise Refused(f"{target.name} is already archived with other content")
 
 
-def check_artifacts(service_path, holdout_path, report_path):
+def check_artifacts(service_path, fold_dir, report_path):
     """Checks 1 and 2, and what of check 3 needs no database."""
-    artifacts = {name: load_artifact(path) for name, path in
-                 (("service", service_path), ("holdout", holdout_path))}
-    for name, artifact in artifacts.items():
-        if artifact_format(artifact) != FORMAT:
-            raise Refused(f"The {name} artifact is not format {FORMAT}")
-    service, holdout = artifacts["service"], artifacts["holdout"]
-    different = [key for key in SAME if service[key] != holdout[key]]
-    if different:
-        raise Refused(f"Service and holdout artifacts differ in: {', '.join(different)}")
-    cutoff = STAGES["holdout"]["cutoff"]
-    if str(holdout["cutoff"]) != cutoff:
-        raise Refused(f"The holdout artifact cutoff must be {cutoff}, not {holdout['cutoff']}")
+    service = load_artifact(service_path)
+    if artifact_format(service) != FORMAT:
+        raise Refused(f"The service artifact is not format {FORMAT}")
     report = json.loads(Path(report_path).read_text(encoding="utf-8"))
-    if report.get("stage") != "holdout":
-        raise Refused("The report is not a holdout report")
-    if report.get("candidate", {}).get("sha256") != file_sha256(holdout_path):
-        raise Refused("The report judged another file than the holdout artifact")
-    if not (report.get("verdict") or {}).get("passed"):
-        raise Refused("The holdout verdict is not a pass")
+    if set(report.get("folds", ())) != {fold.name for fold in FOLDS} or not report.get("verdict"):
+        raise Refused("The report does not judge every fold")
+    if not report["verdict"].get("passed"):
+        raise Refused("The verdict is not a pass")
+    for fold in FOLDS:
+        path = fold_path(Path(fold_dir), fold)
+        artifact = load_artifact(path)
+        if artifact_format(artifact) != FORMAT:
+            raise Refused(f"The {fold.name} artifact is not format {FORMAT}")
+        different = [key for key in SAME_MODEL_KEYS if service[key] != artifact[key]]
+        if different:
+            raise Refused(f"Service and {fold.name} artifacts differ in: {', '.join(different)}")
+        if str(artifact["cutoff"]) != fold.cutoff:
+            raise Refused(f"The {fold.name} artifact cutoff must be {fold.cutoff}, not {artifact['cutoff']}")
+        if report.get("candidate", {}).get(fold.name, {}).get("sha256") != file_sha256(path):
+            raise Refused(f"The report judged another file than the {fold.name} artifact")
     if set(service["scope"]) != set(DISTRICTS):
         raise Refused("The service artifact does not cover all 25 Seoul districts")
     return service
@@ -153,10 +153,10 @@ def replace_production(root, source, manifest):
             staged.unlink(missing_ok=True)
 
 
-def promote(db, service_path, holdout_path, report_path, root=ROOT, golden_path=GOLDEN):
+def promote(db, service_path, fold_dir, report_path, root=ROOT, golden_path=GOLDEN):
     service_path, report_path = Path(service_path), Path(report_path).resolve()
     manifest = read_manifest(root)
-    service = check_artifacts(service_path, holdout_path, report_path)
+    service = check_artifacts(service_path, fold_dir, report_path)
     check_service_month(db, service["cutoff"])
     check_operational_features(db, service["features"], service["cutoff"])
     check_prediction(service_path, golden_path)
@@ -189,14 +189,14 @@ def rollback(root=ROOT):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--service", type=Path)
-    parser.add_argument("--holdout", type=Path)
+    parser.add_argument("--fold-dir", type=Path)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--golden", type=Path, default=GOLDEN)
     parser.add_argument("--rollback", action="store_true")
     args = parser.parse_args(argv)
-    given = [args.service, args.holdout, args.report]
+    given = [args.service, args.fold_dir, args.report]
     if args.rollback == any(given) or (not args.rollback and not all(given)):
-        parser.error("Give either --rollback, or --service, --holdout and --report")
+        parser.error("Give either --rollback, or --service, --fold-dir and --report")
     try:
         if args.rollback:
             entry = rollback()

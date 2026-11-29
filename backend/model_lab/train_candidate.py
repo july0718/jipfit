@@ -1,7 +1,11 @@
 """Train a candidate artifact (format 2) from an exported panel, without the database.
 
     python -m model_lab.train_candidate --panel DIR --recipe joint_curve --spec models/joint_curve.spec.json \\
-        --cutoff 2025-04 [--extra-features x.csv] --output candidates/x-2025-04.joblib
+        --folds all [--extra-features x.csv] --output candidates/x
+    python -m model_lab.train_candidate ... --cutoff 2026-11 --output candidates/x-2026-11.joblib
+
+--folds trains one artifact per evaluation fold into the output directory (<recipe>-<cutoff>.joblib);
+--cutoff trains a single artifact, e.g. the one to serve.
 
 The spec file holds the recipe's settings. An optional "features" list in it chooses the table columns; without
 it the recipe's default features and every column of --extra-features are used.
@@ -20,6 +24,7 @@ from feature_registry import CORE_NAMES, leak_warnings
 from inference import MODEL_PATH, predict_panel
 from joint_model import HORIZONS, available_mask
 from model_contract import FORMAT, installed_version, validate_artifact
+from model_lab.folds import artifact_name, select_folds
 from model_lab.panel import load_panel, rejected_rows, with_extra
 from models.registry import RECIPES
 
@@ -100,24 +105,40 @@ def main(argv=None):
     parser.add_argument("--panel", required=True, type=Path)
     parser.add_argument("--recipe", required=True, choices=sorted(RECIPES))
     parser.add_argument("--spec", required=True, type=Path)
-    parser.add_argument("--cutoff", required=True, type=lambda value: pd.Period(value, freq="M"))
+    when = parser.add_mutually_exclusive_group(required=True)
+    when.add_argument("--cutoff", type=lambda value: pd.Period(value, freq="M"))
+    when.add_argument("--folds", help="selection, regression, all or F2023,F2025")
     parser.add_argument("--extra-features", type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path,
+                        help="The artifact file with --cutoff, a directory with --folds")
     args = parser.parse_args(argv)
-    if output_problem(args.output):
-        parser.error(output_problem(args.output))
+    if args.cutoff is not None:
+        jobs = [(args.cutoff, args.output)]
+    else:
+        try:
+            folds = select_folds(args.folds)
+        except ValueError as error:
+            parser.error(str(error))
+        jobs = [(pd.Period(fold.cutoff, freq="M"), args.output / artifact_name(args.recipe, fold))
+                for fold in folds]
+    for _, output in jobs:        # Refuse before the first of several trainings.
+        if output_problem(output):
+            parser.error(output_problem(output))
     spec = json.loads(args.spec.read_text(encoding="utf-8-sig"))
     panel = load_panel(args.panel)
     frame, extras = with_extra(panel, args.extra_features)
-    artifact = build_artifact(frame, panel.sequences, extras, {"asof": str(panel.asof), "sha256": panel.sha256},
-                              args.recipe, spec, args.cutoff)
-    used = [name for name in artifact["features"] if name in extras.missing]
-    for warning in [*extras.warnings, *leak_warnings(frame, used, args.cutoff)]:
+    for warning in extras.warnings:
         print(f"경고: {warning}", flush=True)
-    save_artifact(artifact, args.output)
-    training = artifact["training"]
-    print(f"Saved {args.output}: {artifact['model_version']}, {training['rows']:,} fitted rows, "
-          f"{training['tasks']}", flush=True)
+    for cutoff, output in jobs:
+        artifact = build_artifact(frame, panel.sequences, extras,
+                                  {"asof": str(panel.asof), "sha256": panel.sha256}, args.recipe, spec, cutoff)
+        used = [name for name in artifact["features"] if name in extras.missing]
+        for warning in leak_warnings(frame, used, cutoff):
+            print(f"경고: {warning}", flush=True)
+        save_artifact(artifact, output)
+        training = artifact["training"]
+        print(f"Saved {output}: {artifact['model_version']}, {training['rows']:,} fitted rows, "
+              f"{training['tasks']}", flush=True)
 
 
 if __name__ == "__main__":

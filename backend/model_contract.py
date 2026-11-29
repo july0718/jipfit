@@ -6,6 +6,9 @@ Time rules (design: development/plans/plan-model-lab.md §2-1):
 - Horizons 3, 6 and 12 count from m. The target of horizon h is the log difference between the median of the
   monthly median prices per ㎡ of months m+h-2 .. m+h and log_current. It is usable from month m+h+2.
 - A group with count12 < 3 or no price in the last six months has no model input.
+- Training at a cutoff uses a target only when m+h+2 <= cutoff; evaluation at an as-of month only when
+  m+h+2 <= asof. Time decay, bias correction and interval calibration follow the same rules. The evaluation
+  folds are in model_lab/folds.py.
 
 A predictor returns log growth only; prices and the district-index reference stay in inference.
 """
@@ -30,6 +33,8 @@ FORMAT_1_RECIPE = "joint_curve_allhistory"
 
 FORMAT_2_KEYS = ("format", "model", "model_version", "recipe", "spec", "features", "input_kind", "sequence",
                  "scope", "cutoff", "panel", "requires", "training")
+# Artifacts with equal values here are the same model trained at different cutoffs.
+SAME_MODEL_KEYS = ("recipe", "spec", "features", "input_kind", "sequence")
 
 
 class Predictor(Protocol):

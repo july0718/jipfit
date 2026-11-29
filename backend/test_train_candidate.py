@@ -186,6 +186,32 @@ class BuildArtifactTests(unittest.TestCase):
         growth = inference.predict_growth(model, [row])
         self.assertAlmostEqual(growth[0, 0], 0.003 * self.panel.sequences.values[0, -1, 1])
 
+    def test_folds_write_one_artifact_per_cutoff(self):
+        import lab_fixtures
+
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "candidates"
+            spec = Path(directory) / "spec.json"
+            spec.write_text("{}", encoding="utf-8")
+            with redirect_stdout(StringIO()):
+                self.module.main(["--panel", str(lab_fixtures.fold_panel_directory()), "--recipe", "spy",
+                                  "--spec", str(spec), "--folds", "F2022,F2025", "--output", str(output)])
+            self.assertEqual(sorted(p.name for p in output.iterdir()),
+                             ["spy-2022-04.joblib", "spy-2025-04.joblib"])
+            self.assertEqual(joblib.load(output / "spy-2022-04.joblib")["cutoff"], "2022-04")
+            # One existing file refuses the whole run, before the panel is even read.
+            (output / "joint_curve-2025-04.joblib").write_bytes(b"x")
+            with redirect_stderr(StringIO()), patch.object(self.module, "load_panel") as loaded, \
+                 self.assertRaises(SystemExit):
+                self.module.main(["--panel", directory, "--recipe", "joint_curve", "--spec", str(SPEC),
+                                  "--folds", "all", "--output", str(output)])
+            loaded.assert_not_called()
+            self.assertFalse((output / "joint_curve-2021-04.joblib").exists())
+        for arguments in (["--cutoff", "2025-04", "--folds", "all"], [], ["--folds", "F1999"]):
+            with self.subTest(arguments=arguments), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                self.module.main(["--panel", "x", "--recipe", "joint_curve", "--spec", str(SPEC),
+                                  "--output", "y", *arguments])
+
     def test_the_command_never_overwrites_a_model(self):
         import inference
 

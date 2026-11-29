@@ -19,6 +19,7 @@ import numpy as np
 from districts import DISTRICTS
 import feature_registry
 import model_contract
+from model_lab.folds import FOLDS
 from test_forecast_performance import DSN, DatabaseCase, installed, real_psycopg
 
 ROOT = Path(__file__).resolve().parent
@@ -86,7 +87,7 @@ class PromotionTests(unittest.TestCase):
                    "promoted_at": None, "report": None}
         self.write_json(self.root / "model_manifest.json", {"current": current, "history": []})
         self.service = self.save("service", artifact("2026-11"))
-        self.holdout = self.save("holdout", artifact("2025-04"))
+        self.folds = self.save_folds("folds")
         self.report = self.save_report()
         self.golden = self.temp / "golden.json"
         row = {"complex_id": "서울특별시 광진구 구의동|1|가", "area_group": 60, "month": "2026-11",
@@ -107,18 +108,30 @@ class PromotionTests(unittest.TestCase):
         joblib.dump(content, path)
         return path
 
-    def save_report(self, stage="holdout", passed=True, sha=None, name="report.json"):
+    def save_folds(self, name, features=None):
+        """One candidate artifact per fold, in its own directory."""
+        directory = self.temp / name
+        directory.mkdir()
+        for fold in FOLDS:
+            model = Constant(features) if features else Constant()
+            joblib.dump(artifact(fold.cutoff, model), directory / f"new-{fold.cutoff}.joblib")
+        return directory
+
+    def save_report(self, name="report.json", directory=None, folds=FOLDS, passed=True, **candidate_shas):
+        directory = directory or self.folds
+        candidate = {fold.name: {"sha256": candidate_shas.get(fold.name)
+                                 or self.sha(directory / f"new-{fold.cutoff}.joblib")} for fold in FOLDS}
         path = self.root / name
-        self.write_json(path, {"stage": stage, "candidate": {"sha256": sha or self.sha(self.holdout)},
-                               "verdict": {"passed": passed} if stage == "holdout" else None})
+        self.write_json(path, {"folds": [fold.name for fold in folds], "candidate": candidate,
+                               "verdict": {"passed": passed} if len(folds) == len(FOLDS) else None})
         return path
 
     def files(self):
         return {path.relative_to(self.root).as_posix(): path.read_bytes()
                 for path in self.root.rglob("*") if path.is_file()}
 
-    def promote(self, db=None, service=None, holdout=None, report=None):
-        return self.module.promote(db or ServiceDatabase(), service or self.service, holdout or self.holdout,
+    def promote(self, db=None, service=None, folds=None, report=None):
+        return self.module.promote(db or ServiceDatabase(), service or self.service, folds or self.folds,
                                    report or self.report, root=self.root, golden_path=self.golden)
 
     def refused(self, pattern, **kwargs):
@@ -193,13 +206,19 @@ class PromotionTests(unittest.TestCase):
         old = self.save("old", {"model": Constant(), "scope": list(DISTRICTS), "cutoff": "2026-11"})
         self.refused("not format 2", service=old)
 
-    def test_the_holdout_evidence_must_be_a_pass_for_that_file(self):
-        wrong = self.save("wrong-cutoff", artifact("2025-03"))
-        self.refused("cutoff must be 2025-04", holdout=wrong,
-                     report=self.save_report(sha=self.sha(wrong), name="a.json"))
-        self.refused("not a holdout report", report=self.save_report(stage="tune", name="b.json"))
-        self.refused("judged another file", report=self.save_report(sha="1" * 64, name="c.json"))
-        self.refused("not a pass", report=self.save_report(passed=False, name="d.json"))
+    def test_the_evidence_must_be_a_pass_of_every_fold_for_those_files(self):
+        self.refused("does not judge every fold", report=self.save_report("a.json", folds=FOLDS[:4]))
+        self.refused("not a pass", report=self.save_report("b.json", passed=False))
+        self.refused("judged another file than the F2023 artifact",
+                     report=self.save_report("c.json", F2023="1" * 64))
+        wrong = self.save_folds("wrong-cutoff")
+        joblib.dump(artifact("2022-03"), wrong / "new-2022-04.joblib")
+        self.refused("F2022 artifact cutoff must be 2022-04", folds=wrong,
+                     report=self.save_report("d.json", directory=wrong))
+        missing = self.save_folds("missing")
+        report = self.save_report("e.json", directory=missing)
+        (missing / "new-2021-04.joblib").unlink()
+        self.refused("exactly one \\*-2021-04.joblib", folds=missing, report=report)
 
     def test_the_service_artifact_must_fit_the_service(self):
         self.refused("not the service month of 25", db=ServiceDatabase(month="2026-12"))
@@ -219,20 +238,19 @@ class PromotionTests(unittest.TestCase):
 
     def test_the_golden_case_must_answer(self):
         silent = Constant(growth=float("nan"))
-        self.refused("non-finite", service=self.save("nan", artifact("2026-11", silent)),
-                     holdout=self.holdout)
+        self.refused("non-finite", service=self.save("nan", artifact("2026-11", silent)))
         self.golden.unlink()
         self.refused("No golden cases")
 
     def test_extra_features_must_be_served_first(self):
         features = ("log_current", "households")
         service = self.save("extra", artifact("2026-11", Constant(features)))
-        holdout = self.save("extra-holdout", artifact("2025-04", Constant(features)))
-        report = self.save_report(sha=self.sha(holdout), name="extra.json")
+        folds = self.save_folds("extra-folds", features)
+        report = self.save_report("extra.json", directory=folds)
         golden = json.loads(self.golden.read_text(encoding="utf-8"))
         golden["cases"][0]["input"]["extra"] = {"households": 10.0}
         self.write_json(self.golden, golden)
-        arguments = dict(service=service, holdout=holdout, report=report)
+        arguments = dict(service=service, folds=folds, report=report)
         self.refused("공급자 먼저 운영 반영: no provider", **arguments)
 
         def provider(missing):

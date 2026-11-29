@@ -23,6 +23,7 @@ from joint_model import HORIZONS
 from macro_features import load_monthly_macro
 from model_contract import CURRENT_JOINT_CURVE_SPEC
 from model_lab import compare_models, train_candidate
+from model_lab.folds import FOLDS
 from model_lab.panel import MANIFEST_FILE, PANEL_FILE, SEQUENCE_FILE, Extras, file_sha256, write_json
 from sequence_inputs import build_sequences, concat
 import train_seoul
@@ -105,24 +106,30 @@ def build_panel(db, asof, macro_paths, providers):
 
 
 def baseline_performance(frame, sequences, asof, panel_sha256):
-    """The current recipe's holdout errors on this panel, the figures candidates are held against (§7-3).
-    None when the panel cannot support the holdout stage."""
-    rules = compare_models.STAGES["holdout"]
-    cutoff = pd.Period(rules["cutoff"], freq="M")
+    """The current recipe's errors on each fold this panel supports: the figures candidates are held against
+    (§7-3, §13-1). None when it supports no fold."""
     first = pd.Period(frame.month.min(), freq="M")
-    if asof < pd.Period(rules["asof"], freq="M") or first > cutoff - (int(HORIZONS.min()) + 2):
+    folds = {}
+    for fold in FOLDS:
+        cutoff = pd.Period(fold.cutoff, freq="M")
+        if asof < pd.Period(fold.asof, freq="M") or first > cutoff - (int(HORIZONS.min()) + 2):
+            continue
+        print(f"Measuring the current recipe on {fold.name}", flush=True)
+        artifact = train_candidate.build_artifact(
+            frame, sequences, Extras({}, [], []), {"asof": str(asof), "sha256": panel_sha256}, "joint_curve",
+            CURRENT_JOINT_CURVE_SPEC, cutoff)
+        positions = compare_models.fold_rows(frame, fold)
+        test = frame.iloc[positions].reset_index(drop=True)
+        predictions = compare_models.predictions_for(artifact, test, sequences.take(positions), {})
+        rows, _ = compare_models.score_rows(test, {"baseline": predictions}, fold)
+        summary = compare_models.metric_tables(rows)["summary"]
+        metrics = summary[(summary.model == "baseline") & (summary.fold == fold.name)]
+        folds[fold.name] = {"cutoff": fold.cutoff, "asof": fold.asof, "months": [fold.first, fold.last],
+                            "requires": artifact["requires"], "training": artifact["training"],
+                            "metrics": metrics.drop(columns=["fold", "model"]).to_dict("records")}
+    if not folds:
         return None
-    artifact = train_candidate.build_artifact(
-        frame, sequences, Extras({}, [], []), {"asof": str(asof), "sha256": panel_sha256}, "joint_curve",
-        CURRENT_JOINT_CURVE_SPEC, cutoff)
-    positions = compare_models.stage_rows(frame, "holdout")
-    test = frame.iloc[positions].reset_index(drop=True)
-    predictions = compare_models.predictions_for(artifact, test, sequences.take(positions), {})
-    tables, _ = compare_models.score(test, {"baseline": predictions}, "holdout")
-    metrics = tables["summary"].query("model == 'baseline'").drop(columns="model")
-    return {"stage": "holdout", "cutoff": rules["cutoff"], "recipe": "joint_curve",
-            "spec": CURRENT_JOINT_CURVE_SPEC, "requires": artifact["requires"], "training": artifact["training"],
-            "metrics": metrics.to_dict("records")}
+    return {"recipe": "joint_curve", "spec": CURRENT_JOINT_CURVE_SPEC, "folds": folds}
 
 
 def git_commit():
@@ -154,7 +161,6 @@ def export(db, asof, output):
                             channels=np.array(sequences.channels), row_id=np.arange(len(frame)))
         files = [PANEL_FILE, SEQUENCE_FILE, *(f"macro/{path.name}" for path in macro_paths.values())]
         hashes = {name: file_sha256(staging / name) for name in files}
-        print("Measuring the current recipe on the holdout months", flush=True)
         baseline = baseline_performance(frame, sequences, asof, hashes[PANEL_FILE])
         manifest = {
             "format": 1, "asof": str(asof), "git_commit": git_commit(),
