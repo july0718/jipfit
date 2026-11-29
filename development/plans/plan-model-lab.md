@@ -258,3 +258,105 @@ Python 3.14용 torch CPU 휠 존재 여부는 구현 시 먼저 확인한다. �
 - DB 열 이름 변경(`gwangjin_*` → `district_*`): 첫 신규 모델 승격 PR에서
 - 자동 재학습, 자동 승격
 - 신규 외부 데이터 수집(피처 요청서 접수 후 별도 설계)
+
+## 13. 추가 설계 — 모델 담당자 기획 반영 (2026-11-29)
+
+모델 담당자 관점의 개선 기획(T0~T6)과 GPT 검토를 반영한 추가분이다. §1~§11 구현(1~9단계)이 끝난 뒤 이어서 구현한다. 기존 결정은 유지한다: 철거 이후 거래의 학습 제외, `gwangjin_*` 열 이름 유지, 운영 DB는 열 추가만 허용.
+
+### 13-1. 여러 시점 평가 (§7 `tune`/`holdout` 2단계 대체)
+
+2025.04~09 결과는 이미 보고 개선 목표를 골랐으므로 독립 검증이 아니다. 후보 선정은 여러 학습 시점으로 하고, 2025.04는 재현·회귀 점검으로 돌린다.
+
+| 회차 | cutoff | 평가 기준월 | 정답 기준 asof | 역할 | 시장 국면(참고) |
+|---|---|---|---|---|---|
+| F2021 | 2021-04 | 2021-04 ~ 2021-09 | 2022-11 | 선정 | 상승 막바지 |
+| F2022 | 2022-04 | 2022-04 ~ 2022-09 | 2023-11 | 선정 | 하락 |
+| F2023 | 2023-04 | 2023-04 ~ 2023-09 | 2024-11 | 선정 | 회복 |
+| F2024 | 2024-04 | 2024-04 ~ 2024-09 | 2025-11 | 선정 | 상승 |
+| F2025 | 2025-04 | 2025-04 ~ 2025-09 | 2026-11 | 회귀 | 강한 상승 |
+
+- 규칙은 모두 현행 홀드아웃과 같다: 회차마다 cutoff에서 한 번 학습하고 이후 6개 기준월의 입력만 갱신한다. 학습 정답은 `m+h+2 ≤ cutoff`, 평가 정답은 `m+h+2 ≤ asof`. 시간 감쇠·편향 보정·구간 보정도 같은 규칙을 따른다(계약서 §2-1에 명시).
+- `train_candidate --folds selection|regression|all|F2023` → 디렉터리에 회차별 산출물(`<recipe>-<cutoff>.joblib`)을 만든다. 단일 `--cutoff`도 계속 지원한다.
+- `compare_models --folds ... --baseline-dir D --candidate-dir D` → 회차별 표와 선정 회차 합산 표를 낸다. 기존 `--stage tune|holdout`은 `F2023 단독` 성격으로 대체하고 제거한다(아직 사용자 없음).
+- **판정(사전 고정)**
+  1. 선정 4회차 합산: 3·6·12개월 모두 `MAE_후보 ≤ MAE_기준`, `|Bias_후보| ≤ |Bias_기준|`.
+  2. 선정 회차별: 어느 회차·기간에서도 MAE 악화가 0.5%p 이하.
+  3. 회귀 회차(F2025): MAE 악화 0.5%p 이하. 판정에는 넣되 개선 근거로는 쓰지 않는다.
+  4. 보고서 첫 줄에 12개월 |Bias| 변화를 표시한다(우선 목표).
+- ledger: 선정·회귀 회차를 포함한 모든 실행을 기록한다(회차 목록 열 추가).
+- `promote_model`은 판정이 담긴 report와 회차별 산출물 디렉터리를 받는다. 서비스 산출물과 회차 산출물의 recipe·spec·features가 같아야 한다.
+- manifest의 기준 성능은 회차별로 기록한다(재현 확인도 회차별, 허용 1e-3%p).
+- 진짜 독립 검증(이후 기간)은 운영 중 쌓이는 예측 스냅샷(`forecast_tracking`)이 맡는다. 12개월 정답은 2027년 이후부터 생긴다.
+
+### 13-2. 제공률·탈락 사유와 희소 면적군 패널
+
+- `features.build_inputs`에 `min_count12=3` 인자를 추가한다(기본값 3이라 운영 동작은 그대로). 같은 계산으로 `input_eligibility(trades, anchor)`를 만든다. 입력 창에 거래가 1건 이상인 모든 단지·면적군에 대해 `count12`, `has_recent_price`(최근 6개월 가격 존재), `reason ∈ {ok, count_lt3, no_recent_price, both}`를 돌려준다. 테스트: `reason == ok`인 행 집합이 `build_inputs` 결과와 같아야 한다.
+- 패널 내보내기 추가 출력:
+  - `eligibility.parquet`: 모든 기준월의 위 표와 district, dong
+  - `coverage.csv`: 최신 기준월(asof)의 자치구별 전체·제공·사유별 건수와 제공률
+  - 희소 면적군 행: `count12`가 1~2건이고 최근 가격이 있는 행을 `min_count12=1`로 계산해 같은 `panel.parquet`에 `eligible=False`로 포함한다(정답 y도 같은 방식으로 계산). 기존 도구는 기본적으로 `eligible=True`만 사용한다.
+- `compare_models --include-sparse`: 희소 면적군을 별도 표로 집계한다. 지표는 제공 가능 건수, 정답 확보율(분모 = 예측을 낸 표본), 가격 오차. 기존 판정 표본에는 섞지 않는다.
+- 최근 가격이 없는 면적군(`no_recent_price`)은 이번 범위에서 제외한다. 기준가격 추정 방법 자체를 따로 검증해야 하기 때문이다(T3 2단계).
+
+### 13-3. 패널 보강 (T0 오차 분해용)
+
+| 열 | 정의 | 누출 |
+|---|---|---|
+| `dong` | `complex_id`의 법정동 | 없음 |
+| `price_band` | 같은 기준월 서울 전체 `log_current`의 5분위(1~5) | 그 기준월 입력만 사용 |
+| `last_trade_band` | `months_since_trade` 구간(0, 1~2, 3~5, 6+) | 없음 |
+| `built_band` | 준공연도 구간(~1989, 1990~99, 2000~09, 2010~) | 없음 |
+
+`compare_models`의 집계 축에 `price_band`, `last_trade_band`, `built_band`를 추가한다(기존: 자치구, 기준월, count12). 집계 축마다 표본 수와 해당 집단이 전체 Bias에 기여한 양(집단 Bias × 표본 비중)을 함께 출력한다.
+
+### 13-4. 가격 오차 분해 (T1)
+
+`compare_models`가 기간별로 2×2 표를 낸다: {기준 수익률, 후보 수익률} × {원래 기준가격, 지수 보정 기준가격}. 지표는 예상가격 MAE(만원)와 평균 절대 가격 오차율(%). 지수 보정 적용 범위는 운영과 같은 `uses_indexed_reference`를 따른다. `price_band`별 같은 표도 함께 낸다.
+
+### 13-5. 시장 활동 피처 공급자 (`feature_providers/market_activity.py`, T1·T2)
+
+- 순수 함수 `compute_frame(trades, keys, anchor)`. 입력은 서울 전체에서 기준월 창(m−19 ~ m−2)의 유효 거래. 패널 내보내기와 `refresh.publish`가 같은 함수를 쓴다. publish는 기준월별로 서울 전체 창을 한 번 읽어 프로세스 안에 캐시한다.
+- 범위 s ∈ {seoul, district, dong}별:
+  - `act_{s}_count3`: m−4 ~ m−2 거래 수
+  - `act_{s}_count_change`: log((count3 + 1) / (직전 3개월 + 1))
+  - `act_{s}_count_yoy`: log((count3 + 1) / (1년 전 같은 3개월 + 1))
+  - `act_{s}_trend6`: log(m−7 ~ m−2 월별 ㎡당 중앙가의 중앙값 / m−13 ~ m−8의 같은 값)
+  - `act_{s}_n`: 집계 거래 수
+- 같은 단지 다른 면적군: `peer_trend6`(대상 면적군을 **제외**한 같은 단지 거래로 같은 정의), `peer_n`. 다른 면적군이 없으면 NaN.
+- 등록부: `kind="extra"`, `asof="window"`. 현행 모델은 이 피처를 쓰지 않으므로 운영 예측은 바뀌지 않는다.
+
+### 13-6. 신규 수집 3종
+
+| 대상 | 저장 | 수집 | 피처(실험용 정의) |
+|---|---|---|---|
+| **주담대 금리** (한국은행 ECOS, 예금은행 신규취급액 기준 주택담보대출 가중평균금리, 월) | `macro_raw.csv`에 `mortgage_rate`, `mortgage_rate_available_at` 열 추가. 공표일을 모르는 과거분은 보수적 기본값(다음 달 말일) | `fetch_macro.py --source ecos`, `.env`의 `ECOS_API_KEY`. 2006-01부터 일괄 수집 | `mortgage_rate`, `mortgage_rate_change_3m`, `mortgage_spread`(= 주담대 − 기준금리) |
+| **아파트 전월세 실거래** (국토부 RTMSDataSvcAptRent) | 새 테이블 `rent_trades`(district, dong, jibun, name, complex_id NULL 허용, contract_date, area, floor, deposit_manwon, monthly_rent_manwon, contract_kind, raw). 단지 연결은 매매와 같은 규칙(`molit.py` 매칭) | `rent_trades.py collect`(구 × 월, 한도에서 멈추고 이어서 실행), `sync`(단지 연결), `report`(연결률). 2011-01부터 수동 일괄 수집. 일간 갱신 연결은 효과가 확인된 뒤 결정 | `jeonse_ratio`(m−7 ~ m−2, 같은 단지·면적군, 월세 0인 계약만, 중앙 전세 ㎡당 가격 / log_current 기준 매매가), `jeonse_n`, 동 단위 대체값 `jeonse_ratio_dong` |
+| **역세권** | 새 테이블 `facility_station_openings(name, line, opened_on, source)`. 기존 `facility_stations`(좌표·노선)와 역명·노선으로 연결 | 시드 JSON `facilities_seed/station_openings.json`. 출처 후보는 공공데이터포털 전국도시철도역사정보표준데이터(개통일 필드 확인 필요). 없으면 노선별 공식 개통 연혁으로 작성하고 `source`에 출처를 적는다. 연결 안 된 역은 보고 | 기준월 1일 이전 개통 역만 사용: `station_dist_m`(가장 가까운 역), `stations_1km`, `lines_1km`, `new_station_1km_24m`(최근 24개월 안에 1km 내 신규 개통 여부) |
+
+- 공통: 관측월, 공표일(또는 개통일), 집계 건수, 결측 사유를 함께 저장하고 등록부에 `asof` 규칙을 선언한다.
+- 전월세 수집은 국토부 API의 별도 활용신청이 필요하고 호출 한도를 공유할 수 있다. 사용자가 키 승인과 한도를 확인한 뒤 실행한다. 월 1일(월간 존재 검사)에는 수동 수집을 하지 않는다.
+- 세 피처 모두 공급자 모듈(`feature_providers/mortgage.py`, `jeonse.py`, `stations.py`)로 패널에 제공한다. 현행 모델은 쓰지 않는다.
+
+### 13-7. 학습 제외 민감도 (T0)
+
+`export_panel --without-training-exclusions`: `complex_training_exclusions`를 적용하지 않은 비교용 패널을 만든다(기본값은 적용). 이 패널로 현행 레시피를 학습·평가해 차이를 manifest에 기록한다. 결정 변경 여부는 그 결과를 보고 사용자가 정한다.
+
+### 13-8. 나중에 할 것 (T3·T6 채택 후, 이번 구현 아님)
+
+- 계약: 산출물에 `eligibility`(예: `{"min_count12": 1}`)와 선택 항목 `quantiles` 출력을 추가한다. 지금은 `promote_model`이 `eligibility`가 없거나 `min_count12 == 3`인 경우만 받는다(자리만 예약).
+- API·목록: 신뢰 등급, 예측 구간 필드. 등급 경계는 실제 오차 분포를 보고 정한다.
+- 기준가격이 없는 면적군의 기준가격 추정(T3 2단계).
+
+### 13-9. 구현 순서와 테스트
+
+| 순서 | 작업 | 테스트 |
+|---|---|---|
+| 11 | 13-1 회차 평가(train_candidate, compare_models, promote, manifest) | 회차별 cutoff·asof 마스크, 합산·회차별 판정, 0.5%p 규칙, ledger 회차 열 |
+| 12 | 13-2 eligibility, 희소 행, coverage | `ok` 집합 = `build_inputs` 결과, `min_count12=3` 기본값 회귀, 희소 행 정답 계산 |
+| 13 | 13-3 패널 보강, 13-4 가격 분해 | 분위·구간 경계, 2×2 표가 기존 `evaluate_seoul_holdout`의 가격 CSV와 일치(형식 1, F2025) |
+| 14 | 13-5 시장 활동 공급자 | 합성 거래로 각 정의, 대상 면적군 제외, m−2 이후 거래 무시 |
+| 15 | 13-7 제외 민감도 옵션 | 옵션별 행 수 차이 |
+| 16 | 13-6 ECOS 주담대 금리 | 공표일 merge_asof, 기본 공표일, 기존 거시 피처 불변 |
+| 17 | 13-6 역세권(시드, 테이블, 공급자) | 개통일 이전 역 제외, 거리 계산, 미연결 역 보고 |
+| 18 | 13-6 전월세(테이블, collect/sync/report, 공급자) | 한도 중단·재개, 단지 매칭, 전세만 필터, 전세가율 정의 |
+| 19 | 운영자 실행 목록 갱신 | 열·테이블 적용, ECOS 키, 전월세 키·한도, 패널 재내보내기, 회차별 기준 성능 기록 |
