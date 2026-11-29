@@ -2635,6 +2635,9 @@ class SqlPlaceholderTest(unittest.TestCase):
         "main.py",
         "refresh.py",
         "refresh_metadata.py",
+        "station_openings.py",
+        "feature_providers/market_activity.py",
+        "feature_providers/stations.py",
     )
 
     def test_checker_rejects_bare_percent(self):

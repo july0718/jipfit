@@ -29,6 +29,20 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 
 `--dry-run`을 빼면 반영한다. 원자료는 그대로 두고 다시 계산만 하려면 `refresh` 대신 `sync`를 쓴다.
 
+## 역 개통일 (모델 실험용)
+
+`station_openings.json`은 역별·노선별 개통일이며 역세권 피처(`feature_providers/stations.py`)가 씁니다. 전국도시철도역사정보 표준데이터에는 개통일 항목이 없어, 운영기관의 공식 개통 연혁으로 채우고 행마다 출처를 적습니다(`[역명, 노선, "YYYY-MM-DD", 출처]`, 이름은 `facility_stations`의 표기). **지금은 비어 있습니다.** 자동 적재는 없으며 표를 만들기 전에는 피처가 비어 있습니다.
+
+```powershell
+docker compose run --rm --no-deps updater python station_openings.py load
+```
+
+```powershell
+docker compose run --rm --no-deps updater python station_openings.py report
+```
+
+`report`는 개통일이 없는 역·노선(피처에서 제외)과 역 목록에 없는 개통일 행을 보여 줍니다. 일부만 채우면 가장 가까운 역 거리가 실제보다 멀게 계산되므로, 대상 지역의 역을 모두 채운 뒤 실험에 씁니다.
+
 ## 신설·이전 학교
 
 학교는 `facility_school_anchors`의 이름·학교급·도로명주소가 일치해야 갱신 대상이다. 학교가 새로 생기거나 옮기면 검증한 좌표를 넣은 뒤 반영한다.
