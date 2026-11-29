@@ -2636,6 +2636,8 @@ class SqlPlaceholderTest(unittest.TestCase):
         "refresh.py",
         "refresh_metadata.py",
         "station_openings.py",
+        "rent_trades.py",
+        "feature_providers/jeonse.py",
         "feature_providers/market_activity.py",
         "feature_providers/stations.py",
     )
