@@ -138,6 +138,8 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 
 **예측 성능 화면:** 머리글의 "예측 성능"은 2025-04 학습 모델의 과거 검증과 운영 예측의 실시간 추적을 집계로 보여 줍니다. 평가·가져오기 방법은 [예측 성능 화면 운영 안내](operations/forecast-performance.md)를 따릅니다.
 
+**모델 후보 학습:** DB 없이 내보낸 패널로 학습합니다(`backend/` 기준). `python -m model_lab.export_panel`로 패널을 만들고 `python -m model_lab.train_candidate`로 후보를 저장합니다. `train_seoul.py`는 DB에서 직접 학습하는 기존 도구로 그대로 두며, 이후 정리 대상입니다. 모델 담당자 환경은 `backend/requirements-model.txt`입니다.
+
 **19번 참고범위 주의:** 서울 통합 HGB **2025년 4월 학습 검증 모델**의 2025년 4~9월 홀드아웃 잔차를 활용한 참고 음영입니다. 최신 운영 모델의 신뢰구간 또는 80% 포함확률을 보장하지 않습니다. 집계 JSON: `frontend/public/metadata/seoul-forecast-reference.json`.
 
 **지도 표시 기준:** 좌표와 유효한 실거래 표시가격이 있는 단지를 표시합니다. 과거 실거래 내역은 보존합니다.

@@ -13,7 +13,7 @@ COPY accounts.py account_api.py database.py complex_list.py unit_types.py supply
 COPY seoul_audit_indexes.csv verify_southern.py evaluate_districts.py evaluate_seoul_holdout.py train_seoul.py seongdong_macro_audit.csv verify_service.py validate.py validate_api.py reference_prices.csv macro_raw.csv audit.csv.gz ./
 COPY db/gwangjin/ db/gwangjin/
 COPY model_contract.py feature_registry.py sequence_inputs.py ./
-COPY models/*.py models/
+COPY models/*.py models/*.json models/
 COPY feature_providers/*.py feature_providers/
 COPY model_lab/ model_lab/
 CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

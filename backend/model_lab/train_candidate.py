@@ -1,0 +1,124 @@
+"""Train a candidate artifact (format 2) from an exported panel, without the database.
+
+    python -m model_lab.train_candidate --panel DIR --recipe joint_curve --spec models/joint_curve.spec.json \\
+        --cutoff 2025-04 [--extra-features x.csv] --output candidates/x-2025-04.joblib
+
+The spec file holds the recipe's settings. An optional "features" list in it chooses the table columns; without
+it the recipe's default features and every column of --extra-features are used.
+"""
+import argparse
+from datetime import date
+import json
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+
+from districts import DISTRICTS
+from feature_registry import CORE_NAMES, leak_warnings
+from inference import MODEL_PATH, predict_panel
+from joint_model import HORIZONS, available_mask
+from model_contract import FORMAT, installed_version, validate_artifact
+from model_lab.panel import load_panel, rejected_rows, with_extra
+from models.registry import RECIPES
+
+TARGETS = [f"y{horizon}" for horizon in HORIZONS]
+
+
+def build_artifact(frame, sequences, extras, panel_info, recipe_name, spec, cutoff, today=None):
+    """Fit ``recipe_name`` on the rows whose targets are known by ``cutoff``; return the artifact.
+
+    The recipe sees the rows' keys, months and features, and only the targets already usable at the cutoff.
+    """
+    cutoff = pd.Period(cutoff, freq="M")
+    if cutoff > pd.Period(panel_info["asof"], freq="M"):
+        raise ValueError(f"The panel ({panel_info['asof']}) ends before the cutoff {cutoff}")
+    if recipe_name not in RECIPES:
+        raise ValueError(f"Unknown recipe {recipe_name}; known: {', '.join(RECIPES)}")
+    recipe = RECIPES[recipe_name]
+    spec = dict(spec)
+    chosen = spec.pop("features", None)
+    features = list(chosen) if chosen else [*recipe.default_features,
+                                            *(n for n in extras.added if n not in recipe.default_features)]
+    unknown = [name for name in features
+               if name not in frame or (name not in CORE_NAMES and name not in extras.missing)]
+    if unknown:
+        raise ValueError(f"Not a feature of this panel: {', '.join(unknown)}")
+    if len(set(features)) != len(features):
+        raise ValueError("A feature is listed twice")
+    available = pd.PeriodIndex(frame.month, freq="M").asi8[:, None] + np.array(HORIZONS) + 2
+    y = frame[TARGETS].to_numpy(float)
+    mature = available_mask(frame, y, available, cutoff)
+    keep = mature.any(axis=1) & ~rejected_rows(frame, features, extras.missing)
+    if not keep.any():
+        raise ValueError("No training row has a target known by the cutoff")
+    columns = list(dict.fromkeys(["complex_id", "area_group", "month", *features]))
+    table = frame.loc[keep, columns].reset_index(drop=True)
+    batch = sequences.take(keep) if recipe.input_kind == "sequence" else None
+    labels = np.where(mature, y, np.nan)[keep]
+    model = recipe(spec, features)
+    model = model.fit(table, labels, available[keep], cutoff, sequence=batch) or model
+    description = None
+    if recipe.input_kind == "sequence":
+        description = {"months": int(batch.values.shape[1]), "channels": list(batch.channels)}
+        model.sequence = description
+    predict_panel(model, table.head(5), None if batch is None else batch.take(slice(0, 5)))
+    requires = {package: installed_version(package) for package in recipe.packages}
+    return validate_artifact({
+        "format": FORMAT, "model": model,
+        "model_version": f"{recipe_name}@{cutoff}-{(today or date.today()):%Y%m%d}",
+        "recipe": recipe_name, "spec": spec, "features": features, "input_kind": recipe.input_kind,
+        "sequence": description,
+        "scope": [code for code in DISTRICTS if code in set(frame.district)],
+        "cutoff": str(cutoff), "panel": dict(panel_info), "requires": requires,
+        "training": {"rows": int(keep.sum()),
+                     "tasks": {str(h): int(mature[keep, j].sum()) for j, h in enumerate(HORIZONS)}},
+    })
+
+
+def output_problem(output):
+    output = Path(output).resolve()
+    if output == MODEL_PATH.resolve() or output.exists():
+        return "Choose a new candidate artifact path."
+    return None
+
+
+def save_artifact(artifact, output):
+    output = Path(output).resolve()
+    problem = output_problem(output)
+    if problem:
+        raise ValueError(problem)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_suffix(output.suffix + ".tmp")
+    joblib.dump(artifact, temporary)
+    temporary.replace(output)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--panel", required=True, type=Path)
+    parser.add_argument("--recipe", required=True, choices=sorted(RECIPES))
+    parser.add_argument("--spec", required=True, type=Path)
+    parser.add_argument("--cutoff", required=True, type=lambda value: pd.Period(value, freq="M"))
+    parser.add_argument("--extra-features", type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args(argv)
+    if output_problem(args.output):
+        parser.error(output_problem(args.output))
+    spec = json.loads(args.spec.read_text(encoding="utf-8-sig"))
+    panel = load_panel(args.panel)
+    frame, extras = with_extra(panel, args.extra_features)
+    artifact = build_artifact(frame, panel.sequences, extras, {"asof": str(panel.asof), "sha256": panel.sha256},
+                              args.recipe, spec, args.cutoff)
+    used = [name for name in artifact["features"] if name in extras.missing]
+    for warning in [*extras.warnings, *leak_warnings(frame, used, args.cutoff)]:
+        print(f"경고: {warning}", flush=True)
+    save_artifact(artifact, args.output)
+    training = artifact["training"]
+    print(f"Saved {args.output}: {artifact['model_version']}, {training['rows']:,} fitted rows, "
+          f"{training['tasks']}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

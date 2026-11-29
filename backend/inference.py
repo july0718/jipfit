@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from districts import DISTRICTS
-from feature_registry import CORE_NAMES, expand_row, provider_definitions
+from feature_registry import CORE_NAMES, add_aliases, expand_row, provider_definitions
 from indexed_reference import uses_indexed_reference
 from model_contract import HORIZONS, model_version, validate_artifact
 from sequence_inputs import from_records
@@ -53,11 +53,11 @@ def run_model(model, table, sequence=None):
     return model.predict(table, months=HORIZONS)
 
 
-def checked_growth(growth, rows):
+def checked_growth(growth, rows, require_finite=True):
     growth = np.asarray(growth, dtype=float)
     if growth.shape != (rows, len(HORIZONS)):
         raise ValueError(f"Model output must be {rows} x {len(HORIZONS)}, got {growth.shape}")
-    if not np.isfinite(growth).all():
+    if require_finite and not np.isfinite(growth).all():
         raise ValueError("Model produced non-finite predictions")
     return growth
 
@@ -87,6 +87,19 @@ def predict_growth(model, rows):
     if getattr(model, "input_kind", "tabular") == "sequence":
         sequence = from_records([row.get("sequence") for row in rows], model.sequence["channels"])
     return checked_growth(run_model(model, table, sequence), len(table))
+
+
+def predict_panel(model, panel, sequence=None, require_finite=True):
+    """Predictions for panel rows (offline evaluation), through the same adapter as serving."""
+    if not hasattr(model, "input_kind"):
+        growth = model.predict(panel)    # Format 1: as the evaluation has always called it.
+    else:
+        panel = add_aliases(panel)
+        absent = [name for name in model.features if name not in panel]
+        if absent:
+            raise ValueError(f"The panel lacks features: {', '.join(absent)}")
+        growth = run_model(model, feature_table(model, panel), sequence)
+    return checked_growth(growth, len(panel), require_finite)
 
 
 def forecast(model, row):

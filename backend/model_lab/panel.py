@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from feature_registry import check_extra, join_extra, read_extra
 from sequence_inputs import SequenceBatch
 
 PANEL_FILE = "panel.parquet"
@@ -27,6 +28,38 @@ class Panel:
     @property
     def sha256(self):
         return self.manifest["files"][PANEL_FILE]
+
+
+@dataclass
+class Extras:
+    """The extra features available next to a panel: their missing-value policy and what to report."""
+    missing: dict       # name -> "nan" | "reject_row" (operational columns of the panel and the CSV)
+    added: list         # Names joined from the CSV.
+    warnings: list
+
+
+def with_extra(panel, path=None):
+    """The panel's frame, joined with a checked extra-feature CSV when one is given."""
+    missing = {name: entry["missing"] for name, entry in panel.manifest.get("extra_features", {}).items()}
+    if path is None:
+        return panel.frame, Extras(missing, [], [])
+    table, declarations = read_extra(path)
+    warnings = check_extra(table, declarations)
+    frame = join_extra(panel.frame, table, declarations)
+    empty = [name for name in declarations if frame[name].isna().all()]
+    if empty:
+        raise ValueError(f"No panel row matches the extra values of: {', '.join(empty)}")
+    missing.update({name: entry["missing"] for name, entry in declarations.items()})
+    return frame, Extras(missing, list(declarations), warnings)
+
+
+def rejected_rows(frame, features, missing):
+    """Rows without a value of a ``reject_row`` extra feature the model uses."""
+    rejected = np.zeros(len(frame), dtype=bool)
+    for name in features:
+        if missing.get(name) == "reject_row":
+            rejected |= frame[name].isna().to_numpy()
+    return rejected
 
 
 def file_sha256(path):
