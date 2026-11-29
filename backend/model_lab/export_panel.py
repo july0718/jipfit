@@ -21,7 +21,9 @@ from evaluate_districts import audit_panel
 from feature_registry import CORE_FEATURES, add_aliases, compute_extra, load_providers, provider_definitions
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
-from model_lab.panel import MANIFEST_FILE, PANEL_FILE, SEQUENCE_FILE, file_sha256, write_json
+from model_contract import CURRENT_JOINT_CURVE_SPEC
+from model_lab import compare_models, train_candidate
+from model_lab.panel import MANIFEST_FILE, PANEL_FILE, SEQUENCE_FILE, Extras, file_sha256, write_json
 from sequence_inputs import build_sequences, concat
 import train_seoul
 
@@ -102,6 +104,27 @@ def build_panel(db, asof, macro_paths, providers):
     return panel_columns(pd.concat(frames, ignore_index=True), extras), concat(batches), origins
 
 
+def baseline_performance(frame, sequences, asof, panel_sha256):
+    """The current recipe's holdout errors on this panel, the figures candidates are held against (§7-3).
+    None when the panel cannot support the holdout stage."""
+    rules = compare_models.STAGES["holdout"]
+    cutoff = pd.Period(rules["cutoff"], freq="M")
+    first = pd.Period(frame.month.min(), freq="M")
+    if asof < pd.Period(rules["asof"], freq="M") or first > cutoff - (int(HORIZONS.min()) + 2):
+        return None
+    artifact = train_candidate.build_artifact(
+        frame, sequences, Extras({}, [], []), {"asof": str(asof), "sha256": panel_sha256}, "joint_curve",
+        CURRENT_JOINT_CURVE_SPEC, cutoff)
+    positions = compare_models.stage_rows(frame, "holdout")
+    test = frame.iloc[positions].reset_index(drop=True)
+    predictions = compare_models.predictions_for(artifact, test, sequences.take(positions), {})
+    tables, _ = compare_models.score(test, {"baseline": predictions}, "holdout")
+    metrics = tables["summary"].query("model == 'baseline'").drop(columns="model")
+    return {"stage": "holdout", "cutoff": rules["cutoff"], "recipe": "joint_curve",
+            "spec": CURRENT_JOINT_CURVE_SPEC, "requires": artifact["requires"], "training": artifact["training"],
+            "metrics": metrics.to_dict("records")}
+
+
 def git_commit():
     """The checked-out commit; inside an image without git, pass it in JIPFIT_GIT_COMMIT."""
     if os.getenv("JIPFIT_GIT_COMMIT"):
@@ -130,6 +153,9 @@ def export(db, asof, output):
         np.savez_compressed(staging / SEQUENCE_FILE, values=sequences.values, mask=sequences.mask,
                             channels=np.array(sequences.channels), row_id=np.arange(len(frame)))
         files = [PANEL_FILE, SEQUENCE_FILE, *(f"macro/{path.name}" for path in macro_paths.values())]
+        hashes = {name: file_sha256(staging / name) for name in files}
+        print("Measuring the current recipe on the holdout months", flush=True)
+        baseline = baseline_performance(frame, sequences, asof, hashes[PANEL_FILE])
         manifest = {
             "format": 1, "asof": str(asof), "git_commit": git_commit(),
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -137,8 +163,8 @@ def export(db, asof, output):
             "last_origin": str(origins[-1]), "rows": len(frame), "districts": list(DISTRICTS),
             "extra_features": {name: {"unit": d.unit, "asof": d.asof, "missing": d.missing,
                                       "description": d.description} for name, d in definitions.items()},
-            "files": {name: file_sha256(staging / name) for name in files},
-            "baseline": None,
+            "files": hashes,
+            "baseline": baseline,
         }
         write_json(staging / MANIFEST_FILE, manifest)
         staging.chmod(0o755)    # mkdtemp is private; the shared folder copy must be readable.
