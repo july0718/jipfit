@@ -6,7 +6,7 @@
 |---|---|---|
 | 현재 서비스 실행 | Service | `backend/`, `frontend/`, `compose.yaml`, `compose.pages.yaml` |
 | 서버 설치·재빌드 | Deployment | `backend/Dockerfile`, `frontend/Dockerfile`, `backend/requirements.txt`, `backend/db/`, `backend/facilities_seed/`, `.github/workflows/deploy-pages.yml` |
-| 운영·복구 (수동) | Operations | `operations/` (`backup.ps1`, `check-pages.ps1`, `verify_public.py`, [운영 안내](operations/operations-overview.md), [백업·복원](operations/backup.md), [월간 판정](operations/lifecycle-monthly.md), [예측 성능](operations/forecast-performance.md)), `backend/lifecycle_admin.py`, `lifecycle-data/`, `verified-metadata/` |
+| 운영·복구 (수동) | Operations | `operations/` (`backup.ps1`, `check-pages.ps1`, `verify_public.py`, [운영 안내](operations/operations-overview.md), [백업·복원](operations/backup.md), [월간 판정](operations/lifecycle-monthly.md), [예측 성능](operations/forecast-performance.md), [모델 승격](operations/model-promotion.md)), `backend/lifecycle_admin.py`, `lifecycle-data/`, `verified-metadata/` |
 | 개발·검증 (수동) | Development | `development/` (`tools/`, `plans/`, [모델 평가](development/MODEL_EVALUATION.md), [JSON 1~3단계](development/json-stage1-3.md), [JSON 4~6단계](development/json-stage4-6.md), [19번 참고범위](development/feature19-forecast-reference.md)), `backend/train_seoul.py`, `backend/evaluate_*.py`, `backend/test_*.py`, `frontend/*.test.mjs` |
 | 선택·대안 기능 | Alternatives | `deployment/alternatives/caddy/`, 선택적 로컬 JSON 검사·내보내기 도구(44·74번) |
 
@@ -117,7 +117,7 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 | 배포기 | 29 | Docker 통합·배포 | 운영 PC의 PostgreSQL·FastAPI·Nginx·갱신기를 Compose로 구성하고, 공개 Pages Worker는 터널을 통해 FastAPI로 연결합니다. | `compose.yaml`과 각 `Dockerfile`이 구성과 빌드를 정의하고, `docker compose up -d --build`로 운영 PC에 반영합니다. 요청 전달은 78번입니다. | **구현** |
 | 배포기 | 68 | Quick Tunnel 주소 변경 복구 | 운영자가 새 주소를 확인해 Pages의 `API_ORIGIN`을 갱신하고 재배포한 뒤 공개 응답을 검증합니다. | `operations/check-pages.ps1`로 공개 연결을 점검하고, `operations/verify_public.py`의 `verify()`로 재배포 결과를 로컬과 대조합니다. | **수동 운영 절차** |
 | 배포기 | 69 | Caddy 게이트웨이 대안 구성 | 운영 PC에서 Caddy 게이트웨이를 통해 서비스를 공개할 수 있는 대안 Compose 구성입니다. | `deployment/alternatives/caddy/compose.deploy.yaml`과 같은 폴더의 `Caddyfile`이 대안 게이트웨이를 구성합니다. | **대안 구성 · 현재 미사용** |
-| 예측기 | 28 | 검증된 모델 교체 관리 | 후보 학습·홀드아웃 평가·API 검증 도구가 있습니다. 후보는 별도 파일로 저장하고, 운영 모델을 로드할 때 25개 구 범위를 검증합니다. 자동 승격·운영 롤백 절차는 보류 상태입니다. | `train_seoul.py`의 `main()`이 후보를 저장하고, `evaluate_seoul_holdout.py`의 `main()`과 `validate_api.py`의 `validate()`가 평가·대조합니다. | **부분 구현 · 운영 절차 보류** |
+| 예측기 | 28 | 검증된 모델 교체 관리 | 후보 학습·비교·홀드아웃 평가·API 검수 도구와 승격·롤백 도구가 있습니다. 후보는 별도 파일로 저장하고, 운영 모델을 로드할 때 25개 구 범위와 라이브러리 버전을 검증합니다. 승격·롤백은 운영자가 [모델 승격 안내](operations/model-promotion.md)에 따라 실행합니다. | `model_lab/train_candidate.py`·`compare_models.py`가 후보를 만들고 비교하며, `evaluate_seoul_holdout.py`와 `model_lab/check_golden.py`가 평가·대조합니다. `model_lab/promote_model.py`의 `promote()`·`rollback()`이 운영 모델을 바꿉니다. | **도구 구현 · 수동 실행** |
 | 예측기 | 27 | 후보 모델 비교 검증 | 서울 통합·광진구 전이·가격 유지 등 비교 모델을 홀드아웃 표본에서 평가합니다. 운영 승격 관리는 28번을 참조하세요. | `evaluate_districts_holdout.py`의 `evaluate()`·`evaluate_seoul()`이 비교 평가를 진행하고, `score()`가 지표를 계산합니다. | **구현** |
 | 예측기 | 26 | 예측 오차 진단 | 과거 평가 자료에서 기간별 MAE·편향을 보고, 서울 홀드아웃의 구·월별 오차·방향 적중률·평가 범위를 분석합니다. 운영 예측 추적은 53번을 참조하세요. | `model_diagnostics.py`의 `summarize()`가 오차를 계산하고, `evaluate_seoul_holdout.py`의 `aggregate()`가 기간·지역별 지표를 집계합니다. | **구현** |
 | 예측기 | 48 | 서울 통합 HGB 홀드아웃 검증 | 2025-04 학습 검증 모델의 2025-04~09 홀드아웃에서 오차를 집계하고, 3·6·12개월 오차의 10·90백분위를 참고용 JSON으로 제공합니다. | `evaluate_seoul_holdout.py`의 `main()`이 평가하고, `seoul_reference.py`의 `build_reference()`·`write_reference()`가 참고 범위를 계산해 저장합니다. | **검증 집계 포함** |
@@ -144,7 +144,7 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 
 **지도 표시 기준:** 좌표와 유효한 실거래 표시가격이 있는 단지를 표시합니다. 과거 실거래 내역은 보존합니다.
 
-**남은 운영 확인:** 28번 모델 승격·롤백 절차, 시설·생애주기 설정을 확인합니다. 51~53번은 로컬 개발 브랜치의 코드 반영 후 운영 환경에서 확인합니다. 상세 근거는 `development/feature19-forecast-reference.md`, `development/json-stage4-6.md`, `backend/facilities_seed/README.md` 참고.
+**남은 운영 확인:** 모델 도구의 [최초 준비](operations/model-promotion.md), 시설·생애주기 설정을 확인합니다. 51~53번은 로컬 개발 브랜치의 코드 반영 후 운영 환경에서 확인합니다. 상세 근거는 `development/feature19-forecast-reference.md`, `development/json-stage4-6.md`, `backend/facilities_seed/README.md` 참고.
 
 ## 로드맵 5단계 · 공개 서비스 통합 검증
 

@@ -1,0 +1,214 @@
+"""Promote a candidate to the production model file, or roll back (plan-model-lab §9).
+
+    python -m model_lab.promote_model --service candidates/x-2026-11.joblib \\
+        --holdout candidates/x-2025-04.joblib --report reports/x-holdout/report.json
+    python -m model_lab.promote_model --rollback
+
+Every check runs before anything changes. The tool only edits files in backend/ (joint_model.joblib,
+model_manifest.json, model_archive/); committing, rebuilding and deploying stay manual
+(operations/model-promotion.md). Promotion reads the database, rollback does not.
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+
+import psycopg
+
+from districts import DISTRICTS
+from feature_registry import CORE_NAMES, load_providers, provider_definitions
+from model_contract import FORMAT, artifact_format, load_artifact, model_version
+from model_lab.check_golden import check_offline
+from model_lab.compare_models import STAGES
+from model_lab.golden import GOLDEN
+from model_lab.panel import file_sha256, write_json
+
+ROOT = Path(__file__).resolve().parent.parent
+SAME = ("recipe", "spec", "features", "input_kind", "sequence")
+
+
+class Refused(ValueError):
+    pass
+
+
+def paths(root):
+    root = Path(root)
+    return root / "joint_model.joblib", root / "model_manifest.json", root / "model_archive"
+
+
+def read_manifest(root):
+    """The manifest, refused when it no longer describes the production file."""
+    model, manifest_path, _ = paths(root)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest["current"]["sha256"] != file_sha256(model):
+        raise Refused("model_manifest.json does not describe joint_model.joblib; restore the pair from git")
+    return manifest
+
+
+def archive_path(root, entry):
+    return paths(root)[2] / f"{entry['model_version']}.joblib"
+
+
+def check_archivable(root, entry):
+    target = archive_path(root, entry)
+    if target.exists() and file_sha256(target) != entry["sha256"]:
+        raise Refused(f"{target.name} is already archived with other content")
+
+
+def check_artifacts(service_path, holdout_path, report_path):
+    """Checks 1 and 2, and what of check 3 needs no database."""
+    artifacts = {name: load_artifact(path) for name, path in
+                 (("service", service_path), ("holdout", holdout_path))}
+    for name, artifact in artifacts.items():
+        if artifact_format(artifact) != FORMAT:
+            raise Refused(f"The {name} artifact is not format {FORMAT}")
+    service, holdout = artifacts["service"], artifacts["holdout"]
+    different = [key for key in SAME if service[key] != holdout[key]]
+    if different:
+        raise Refused(f"Service and holdout artifacts differ in: {', '.join(different)}")
+    cutoff = STAGES["holdout"]["cutoff"]
+    if str(holdout["cutoff"]) != cutoff:
+        raise Refused(f"The holdout artifact cutoff must be {cutoff}, not {holdout['cutoff']}")
+    report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    if report.get("stage") != "holdout":
+        raise Refused("The report is not a holdout report")
+    if report.get("candidate", {}).get("sha256") != file_sha256(holdout_path):
+        raise Refused("The report judged another file than the holdout artifact")
+    if not (report.get("verdict") or {}).get("passed"):
+        raise Refused("The holdout verdict is not a pass")
+    if set(service["scope"]) != set(DISTRICTS):
+        raise Refused("The service artifact does not cover all 25 Seoul districts")
+    return service
+
+
+def check_service_month(db, cutoff):
+    months = dict(db.execute("SELECT district, month FROM district_input_months").fetchall())
+    behind = {name: months.get(name) for name in DISTRICTS.values() if months.get(name) != str(cutoff)}
+    if behind:
+        shown = ", ".join(f"{name} {month or '없음'}" for name, month in list(behind.items())[:5])
+        raise Refused(f"The service artifact cutoff {cutoff} is not the service month of {len(behind)} "
+                      f"district(s): {shown}")
+
+
+def check_operational_features(db, features, month):
+    """Check 4: every extra feature has a provider, and the latest model_inputs carry its values."""
+    extras = [name for name in features if name not in CORE_NAMES]
+    if not extras:
+        return
+    definitions = provider_definitions(load_providers())
+    lacking = [name for name in extras if name not in definitions]
+    if lacking:
+        raise Refused(f"공급자 먼저 운영 반영: no provider in feature_providers/ for {', '.join(lacking)}")
+    stored = db.execute("""SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'model_inputs' AND column_name = 'extra'
+        """).fetchone()
+    if not stored:
+        raise Refused("공급자 먼저 운영 반영: model_inputs has no extra column yet")
+    for name in extras:
+        total, present = db.execute(
+            "SELECT count(*), count(extra ->> %s::text) FROM model_inputs WHERE month = %s",
+            (name, str(month))).fetchone()
+        required = definitions[name].missing == "reject_row"
+        if not present or (required and present != total):
+            raise Refused(f"공급자 먼저 운영 반영: {name} has values in {present} of {total} "
+                          f"model inputs of {month}")
+
+
+def check_prediction(service_path, golden_path):
+    offline = check_offline(service_path, golden_path)
+    values = [offline["expected"]["reference_price_manwon"], *offline["growth"],
+              *(f[key] for f in offline["expected"]["forecasts"] for key in ("price_manwon", "return_percent"))]
+    if not all(map(math.isfinite, values)):
+        raise Refused("The golden normal case gives a non-finite value")
+
+
+def replace_production(root, source, manifest):
+    """Swap the model file and the manifest; if the second step fails, the first is undone."""
+    model, manifest_path, _ = paths(root)
+    previous = archive_path(root, read_manifest(root)["current"])
+    previous.parent.mkdir(exist_ok=True)
+    staged_model = model.with_name(model.name + ".tmp")
+    staged_manifest = manifest_path.with_name(manifest_path.name + ".tmp")
+    staged_archive = previous.with_name(previous.name + ".tmp")
+    try:
+        if not previous.exists():
+            shutil.copyfile(model, staged_archive)
+            os.replace(staged_archive, previous)
+        shutil.copyfile(source, staged_model)
+        write_json(staged_manifest, manifest)
+        if file_sha256(staged_model) != manifest["current"]["sha256"]:
+            raise Refused("The copied model differs from the checked one")
+        os.replace(staged_model, model)
+        try:
+            os.replace(staged_manifest, manifest_path)
+        except OSError:
+            shutil.copyfile(previous, staged_model)
+            os.replace(staged_model, model)
+            raise
+    finally:
+        for staged in (staged_model, staged_manifest, staged_archive):
+            staged.unlink(missing_ok=True)
+
+
+def promote(db, service_path, holdout_path, report_path, root=ROOT, golden_path=GOLDEN):
+    service_path, report_path = Path(service_path), Path(report_path).resolve()
+    manifest = read_manifest(root)
+    service = check_artifacts(service_path, holdout_path, report_path)
+    check_service_month(db, service["cutoff"])
+    check_operational_features(db, service["features"], service["cutoff"])
+    check_prediction(service_path, golden_path)
+    current = manifest["current"]
+    sha = file_sha256(service_path)
+    if sha == current["sha256"]:
+        raise Refused("This file is already the production model")
+    check_archivable(root, current)
+    base = Path(root).resolve()
+    report = report_path.relative_to(base).as_posix() if report_path.is_relative_to(base) else str(report_path)
+    entry = {"model_version": model_version(service), "sha256": sha, "cutoff": str(service["cutoff"]),
+             "promoted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "report": report}
+    replace_production(root, service_path, {"current": entry, "history": [*manifest["history"], current]})
+    return entry
+
+
+def rollback(root=ROOT):
+    manifest = read_manifest(root)
+    if not manifest["history"]:
+        raise Refused("There is no earlier model to roll back to")
+    *history, previous = manifest["history"]
+    source = archive_path(root, previous)
+    if not source.is_file() or file_sha256(source) != previous["sha256"]:
+        raise Refused(f"model_archive/{source.name} is missing or differs from the manifest")
+    check_archivable(root, manifest["current"])     # The rolled back model is archived too, never lost.
+    replace_production(root, source, {"current": previous, "history": history})
+    return previous
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--service", type=Path)
+    parser.add_argument("--holdout", type=Path)
+    parser.add_argument("--report", type=Path)
+    parser.add_argument("--golden", type=Path, default=GOLDEN)
+    parser.add_argument("--rollback", action="store_true")
+    args = parser.parse_args(argv)
+    given = [args.service, args.holdout, args.report]
+    if args.rollback == any(given) or (not args.rollback and not all(given)):
+        parser.error("Give either --rollback, or --service, --holdout and --report")
+    try:
+        if args.rollback:
+            entry = rollback()
+            print(f"Rolled back to {entry['model_version']}. Commit, rebuild api and updater.")
+            return
+        with psycopg.connect(connect_timeout=8) as db:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            entry = promote(db, *given, golden_path=args.golden)
+        print(f"Promoted {entry['model_version']}. Follow operations/model-promotion.md.")
+    except ValueError as error:
+        raise SystemExit(f"Nothing changed: {error}")
+
+
+if __name__ == "__main__":
+    main()
