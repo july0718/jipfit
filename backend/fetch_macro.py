@@ -1,8 +1,13 @@
 """Download public BOK/REB releases and extract monthly policy rate + Gwangjin index.
 
-No API keys, sample endpoint pagination, or private endpoints are used.
+The default source uses no API keys, sample endpoint pagination, or private endpoints.
 Run with bundled Python. Requires openpyxl for read-only XLSX extraction.
 Existing official snapshots are reused unless --refresh is requested.
+
+  python fetch_macro.py --source ecos [--end-month YYYY-MM]
+
+adds the mortgage rate (mortgage_rate, mortgage_rate_available_at) from the Bank of Korea ECOS API to the
+macro_raw.csv of the current folder; it needs ECOS_API_KEY. The default source keeps those columns.
 """
 from pathlib import Path
 from datetime import date
@@ -13,6 +18,8 @@ import hashlib
 import html
 import io
 import json
+import math
+import os
 import re
 import urllib.parse
 import urllib.request
@@ -28,6 +35,14 @@ REB_PAGE_URL = 'https://www.reb.or.kr/r-one/portal/bbs/statdata/selectBulletinPa
 REB_META_URL = 'https://www.reb.or.kr/r-one/portal/bbs/statdata/selectBulletin.do'
 REB_DOWNLOAD_URL = 'https://www.reb.or.kr/r-one/portal/bbs/statdata/downloadAttachFile.do'
 RETRIEVED_ON = date.today().isoformat()
+
+# ECOS 121Y006 "예금은행 대출금리(신규취급액 기준)", item BECBLA0302 "주택담보대출": monthly weighted average.
+ECOS_URL = 'https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/{limit}/121Y006/M/{start}/{end}/{item}'
+ECOS_ITEM = 'BECBLA0302'
+ECOS_ITEM_NAME = '주택담보대출'
+ECOS_FIRST_MONTH = '2006-01'
+ECOS_ROWS = 1000
+MORTGAGE_COLUMNS = ('mortgage_rate', 'mortgage_rate_available_at')
 
 
 def download(url, filename, refresh=False):
@@ -153,13 +168,101 @@ def load_cached_index(workbook_bytes, district):
     return values, sheet_title
 
 
-def main():
+def default_mortgage_release(month):
+    """Assumed publication date when the real one is unknown: the last day of the following month."""
+    year, number = map(int, month.split('-'))
+    following = next_month(year, number)
+    return date(following.year, following.month,
+                calendar.monthrange(following.year, following.month)[1]).isoformat()
+
+
+def ecos_mortgage_rates(key, start, end):
+    """{YYYY-MM: rate in % a year}. The request URL carries the key, so it never appears in an error."""
+    url = ECOS_URL.format(key=urllib.parse.quote(key, safe=''), limit=ECOS_ROWS, item=ECOS_ITEM,
+                          start=start.replace('-', ''), end=end.replace('-', ''))
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            document = json.loads(response.read())
+    except Exception as exc:
+        raise ValueError(f'ECOS request failed ({type(exc).__name__})') from None
+    found = document.get('StatisticSearch')
+    if not found:
+        raise ValueError(f"ECOS returned no data (code {document.get('RESULT', {}).get('CODE', 'unknown')})")
+    rows = found['row']
+    if int(found['list_total_count']) != len(rows):
+        raise ValueError('ECOS returned only part of the requested months')
+    rates = {}
+    for row in rows:
+        if row.get('ITEM_CODE1') != ECOS_ITEM or ECOS_ITEM_NAME not in str(row.get('ITEM_NAME1')):
+            raise ValueError(f"ECOS returned another series: {row.get('ITEM_CODE1')} {row.get('ITEM_NAME1')}")
+        value = float(row['DATA_VALUE'])
+        if not math.isfinite(value) or not 0 < value < 100:
+            raise ValueError(f"ECOS returned an implausible rate for {row['TIME']}")
+        rates[f"{row['TIME'][:4]}-{row['TIME'][4:6]}"] = value
+    return rates
+
+
+def read_macro_rows(path):
+    with path.open(encoding='utf-8-sig', newline='') as handle:
+        reader = csv.DictReader(handle)
+        return list(reader.fieldnames), list(reader)
+
+
+def add_mortgage_rates(path, rates):
+    """Put the rates into the file's existing reference months; a release date already recorded is kept.
+    Returns (months filled, ECOS months the file has no row for)."""
+    fields, rows = read_macro_rows(path)
+    fields += [name for name in MORTGAGE_COLUMNS if name not in fields]
+    filled = set()
+    for row in rows:
+        month = row['reference_month'][:7]
+        if month in rates:
+            row['mortgage_rate'] = rates[month]
+            row['mortgage_rate_available_at'] = (row.get('mortgage_rate_available_at')
+                                                 or default_mortgage_release(month))
+            filled.add(month)
+    temporary = path.with_suffix('.tmp')
+    with temporary.open('w', encoding='utf-8-sig', newline='') as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    temporary.replace(path)
+    return len(filled), sorted(set(rates) - filled)
+
+
+def keep_mortgage_columns(path, rows):
+    """Carry the mortgage columns of an existing file into the rewritten rows."""
+    if not path.exists():
+        return rows
+    fields, old = read_macro_rows(path)
+    if not set(MORTGAGE_COLUMNS) <= set(fields):
+        return rows
+    known = {row['reference_month'][:7]: {name: row[name] for name in MORTGAGE_COLUMNS} for row in old}
+    blank = dict.fromkeys(MORTGAGE_COLUMNS, '')
+    return [{**row, **known.get(row['reference_month'], blank)} for row in rows]
+
+
+def fetch_ecos(end_month):
+    key = os.environ.get('ECOS_API_KEY')
+    if not key:
+        raise ValueError('Set ECOS_API_KEY to a Bank of Korea ECOS API key')
+    path = ROOT / 'macro_raw.csv'
+    if not path.exists():
+        raise ValueError(f'No macro_raw.csv in {ROOT}; run in the folder that holds it')
+    filled, unmatched = add_mortgage_rates(path, ecos_mortgage_rates(key, ECOS_FIRST_MONTH, end_month))
+    print(json.dumps({'mortgage_months': filled, 'months_without_a_macro_row': unmatched}, ensure_ascii=False))
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--refresh', action='store_true')
     parser.add_argument('--end-month', default='2026-10')
     parser.add_argument('--district', choices=DISTRICTS, default=GWANGJIN)
-    args = parser.parse_args()
+    parser.add_argument('--source', choices=('official', 'ecos'), default='official')
+    args = parser.parse_args(argv)
     ROOT.mkdir(parents=True, exist_ok=True)
+    if args.source == 'ecos':
+        return fetch_ecos(args.end_month)
     bok_html = download(BOK_URL, 'bok_base_rate.html', args.refresh).decode('utf-8')
     events = extract_rates(bok_html)
 
@@ -212,6 +315,7 @@ def main():
             'gwangjin_apt_index_available_at': index_available,
             'policy_rate_last_effective_at': effective.isoformat(),
         })
+    rows = keep_mortgage_columns(ROOT / 'macro_raw.csv', rows)
     with (ROOT / 'macro_raw.csv').open('w', encoding='utf-8-sig', newline='') as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()

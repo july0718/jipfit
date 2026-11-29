@@ -18,7 +18,8 @@ import psycopg
 
 from districts import DISTRICTS, GWANGJIN
 from evaluate_districts import audit_panel
-from feature_registry import CORE_FEATURES, add_aliases, compute_extra, load_providers, provider_definitions
+from feature_registry import (CORE_FEATURES, add_aliases, compute_extra, load_providers, provider_definitions,
+                              provider_diagnostics)
 from features import MIN_COUNT12, input_eligibility, input_month_range, valid_trades
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
@@ -149,13 +150,15 @@ def add_bands(frame):
                              "2010~"))
 
 
-def panel_columns(frame, extras):
-    """Fixed column order and types; every aliased feature under both names."""
+def panel_columns(frame, extras, diagnostics=()):
+    """Fixed column order and types; every aliased feature under both names. Provider diagnostics are kept as
+    they are (texts and numbers)."""
     frame = add_bands(add_aliases(frame).reset_index(drop=True))
     features = [name for d in CORE_FEATURES for name in (d.legacy_name, d.name)
                 if name and name != "area_group"]
     numbers = [*features, "representative_area", "indexed_log_current", *TARGETS, *extras]
-    frame = frame[["complex_id", "area_group", "month", "district", "dong", "eligible", *numbers, *BANDS]]
+    frame = frame[["complex_id", "area_group", "month", "district", "dong", "eligible", *numbers, *BANDS,
+                   *diagnostics]]
     return frame.astype({**{name: "float64" for name in numbers}, "area_group": "int64"})
 
 
@@ -199,6 +202,7 @@ def build_panel(db, asof, macro_paths, providers, exclusions=True):
         batches.append(sequences)
         eligibility.append(eligible)
     extras = list(provider_definitions(providers))
+    diagnostics = provider_diagnostics(providers)
     frame = pd.concat(frames, ignore_index=True)
     if providers:
         frame = frame.join(provider_columns(db, frame, origins, providers))
@@ -206,8 +210,8 @@ def build_panel(db, asof, macro_paths, providers, exclusions=True):
     if not exclusions:
         standard = (panel_columns(pd.concat([rows for rows, _ in usual], ignore_index=True), []),
                     concat([sequences for _, sequences in usual]), removed)
-    return (panel_columns(frame, extras), concat(batches), pd.concat(eligibility, ignore_index=True), origins,
-            standard)
+    return (panel_columns(frame, extras, diagnostics), concat(batches), pd.concat(eligibility, ignore_index=True),
+            origins, standard)
 
 
 def exclusion_effect(frame, baseline, standard, standard_baseline, removed):

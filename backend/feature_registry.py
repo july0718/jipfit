@@ -262,61 +262,81 @@ def provider_definitions(providers=None):
     return found
 
 
+def provider_diagnostics(providers):
+    """The columns providers store next to their features (observation month, release date, counts, why a value
+    is missing). They are recorded, never model features."""
+    taken = set(RESERVED) | set(provider_definitions(providers))
+    found = []
+    for provider in providers:
+        for name in getattr(provider, "DIAGNOSTICS", ()):
+            if name in taken or name in found:
+                raise ExtraFeatureError(f"{name}: the name is already used")
+            found.append(name)
+    return found
+
+
 def load_providers():
     from feature_providers import load_providers as load
 
     return load()
 
 
+def _stored(value):
+    """A provider value as JSON stores it: a number, a text or null."""
+    if isinstance(value, str):
+        return value
+    return None if value is None or pd.isna(value) else float(value)
+
+
 def extra_records(values):
     """One JSON text per row for model_inputs.extra, or None everywhere when there is no extra feature."""
     if not len(values.columns):
         return [None] * len(values)
-    return [json.dumps({name: None if np.isnan(value) else float(value) for name, value in row.items()},
-                       ensure_ascii=False, allow_nan=False)
+    return [json.dumps({name: _stored(value) for name, value in row.items()}, ensure_ascii=False, allow_nan=False)
             for row in values.to_dict("records")]
 
 
-def _provider_values(db, provider, base, anchor, names):
+def _provider_values(db, provider, base, anchor, names, diagnostics):
     """One provider's columns for the rows of ``base``. A failing provider leaves the transaction usable."""
     transaction = getattr(db, "transaction", None)
     with transaction() if transaction else nullcontext():
         found = provider.compute(db, base.copy(), anchor)
-    lacking = [name for name in ("complex_id", "area_group", *names) if name not in found]
+    lacking = [name for name in ("complex_id", "area_group", *names, *diagnostics) if name not in found]
     if lacking:
         raise ExtraFeatureError(f"{provider.__name__}: result lacks {', '.join(lacking)}")
     joined = base[["complex_id", "area_group"]].merge(
-        found[["complex_id", "area_group", *names]], how="left", on=["complex_id", "area_group"],
+        found[["complex_id", "area_group", *names, *diagnostics]], how="left", on=["complex_id", "area_group"],
         validate="many_to_one")
     for name in names:
         values = joined[name].to_numpy(float)
         if np.isinf(values).any():
             raise ExtraFeatureError(f"{name}: provider returned a non-finite value")
         joined[name] = values
-    return joined[list(names)]
+    return joined[[*names, *diagnostics]]
 
 
 def compute_extra(db, keys, anchor, providers=None, serving_features=None):
     """Provider values for the rows of ``keys`` (complex_id, area_group and, if present, log_current), in
-    their order. One column per provider feature; no column when there is no provider.
+    their order. One column per provider feature and diagnostic; no column when there is no provider.
 
     Without ``serving_features`` (the panel export) every failure raises. The publication passes a function
     returning the production model's features: a provider that model does not read may then fail without
     holding back the forecasts, and its values are stored as missing.
     """
     providers = load_providers() if providers is None else providers
-    provider_definitions(providers)
+    provider_diagnostics(providers)
     base = keys[[name for name in ("complex_id", "area_group", "log_current") if name in keys]] \
         .reset_index(drop=True)
     parts = [pd.DataFrame(index=base.index)]
     for provider in providers:
         names = [definition.name for definition in provider.FEATURES]
+        diagnostics = list(getattr(provider, "DIAGNOSTICS", ()))
         try:
-            parts.append(_provider_values(db, provider, base, anchor, names))
+            parts.append(_provider_values(db, provider, base, anchor, names, diagnostics))
         except Exception as exc:
             if serving_features is None or set(names) & set(serving_features()):
                 raise
             print(f"Feature provider {provider.__name__} failed ({type(exc).__name__}); the production model "
                   "does not use it, so its values are stored as missing.", flush=True)
-            parts.append(pd.DataFrame(np.nan, index=base.index, columns=names))
+            parts.append(pd.DataFrame(np.nan, index=base.index, columns=[*names, *diagnostics]))
     return pd.concat(parts, axis=1)
