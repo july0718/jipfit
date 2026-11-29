@@ -54,12 +54,10 @@ updater의 월간 작업이 매달 1일 06:00(KST)에 K-apt 갱신과 검증 메
 ### 1. DB 전체 백업
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml exec -T db pg_dump -U jipfit -d jipfit -Fc -f /tmp/before_lifecycle_auto.dump
+.\operations\backup.ps1
 ```
 
-```powershell
-docker compose -f compose.yaml -f compose.pages.yaml cp db:/tmp/before_lifecycle_auto.dump .
-```
+DB 전체 덤프와 `lifecycle-data/`를 저장소 옆 `jipfit-backups\jipfit-backup-<날짜-시각>\`에 함께 남깁니다([백업과 복원](backup.md)). 덤프에는 계정 데이터가 들어 있으므로 저장소 폴더 안에 두지 않습니다.
 
 ### 2. 기준 자료 복사
 
@@ -217,7 +215,7 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 - 직전 확정이 없던 단지(새 단지)는 알리기만 합니다. 잘못 멸실 처리됐으면 `resolve --existence present`를 씁니다.
 - `accept`나 `resolve`로 넣은 판정, 묶음 뒤에 다시 바뀐 단지는 건너뜁니다. `resolve`로 바로잡습니다.
 - 지문은 되돌리지 않습니다. 다음 달이 지금 대장 기록으로 다시 비교합니다.
-- 큰 사고는 1단계의 `pg_dump` 백업으로 복원합니다.
+- 큰 사고는 1단계의 백업 폴더로 복원합니다([백업과 복원](backup.md)의 복원 절차).
 
 ## 문제가 생겼을 때
 

@@ -15,6 +15,7 @@ on:
       - "development/tools/test_export_historical_reference.py"
       - ".github/workflows/feature19-checks.yml"
       - ".github/workflows/deploy-pages.yml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -40,16 +41,41 @@ jobs:
         run: docker build frontend -t jipfit-feature19-web
   backend:
     runs-on: ubuntu-latest
+    # A disposable server for the PostgreSQL tests: same major version as compose.yaml, no password (the
+    # tests' pg_dump call passes host, port, user and database only).
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      JIPFIT_TEST_DSN: "host=127.0.0.1 port=5432 user=postgres dbname=postgres"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
-      - name: Install test dependencies
-        run: python -m pip install numpy pandas joblib openpyxl "psycopg[binary]"
-      - name: Backend unit tests
+          python-version: '3.14'  # backend/Dockerfile: python:3.14-slim
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install the image's pinned packages
+        run: python -m pip install -r backend/requirements.txt
+      - name: PostgreSQL 18 client tools
+        # pg_dump refuses a newer server, and the runner's own client is older than 18.
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - name: Backend unit tests (unexpected skips fail)
         working-directory: backend
-        run: python -m unittest discover -s . -p "test_*.py" -v
+        run: python ../.github/scripts/backend_tests.py
       - name: Validate optional published Seoul aggregate
         run: |
           if [ -f frontend/public/metadata/seoul-forecast-reference.json ]; then

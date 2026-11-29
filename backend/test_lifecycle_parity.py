@@ -4,7 +4,8 @@ Both judge the real baseline cache with the same complexes and trades, once with
 (the unchanged month) and once with an emptied state (PLAN_MONTHLY.md 4-8). The test runs only when
 
   JIPFIT_LIFECYCLE_PARITY_SRC   the verifier repository (jipfit_lifecycle@d86dcdf), which is only read
-  JIPFIT_LIFECYCLE_PARITY_DUMP  a Jipfit backup with complexes and trades (default: ../before_monthly.dump)
+  JIPFIT_LIFECYCLE_PARITY_DUMP  a Jipfit backup with complexes and trades
+                                (default: ../../jipfit-backups/earlier-dumps/before_monthly.dump, beside the repository)
   JIPFIT_PG_RESTORE             pg_restore, when it is not on PATH
 
 The original runs in a separate interpreter that writes no bytecode into its repository.
@@ -30,7 +31,8 @@ from lifecycle_check.monthly import write_batch
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = os.environ.get("JIPFIT_LIFECYCLE_PARITY_SRC")
-DUMP = Path(os.environ.get("JIPFIT_LIFECYCLE_PARITY_DUMP") or ROOT.parent / "before_monthly.dump")
+DUMP = Path(os.environ.get("JIPFIT_LIFECYCLE_PARITY_DUMP")
+            or ROOT.parent.parent / "jipfit-backups" / "earlier-dumps" / "before_monthly.dump")
 PG_RESTORE = os.environ.get("JIPFIT_PG_RESTORE") or shutil.which("pg_restore")
 DAY = date(2026, 11, 26)
 BATCH = "monthly-20261126"
