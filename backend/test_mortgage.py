@@ -208,3 +208,91 @@ class ConfigurationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublishedMacroFileTests(ProviderCase):
+    """The publication reads the rates from the macro file it builds the inputs from."""
+
+    def test_the_given_macro_file_is_read_instead_of_the_shipped_one(self):
+        keys = pd.DataFrame({"complex_id": ["A"], "area_group": [60]})
+        anchor = pd.Period("2026-10", freq="M")
+        published = macro_file(self.directory)
+        found = feature_registry.compute_extra(None, keys, anchor, [mortgage], macro_path=published)
+        self.assertEqual(found.mortgage_missing.iloc[0], "ok")
+        self.assertAlmostEqual(found.mortgage_rate.iloc[0], rate("2026-08"))
+        shipped = feature_registry.compute_extra(None, keys, anchor, [mortgage])
+        self.assertEqual(shipped.mortgage_missing.iloc[0], "no_column")
+
+    def test_a_provider_without_the_argument_is_called_as_before(self):
+        class Plain:
+            __name__ = "plain"
+            FEATURES = [feature_registry.FeatureDef("plain_value", "", "test", kind="extra", asof="window",
+                                                    missing="nan")]
+
+            @staticmethod
+            def compute(db, keys, anchor):
+                return keys[["complex_id", "area_group"]].assign(plain_value=1.0)
+
+        keys = pd.DataFrame({"complex_id": ["A"], "area_group": [60]})
+        found = feature_registry.compute_extra(None, keys, pd.Period("2026-10", freq="M"), [Plain],
+                                               macro_path=macro_file(self.directory))
+        self.assertEqual(found.plain_value.tolist(), [1.0])
+
+
+@unittest.skipUnless(installed("openpyxl"), "openpyxl is required")
+class DailyMortgageTests(ProviderCase):
+    """refresh.add_daily_mortgage_rates: one ECOS request per slot day, shared by every district."""
+
+    def setUp(self):
+        super().setUp()
+        import test_refresh_pipeline  # noqa: F401  (stubs psycopg when it is not installed)
+        import refresh
+        import fetch_macro
+        self.refresh, self.fetch_macro = refresh, fetch_macro
+        refresh._mortgage_rates.clear()
+        self.addCleanup(refresh._mortgage_rates.clear)
+        self.calls = []
+
+    def run_day(self, day, result, key=KEY, files=1):
+        def rates(key, start, end):
+            self.calls.append((start, end))
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        paths = []
+        for number in range(files):
+            folder = self.directory / f"{day}-{number}"
+            folder.mkdir()
+            paths.append(macro_file(folder, rates=False))
+        environment = {"ECOS_API_KEY": key} if key else {}
+        with patch.object(self.fetch_macro, "ecos_mortgage_rates", rates), \
+             patch.dict(os.environ, environment, clear=False), redirect_stdout(StringIO()) as printed:
+            if not key:
+                os.environ.pop("ECOS_API_KEY", None)
+            for path in paths:
+                self.refresh.add_daily_mortgage_rates(path, day, pd.Period(day[:7], freq="M"))
+        return paths, printed.getvalue()
+
+    def test_one_request_a_day_fills_every_district_file(self):
+        paths, _ = self.run_day("2026-12-02", {"2026-09": 4.1, "2026-10": 4.0}, files=3)
+        self.assertEqual(self.calls, [("2006-01", "2026-11")])
+        for path in paths:
+            table = mortgage.read_rates(path)
+            self.assertAlmostEqual(table.rate[pd.Period("2026-10", freq="M")], 4.0)
+        self.run_day("2026-12-03", {"2026-10": 4.0}, files=1)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_failed_request_is_not_repeated_that_day_and_publication_goes_on(self):
+        paths, printed = self.run_day("2026-12-02", ValueError("ECOS request failed (URLError)"), files=3)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("mortgage features stay missing", printed)
+        self.assertNotIn(KEY, printed)
+        self.assertTrue(all(mortgage.read_rates(path) is None for path in paths))
+        self.run_day("2026-12-03", {"2026-10": 4.0})
+        self.assertEqual(len(self.calls), 2)
+
+    def test_without_a_key_nothing_is_requested(self):
+        paths, _ = self.run_day("2026-12-02", {"2026-10": 4.0}, key=None)
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(mortgage.read_rates(paths[0]))

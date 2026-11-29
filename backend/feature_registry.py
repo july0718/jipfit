@@ -6,6 +6,7 @@ New data takes one of two paths:
 """
 from contextlib import nullcontext
 from dataclasses import dataclass
+import inspect
 import json
 from pathlib import Path
 
@@ -296,11 +297,16 @@ def extra_records(values):
             for row in values.to_dict("records")]
 
 
-def _provider_values(db, provider, base, anchor, names, diagnostics):
-    """One provider's columns for the rows of ``base``. A failing provider leaves the transaction usable."""
+def _provider_values(db, provider, base, anchor, names, diagnostics, macro_path=None):
+    """One provider's columns for the rows of ``base``. A failing provider leaves the transaction usable.
+
+    A provider whose ``compute`` takes ``macro_path`` receives the macro file the inputs are built from."""
     transaction = getattr(db, "transaction", None)
+    options = {}
+    if macro_path is not None and "macro_path" in inspect.signature(provider.compute).parameters:
+        options["macro_path"] = macro_path
     with transaction() if transaction else nullcontext():
-        found = provider.compute(db, base.copy(), anchor)
+        found = provider.compute(db, base.copy(), anchor, **options)
     lacking = [name for name in ("complex_id", "area_group", *names, *diagnostics) if name not in found]
     if lacking:
         raise ExtraFeatureError(f"{provider.__name__}: result lacks {', '.join(lacking)}")
@@ -315,7 +321,7 @@ def _provider_values(db, provider, base, anchor, names, diagnostics):
     return joined[[*names, *diagnostics]]
 
 
-def compute_extra(db, keys, anchor, providers=None, serving_features=None):
+def compute_extra(db, keys, anchor, providers=None, serving_features=None, macro_path=None):
     """Provider values for the rows of ``keys`` (complex_id, area_group and, if present, log_current), in
     their order. One column per provider feature and diagnostic; no column when there is no provider.
 
@@ -332,7 +338,7 @@ def compute_extra(db, keys, anchor, providers=None, serving_features=None):
         names = [definition.name for definition in provider.FEATURES]
         diagnostics = list(getattr(provider, "DIAGNOSTICS", ()))
         try:
-            parts.append(_provider_values(db, provider, base, anchor, names, diagnostics))
+            parts.append(_provider_values(db, provider, base, anchor, names, diagnostics, macro_path))
         except Exception as exc:
             if serving_features is None or set(names) & set(serving_features()):
                 raise

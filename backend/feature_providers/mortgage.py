@@ -3,7 +3,9 @@
 
 As with the other macro values, only a rate published by the anchor's first day is used (merge_asof on the
 release date), and a rate more than three reference months old is treated as missing. The current model uses
-none of these features. The service reads the macro_raw.csv shipped in its image.
+none of these features. The daily publication passes the macro file it builds the inputs from, to which
+refresh.add_daily_mortgage_rates adds the day's ECOS rates; elsewhere (the panel export) the macro_raw.csv
+of the backend folder is read.
 """
 from pathlib import Path
 
@@ -89,6 +91,6 @@ def values_at(anchor, path):
     return result
 
 
-def compute(db, keys, anchor):
+def compute(db, keys, anchor, macro_path=None):
     anchor = pd.Period(anchor, freq="M")
-    return keys[["complex_id", "area_group"]].assign(**values_at(anchor, MACRO_PATH))
+    return keys[["complex_id", "area_group"]].assign(**values_at(anchor, macro_path or MACRO_PATH))

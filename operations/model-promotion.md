@@ -72,7 +72,7 @@ docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT pg_size_pretty(pg_
 
 ### 4. 새 데이터 (실험용, 필요한 것만)
 
-현행 모델은 아래 자료를 쓰지 않습니다. 모두 수동이며 5단계의 패널 내보내기 전에 해야 패널에 담깁니다.
+현행 모델은 아래 자료를 쓰지 않습니다. 과거 이력은 수동으로 받으며, 5단계의 패널 내보내기 전에 해야 패널에 담깁니다.
 
 **주담대 금리 (한국은행 ECOS).** `.env`에 `ECOS_API_KEY`를 넣습니다. `backend/macro_raw.csv`의 기존 월에 `mortgage_rate`, `mortgage_rate_available_at` 열을 더합니다. 파일에 없는 월은 출력의 `months_without_a_macro_row`에 나옵니다.
 
@@ -80,7 +80,9 @@ docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT pg_size_pretty(pg_
 docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python fetch_macro.py --source ecos --end-month 2026-10
 ```
 
-`git diff --stat backend/macro_raw.csv`로 확인해 커밋하고, 3단계처럼 다시 빌드합니다. 서비스의 금리 피처는 **이미지에 들어 있는 파일**을 읽으므로, 3개월 넘게 갱신하지 않으면 비게 됩니다.
+`git diff --stat backend/macro_raw.csv`로 확인해 커밋합니다. 이 파일은 **패널(학습) 이력**에 쓰입니다.
+
+서비스 쪽은 자동입니다. `ECOS_API_KEY`가 있으면 일간 갱신이 하루 한 번 ECOS를 호출해 그날 구별 게시에 쓰는 거시 파일에 금리를 더하고, 주담대 피처는 그 파일을 읽습니다(25개 구가 한 번의 응답을 나눠 씀, 월 약 30회). ECOS가 실패하거나 키가 없으면 그날 주담대 피처만 비고 예측 게시는 계속됩니다. 로그의 `ECOS mortgage rates unavailable` 줄로 확인합니다. 공표일은 패널과 같은 기본값(다음 달 말일)을 씁니다.
 
 **아파트 전월세 실거래.** 공공데이터포털에서 "국토교통부_아파트 전월세 실거래가 자료" 활용신청이 승인된 뒤, 하루 한도를 확인하고 `--limit`을 정합니다(`MOLIT_SERVICE_KEY` 사용, 일간 갱신과 한도를 나눠 쓸 수 있음). 2011-01부터 두 달 전까지 25개 구는 최소 약 4,700회 호출이고, 한 달 1,000건이 넘는 구·월은 더 듭니다. 한도에서 멈추며 다시 실행하면 이어 받습니다. 매월 1일에는 실행되지 않습니다.
 

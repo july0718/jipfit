@@ -791,6 +791,38 @@ def reconcile(db, month, complexes, wanted, district, *, history=False, refresh_
         )
 
 
+# ECOS mortgage rates of the current slot day: {YYYY-MM: rate}, or None after a failed request that day.
+_mortgage_rates = {}
+
+
+def add_daily_mortgage_rates(path, day, anchor):
+    """Add the ECOS mortgage rates to the macro file a district publishes with.
+
+    ECOS is asked once per slot day and the answer is shared by every district. Without ECOS_API_KEY, or when
+    ECOS fails, the file keeps no rates and the mortgage features are stored as missing; the forecasts go on.
+    """
+    key = os.environ.get("ECOS_API_KEY")
+    if not key:
+        return
+    try:
+        import fetch_macro
+        if day not in _mortgage_rates:
+            _mortgage_rates.clear()
+            try:
+                _mortgage_rates[day] = fetch_macro.ecos_mortgage_rates(key, fetch_macro.ECOS_FIRST_MONTH,
+                                                                       str(anchor - 1))
+            except Exception as exc:
+                _mortgage_rates[day] = None
+                print(f"ECOS mortgage rates unavailable on {day} ({exc}); mortgage features stay missing today.",
+                      flush=True)
+        rates = _mortgage_rates[day]
+        if rates:
+            fetch_macro.add_mortgage_rates(Path(path), rates)
+    except Exception as exc:
+        print(f"Could not add mortgage rates to {Path(path).name} ({type(exc).__name__}); "
+              "mortgage features stay missing.", flush=True)
+
+
 def window_trades(db, anchor, district):
     """The trades a district's inputs of ``anchor`` are built from."""
     first_period, last_period = input_month_range(anchor)
@@ -809,7 +841,8 @@ def publish(db, anchor, macro_path, district):
     inputs = build_inputs(frame, anchor, macro_path)
     sequences = to_records(build_sequences(frame, [anchor], macro_path, inputs))
     extra = extra_records(compute_extra(db, inputs, anchor,
-                                        serving_features=lambda: production_model().features))
+                                        serving_features=lambda: production_model().features,
+                                        macro_path=macro_path))
     with db.cursor() as cur:
         cur.executemany("UPDATE area_groups SET representative_area=%s WHERE complex_id=%s AND area_group=%s",
                         inputs[["representative_area","complex_id","area_group"]].itertuples(index=False,name=None))
@@ -1195,6 +1228,7 @@ def refresh(district, temp, *, now=None):
         [sys.executable, str(ROOT/"fetch_macro.py"), "--district", district, "--end-month", str(anchor-1)],
         cwd=temp, check=True, timeout=180,
     )
+    add_daily_mortgage_rates(Path(temp)/"macro_raw.csv", today, anchor)
 
     with psycopg.connect(connect_timeout=8) as db:
         db.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
