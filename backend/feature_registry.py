@@ -1,0 +1,287 @@
+"""Feature definitions, name aliases, extra features and their time-leak checks (plan-model-lab §3).
+
+New data takes one of two paths:
+- experiment: ``--extra-features name.csv`` with ``name.features.json``, joined to a panel offline.
+- operation: a module in feature_providers/, called by the panel export and by refresh.publish.
+"""
+from dataclasses import dataclass
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ASOF = ("window", "release", "static")
+MISSING = ("nan", "reject_row")
+
+
+@dataclass(frozen=True)
+class FeatureDef:
+    name: str
+    unit: str
+    description: str
+    legacy_name: str = None     # The model_inputs column, while it still differs from the name.
+    kind: str = "core"          # core | macro | extra
+    asof: str = "window"        # window: trades of the input window; release: published values; static
+    missing: str = "reject_row"
+
+
+def _core(name, unit, description, **options):
+    return FeatureDef(name, unit, description, **options)
+
+
+# The 18 production features, in the order the current model uses them.
+CORE_FEATURES = (
+    _core("area_group", "㎡", "면적군", asof="static"),
+    _core("built", "년", "준공연도", asof="static"),
+    _core("age", "년", "기준월의 연식"),
+    _core("log_current", "log(만원/㎡)", "최근 6개월 월별 ㎡당 중앙가의 중앙값"),
+    _core("count6", "건", "최근 6개월 거래 수"),
+    _core("count12", "건", "최근 12개월 거래 수"),
+    _core("momentum6", "log", "6개월 전 가격 대비 변화", missing="nan"),
+    _core("momentum12", "log", "12개월 전 가격 대비 변화", missing="nan"),
+    _core("volatility", "log", "최근 12개월 월별 중앙가의 표준편차", missing="nan"),
+    _core("months_since_trade", "개월", "입력 창 끝에서 마지막 거래까지"),
+    _core("floor_known", "층", "최근 12개월 층 중앙값"),
+    _core("time_index", "개월", "2005-08부터 센 기준월"),
+    _core("month_sin", "-", "기준월의 계절(sin)"),
+    _core("month_cos", "-", "기준월의 계절(cos)"),
+    _core("policy_rate", "%", "공표된 기준금리", kind="macro", asof="release"),
+    _core("policy_rate_change_3m", "%p", "기준금리 3개월 변화", kind="macro", asof="release"),
+    _core("district_apt_index_change_3m", "log", "자치구 아파트 지수 3개월 변화",
+          legacy_name="gwangjin_apt_index_change_3m", kind="macro", asof="release"),
+    _core("district_apt_index_change_12m", "log", "자치구 아파트 지수 12개월 변화",
+          legacy_name="gwangjin_apt_index_change_12m", kind="macro", asof="release"),
+)
+ALIASES = tuple((d.name, d.legacy_name) for d in CORE_FEATURES if d.legacy_name)
+CORE_NAMES = frozenset(name for d in CORE_FEATURES for name in (d.name, d.legacy_name) if name)
+
+KEYS = ("complex_id", "area_group", "month")
+# Panel and model_inputs columns an extra feature may not overwrite.
+RESERVED = CORE_NAMES | {*KEYS, "available_at", "district", "representative_area", "indexed_log_current",
+                         "y3", "y6", "y12", "extra", "sequence", "row_id"}
+
+# Anything derived from the existence (demolition/reconstruction) judgment is decided after the fact.
+FORBIDDEN = ("existence", "lifecycle", "demolition", "demolish", "reconstruction", "redevelopment",
+             "멸실", "재건축", "철거")
+BUILDING_ATTRIBUTES = ("built_year", "supply_area", "pyeong", "unit_type_count", "coordinates")
+SNAPSHOT_ATTRIBUTES = ("facility",)  # Only today's values exist; accepted with a static_assumed warning.
+LEAK_CORRELATION = 0.5
+
+
+class ExtraFeatureError(ValueError):
+    pass
+
+
+def add_aliases(frame):
+    """A copy of a table with both names of every aliased feature."""
+    missing = {}
+    for name, legacy in ALIASES:
+        if name in frame and legacy not in frame:
+            missing[legacy] = frame[name]
+        elif legacy in frame and name not in frame:
+            missing[name] = frame[legacy]
+    return frame.assign(**missing) if missing else frame
+
+
+def expand_row(row):
+    """One model-input row with its ``extra`` values as columns and both names of aliased features."""
+    row = dict(row)
+    extra = row.get("extra")
+    if isinstance(extra, str):
+        extra = json.loads(extra)
+    for name, value in (extra or {}).items():
+        if row.get(name) is not None:
+            raise ValueError(f"Extra feature overwrites a model input column: {name}")
+        row[name] = value
+    for name, legacy in ALIASES:
+        if name not in row and legacy in row:
+            row[name] = row[legacy]
+        elif legacy not in row and name in row:
+            row[legacy] = row[name]
+    return row
+
+
+def forbidden_term(*texts):
+    text = " ".join(str(value) for value in texts if value).lower()
+    return next((term for term in FORBIDDEN if term in text), None)
+
+
+def _check_declaration(name, declaration):
+    if name in RESERVED:
+        raise ExtraFeatureError(f"{name}: the name is already used by a model input")
+    lacking = [key for key in ("unit", "asof", "missing", "source") if not declaration.get(key)]
+    if lacking:
+        raise ExtraFeatureError(f"{name}: declaration lacks {', '.join(lacking)}")
+    if declaration["asof"] not in ASOF:
+        raise ExtraFeatureError(f"{name}: asof must be one of {', '.join(ASOF)}")
+    if declaration["missing"] not in MISSING:
+        raise ExtraFeatureError(f"{name}: missing must be one of {', '.join(MISSING)}")
+    term = forbidden_term(name, declaration["source"], declaration.get("description"))
+    if term:
+        raise ExtraFeatureError(f"{name}: derived from the existence judgment ({term}), which leaks the future")
+
+
+def check_extra(frame, declarations):
+    """Refuse an extra-feature table that could leak the future; return the warnings to report."""
+    values = [column for column in frame.columns if column not in (*KEYS, "available_at")]
+    if not values:
+        raise ExtraFeatureError("The extra-feature table has no value column")
+    if set(values) != set(declarations):
+        undeclared = sorted(set(values) - set(declarations))
+        absent = sorted(set(declarations) - set(values))
+        raise ExtraFeatureError(f"Columns and declarations differ (undeclared: {undeclared}, absent: {absent})")
+    for name in values:
+        _check_declaration(name, declarations[name])
+    if "complex_id" not in frame:
+        raise ExtraFeatureError("The extra-feature table needs a complex_id column")
+    keys = [key for key in KEYS if key in frame]
+    if frame[keys].isna().any().any():
+        raise ExtraFeatureError("Key columns must not be empty")
+    if frame.duplicated(keys).any():
+        raise ExtraFeatureError(f"Duplicate rows for {', '.join(keys)}")
+    if "month" in frame and not frame.month.astype(str).str.fullmatch(r"\d{4}-(0[1-9]|1[0-2])").all():
+        raise ExtraFeatureError("month must be written as YYYY-MM")
+    warnings = []
+    for name in values:
+        declaration = declarations[name]
+        try:
+            numbers = pd.to_numeric(frame[name], errors="raise").astype(float)
+        except (TypeError, ValueError):
+            raise ExtraFeatureError(f"{name}: values must be numbers") from None
+        if np.isinf(numbers).any():
+            raise ExtraFeatureError(f"{name}: values must be finite or empty")
+        if declaration["asof"] != "static":
+            if "month" not in frame or "area_group" not in frame:
+                raise ExtraFeatureError(f"{name}: only static values may omit area_group or month")
+        if declaration["asof"] == "release":
+            if "available_at" not in frame:
+                raise ExtraFeatureError(f"{name}: release values need an available_at column")
+            released = pd.to_datetime(frame.available_at, errors="coerce")
+            anchors = pd.PeriodIndex(frame.month.astype(str), freq="M").to_timestamp()
+            late = released.isna().to_numpy() | (released.to_numpy() > anchors.to_numpy())
+            if late.any():
+                raise ExtraFeatureError(f"{name}: {int(late.sum())} rows are not available by the first day "
+                                        "of their month")
+        if declaration["asof"] == "static":
+            attribute = declaration.get("attribute")
+            if attribute in SNAPSHOT_ATTRIBUTES:
+                warnings.append(f"static_assumed: {name} is a current snapshot applied to every month")
+            elif attribute not in BUILDING_ATTRIBUTES:
+                raise ExtraFeatureError(
+                    f"{name}: static values must declare attribute as one of "
+                    f"{', '.join(BUILDING_ATTRIBUTES + SNAPSHOT_ATTRIBUTES)}")
+            ids = [key for key in ("complex_id", "area_group") if key in frame]
+            if "month" in frame and frame.groupby(ids)[name].nunique(dropna=False).gt(1).any():
+                raise ExtraFeatureError(f"{name}: a static value changes between months")
+    return warnings
+
+
+def read_extra(path):
+    """``name.csv`` and its declarations ``name.features.json`` (column -> unit, asof, missing, source)."""
+    path = Path(path)
+    frame = pd.read_csv(path, encoding="utf-8-sig", dtype={"complex_id": str, "month": str})
+    declarations = json.loads(path.with_suffix(".features.json").read_text(encoding="utf-8-sig"))
+    return frame, declarations
+
+
+def join_extra(panel, frame, declarations):
+    """The panel (same rows, same order) with one column per declared extra feature."""
+    taken = sorted(set(declarations) & set(panel.columns))
+    if taken:
+        raise ExtraFeatureError(f"The panel already has: {', '.join(taken)}")
+    base = panel[list(KEYS)].reset_index(drop=True)
+    columns = {}
+    for name, declaration in declarations.items():
+        if declaration["asof"] == "release":
+            columns[name] = _released_values(base, frame, name)
+            continue
+        if declaration["asof"] == "static":
+            keys = [key for key in ("complex_id", "area_group") if key in frame]
+            table = frame.groupby(keys, as_index=False)[name].first()
+        else:
+            keys = list(KEYS)
+            table = frame[[*keys, name]]
+        columns[name] = base[keys].merge(table, how="left", on=keys, validate="many_to_one")[name].to_numpy(float)
+    return panel.assign(**columns)
+
+
+def _released_values(base, frame, name):
+    """The latest value published by each anchor's first day (merge_asof, as for macro statistics).
+    Rows published on the same day are ordered by month."""
+    keys = ["complex_id", "area_group"]
+    source = frame[[*keys, "month", "available_at", name]].dropna(subset=[name]).copy()
+    source["available_at"] = pd.to_datetime(source.available_at).astype("datetime64[ns]")
+    source = source.sort_values(["available_at", "month"], kind="stable")
+    source = source.drop_duplicates([*keys, "available_at"], keep="last")
+    source["area_group"] = source.area_group.astype("int64")
+    anchors = base[keys].assign(
+        position=np.arange(len(base)),
+        anchor=pd.PeriodIndex(base.month.astype(str), freq="M").to_timestamp().astype("datetime64[ns]"))
+    anchors["area_group"] = anchors.area_group.astype("int64")
+    joined = pd.merge_asof(anchors.sort_values("anchor", kind="stable"), source[[*keys, "available_at", name]],
+                           left_on="anchor", right_on="available_at", by=keys, direction="backward",
+                           allow_exact_matches=True)
+    return joined.sort_values("position")[name].to_numpy(float)
+
+
+def leak_warnings(panel, names, cutoff):
+    """Report (not refuse) features that follow the 12-month target suspiciously well in the training months."""
+    cutoff = pd.Period(cutoff, freq="M")
+    months = pd.PeriodIndex(panel.month.astype(str), freq="M")
+    training = (months < cutoff) & (months.asi8 + 12 + 2 <= cutoff.ordinal)
+    warnings = []
+    for name in names:
+        pairs = pd.DataFrame({"x": panel[name].to_numpy(float)[training],
+                              "y": panel.y12.to_numpy(float)[training]}).dropna()
+        if len(pairs) < 3 or pairs.x.std() == 0 or pairs.y.std() == 0:
+            continue
+        found = pairs.x.corr(pairs.y)
+        if abs(found) > LEAK_CORRELATION:
+            warnings.append(f"누출 의심: {name} (학습 구간 corr(y12) = {found:.3f})")
+    return warnings
+
+
+def provider_definitions(providers=None):
+    """FeatureDefs of the operational providers, refused on the same grounds as experiment files."""
+    found = {}
+    for provider in load_providers() if providers is None else providers:
+        for definition in provider.FEATURES:
+            if definition.name in RESERVED or definition.name in found:
+                raise ExtraFeatureError(f"{definition.name}: the name is already used")
+            if definition.asof not in ASOF or definition.missing not in MISSING:
+                raise ExtraFeatureError(f"{definition.name}: invalid asof or missing")
+            term = forbidden_term(definition.name, definition.description)
+            if term:
+                raise ExtraFeatureError(f"{definition.name}: derived from the existence judgment ({term})")
+            found[definition.name] = definition
+    return found
+
+
+def load_providers():
+    from feature_providers import load_providers as load
+
+    return load()
+
+
+def compute_extra(db, keys, anchor, providers=None):
+    """Provider values for the rows of ``keys`` (complex_id, area_group), in their order. One column per
+    provider feature; no column when there is no provider."""
+    providers = load_providers() if providers is None else providers
+    provider_definitions(providers)
+    base = keys[["complex_id", "area_group"]].reset_index(drop=True)
+    result = pd.DataFrame(index=base.index)
+    for provider in providers:
+        names = [definition.name for definition in provider.FEATURES]
+        found = provider.compute(db, base.copy(), anchor)
+        lacking = [name for name in ("complex_id", "area_group", *names) if name not in found]
+        if lacking:
+            raise ExtraFeatureError(f"{provider.__name__}: result lacks {', '.join(lacking)}")
+        joined = base.merge(found[["complex_id", "area_group", *names]], how="left",
+                            on=["complex_id", "area_group"], validate="many_to_one")
+        for name in names:
+            values = joined[name].to_numpy(float)
+            if np.isinf(values).any():
+                raise ExtraFeatureError(f"{name}: provider returned a non-finite value")
+            result[name] = values
+    return result

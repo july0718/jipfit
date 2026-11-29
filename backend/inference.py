@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from districts import DISTRICTS
+from feature_registry import CORE_NAMES, expand_row, provider_definitions
 from indexed_reference import uses_indexed_reference
 from model_contract import HORIZONS, model_version, validate_artifact
 
@@ -60,7 +61,26 @@ def checked_growth(growth, rows):
     return growth
 
 
+def check_inputs(model, rows):
+    """A model that declares its input kind (format 2) gets every feature it names; a value may be missing only
+    where the feature declares it. Core columns are guaranteed by model_inputs itself."""
+    extras = [name for name in model.features if name not in CORE_NAMES]
+    definitions = provider_definitions() if extras else {}
+    for row in rows:
+        absent = [name for name in model.features if name not in row]
+        if absent:
+            raise ValueError(f"Model input lacks features: {', '.join(absent)}")
+        for name in extras:
+            definition = definitions.get(name)
+            value = row[name]
+            if definition and definition.missing == "reject_row" and (value is None or not math.isfinite(value)):
+                raise ValueError(f"Model input lacks a required value: {name} of {row.get('complex_id')}")
+
+
 def predict_growth(model, rows):
+    rows = [expand_row(row) for row in rows]
+    if hasattr(model, "input_kind"):
+        check_inputs(model, rows)
     table = feature_table(model, rows)
     return checked_growth(run_model(model, table), len(table))
 
