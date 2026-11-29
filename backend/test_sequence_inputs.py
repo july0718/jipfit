@@ -255,6 +255,17 @@ class PublishTests(SequenceCase):
 
 @unittest.skipUnless(DSN and real_psycopg(), "set JIPFIT_TEST_DSN (and install psycopg) to run")
 class StoredSequenceTests(DatabaseCase):
+    def test_the_home_list_works_before_the_columns_exist(self):
+        # A new api in front of a database no new publication has touched yet.
+        import complex_list
+        from psycopg.rows import dict_row
+
+        self.home(HOMES[0], 60)
+        self.model_input(HOMES[0], "2026-11")
+        with self.psycopg.connect(self.conninfo, row_factory=dict_row) as db:
+            homes = complex_list.load_home_rows(db, model=TabularModel())
+        self.assertEqual(homes[0]["returns"], {3: 0.0, 6: 0.0, 12: 0.0})
+
     def test_published_rows_are_served_from_the_database(self):
         import refresh
         from psycopg.rows import dict_row
