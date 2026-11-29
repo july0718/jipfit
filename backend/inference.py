@@ -6,16 +6,18 @@ import os
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 
 from districts import DISTRICTS
 from indexed_reference import uses_indexed_reference
+from model_contract import HORIZONS, model_version, validate_artifact
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
 
 
 def load_model():
-    artifact = joblib.load(MODEL_PATH)
+    artifact = validate_artifact(joblib.load(MODEL_PATH))
     if set(artifact.get("scope", ())) != set(DISTRICTS):
         raise ValueError("The production HGB artifact must cover all 25 Seoul districts")
     return artifact["model"]
@@ -23,22 +25,44 @@ def load_model():
 
 @lru_cache(maxsize=1)
 def model_fingerprint():
-    """SHA-256 and training cutoff of the production artifact, read once per process."""
+    """SHA-256, training cutoff and version of the production artifact, read once per process."""
     content = MODEL_PATH.read_bytes()
-    cutoff = joblib.load(BytesIO(content))["cutoff"]
-    return {"sha256": sha256(content).hexdigest(), "cutoff": str(cutoff)}
+    artifact = joblib.load(BytesIO(content))
+    return {"sha256": sha256(content).hexdigest(), "cutoff": str(artifact["cutoff"]),
+            "model_version": model_version(artifact)}
 
 
 def indexed_reference_enabled():
     return os.getenv("JIPFIT_INDEXED_REFERENCE") == "1"
 
 
-HORIZONS = (3, 6, 12)
+def feature_table(model, rows):
+    """The model's table input: its features only, as floats, one row per input."""
+    return pd.DataFrame(rows, columns=model.features, dtype=float)
+
+
+def run_model(model, table, sequence=None):
+    """Call a predictor for every horizon. Only sequence models receive the ``sequence`` argument, so
+    JointCurve (and any other tabular model) keeps its own signature."""
+    if getattr(model, "input_kind", "tabular") == "sequence":
+        if sequence is None:
+            raise ValueError("This model needs sequence inputs")
+        return model.predict(table, HORIZONS, sequence=sequence)
+    return model.predict(table, months=HORIZONS)
+
+
+def checked_growth(growth, rows):
+    growth = np.asarray(growth, dtype=float)
+    if growth.shape != (rows, len(HORIZONS)):
+        raise ValueError(f"Model output must be {rows} x {len(HORIZONS)}, got {growth.shape}")
+    if not np.isfinite(growth).all():
+        raise ValueError("Model produced non-finite predictions")
+    return growth
 
 
 def predict_growth(model, rows):
-    features = pd.DataFrame(rows, columns=model.features, dtype=float)
-    return model.predict(features, months=HORIZONS)
+    table = feature_table(model, rows)
+    return checked_growth(run_model(model, table), len(table))
 
 
 def forecast(model, row):

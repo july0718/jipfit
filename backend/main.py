@@ -160,4 +160,5 @@ def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)
     result = forecast(app.state.model, row)
     result["pilot"] = complex_id.split(" ")[1] != "광진구"
     result["calculated_at"] = datetime.now(timezone.utc)
+    result["model_version"] = model_fingerprint()["model_version"]
     return result
