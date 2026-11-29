@@ -97,6 +97,8 @@ def build_sequences(trades, anchors, macro_path, keys):
         done[rows] = True
     if not done.all():
         raise ValueError("Sequence rows outside the requested anchor months")
+    # A zero price or area (kept by the publish query) has no logarithm: unknown, never infinite.
+    values[~np.isfinite(values)] = np.nan
     return SequenceBatch(values, mask, list(CHANNELS))
 
 

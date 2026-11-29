@@ -146,6 +146,27 @@ class BuildArtifactTests(unittest.TestCase):
         self.assertFalse(dropped["model"].seen["table"].extra_value.isna().any())
         self.assertLess(dropped["training"]["rows"], kept["training"]["rows"])
 
+    def test_release_and_static_files_join_the_exported_panel(self):
+        frame = self.panel.frame
+        keys = frame[["complex_id", "area_group", "month"]]
+        released = keys.assign(published_value=np.arange(len(frame), dtype=float),
+                               available_at=pd.PeriodIndex(keys.month, freq="M").to_timestamp().strftime("%Y-%m-%d"))
+        static = frame[["complex_id"]].drop_duplicates().assign(built_copy=2000.0)
+        with TemporaryDirectory() as directory:
+            for name, table, declared in (
+                    ("released", released, {"published_value": {"asof": "release"}}),
+                    ("static", static, {"built_copy": {"asof": "static", "attribute": "built_year"}})):
+                path = Path(directory) / f"{name}.csv"
+                table.to_csv(path, index=False, encoding="utf-8-sig")
+                for entry in declared.values():
+                    entry.update(unit="-", missing="nan", source="test")
+                path.with_suffix(".features.json").write_text(json.dumps(declared), encoding="utf-8")
+                seen = self.build(path=path)["model"].seen["table"]
+                column = next(iter(declared))
+                expected = keys.assign(value=table[column].to_numpy() if name == "released" else 2000.0)
+                merged = seen.merge(expected, on=["complex_id", "area_group", "month"], validate="one_to_one")
+                np.testing.assert_array_equal(merged[column], merged.value)
+
     def test_a_sequence_recipe_gets_its_rows_and_is_served_from_stored_sequences(self):
         from sequence_inputs import CHANNELS, to_records
         import inference

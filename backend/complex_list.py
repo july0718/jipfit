@@ -43,12 +43,17 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     district_filter = "(%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)"
     group_pyeong = group_pyeongs(db, district_filter, scope)
     statuses = supply_statuses(db, district_filter, scope)
+    # The stored sequences are large and only a sequence model reads them: otherwise they are blanked in the
+    # database (a no-op while the column does not exist yet).
+    needs_sequence = model is None or getattr(model, "input_kind", None) == "sequence"
+    blanked = "{}" if needs_sequence else '{"sequence": null}'
     inputs = db.execute("""
-        SELECT m.* FROM model_inputs m
-        JOIN district_input_months d ON d.district=split_part(m.complex_id,' ',2) AND m.month=d.month
+        SELECT m.* FROM model_inputs i
+        JOIN district_input_months d ON d.district=split_part(i.complex_id,' ',2) AND i.month=d.month
+        CROSS JOIN LATERAL jsonb_populate_record(i, %s::jsonb) m
         WHERE (%s::text IS NULL OR d.district = %s)
         ORDER BY m.complex_id, m.area_group
-    """, scope).fetchall()
+    """, (blanked, *scope)).fetchall()
     # Expected change (%) per area group and horizon, from the same input month as /api/predict.
     returns = {}
     if inputs:

@@ -116,6 +116,15 @@ class ChannelTests(SequenceCase):
         on_day = macro_file(self.directory, {"policy_rate": {"2025-04": "2025-06-01"}})
         self.assertFalse(np.isnan(build_sequences(trades(), [ANCHOR], on_day, self.inputs).values[0, -1, 3]))
 
+    def test_a_zero_price_month_never_stops_a_publication(self):
+        frame = trades()
+        frame.loc[frame.contract_date == WINDOW[3].to_timestamp().date(), "price_manwon"] = 0
+        inputs = build_inputs(frame, ANCHOR, self.macro)
+        batch = build_sequences(frame, [ANCHOR], self.macro, inputs)
+        self.assertTrue(np.isnan(batch.values[0, 3, 0]))
+        self.assertTrue(batch.mask[0, 3])
+        self.assertEqual(len(to_records(batch)), 2)     # Strict JSON: no infinity is written.
+
     def test_rows_follow_the_table_across_anchors(self):
         second = ANCHOR + 1
         table = pd.concat([self.inputs, build_inputs(trades(), second, self.macro)], ignore_index=True)
@@ -269,6 +278,20 @@ class StoredSequenceTests(DatabaseCase):
         inference.predict_growth(model, served)
         np.testing.assert_array_equal(model.seen.values, batch.values)
         self.assertEqual([row["extra"] for row in served], [None, None])
+        # The home list reads the sequences only for a sequence model; every other value is unchanged.
+        import complex_list
+
+        for model, expected in ((SequenceModel(), True), (TabularModel(), False)):
+            with self.subTest(sequence=expected), \
+                 patch.object(complex_list, "predict_growth", wraps=inference.predict_growth) as spy, \
+                 self.psycopg.connect(self.conninfo, row_factory=dict_row) as db:
+                homes = complex_list.load_home_rows(db, model=model)
+            listed = spy.call_args.args[1]
+            self.assertEqual([row["sequence"] is not None for row in listed], [expected, expected])
+            for found, stored in zip(listed, served):
+                self.assertEqual({k: v for k, v in found.items() if k != "sequence"},
+                                 {k: v for k, v in stored.items() if k not in ("sequence", "representative_area")})
+            self.assertEqual([home["returns"] for home in homes], [{3: 0.0, 6: 0.0, 12: 0.0}] * 2)
 
 
 if __name__ == "__main__":
