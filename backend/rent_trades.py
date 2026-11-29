@@ -34,7 +34,7 @@ FIRST_MONTH = pd.Period("2011-01", freq="M")
 PAGE_SIZE = 1000
 QUOTA_CODE = "22"       # LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR
 RATE_PER_SECOND = 2
-LOCK = 1121508          # One collection or linking at a time.
+LOCK = 1121509          # One collection or linking at a time (1121508 is the supply sync's).
 TABLES_SQL = (
     """CREATE TABLE IF NOT EXISTS rent_trades (
         district text NOT NULL, dong text NOT NULL, jibun text NOT NULL, name text NOT NULL, complex_id text,

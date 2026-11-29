@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from districts import DISTRICTS
+from districts import DISTRICTS, trade_lock_id
 
 ROOT = Path(__file__).resolve().parent
 COLUMNS = {"name", "address", "built", "latitude", "longitude"}
@@ -131,16 +131,14 @@ def apply_verified_complex_records(db, batch, checksum, records, *, today=None):
         return False
     db.execute("INSERT INTO complex_metadata_runs(batch,checksum) VALUES (%s,%s)", (batch, checksum))
 
-    locked_districts = set()
+    # Code order, the same as every other multi-district lock, so two batches cannot deadlock.
+    batch_districts = set()
     for record in records:
-        cid = record["complex_id"]
-        parts = cid.split(" ")
+        parts = record["complex_id"].split(" ")
         if len(parts) >= 2 and parts[1] in DISTRICT_CODES_BY_NAME:
-            d_code = DISTRICT_CODES_BY_NAME[parts[1]]
-            if d_code not in locked_districts:
-                lock_id = 1121505 if d_code == "11215" else int(d_code)
-                db.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
-                locked_districts.add(d_code)
+            batch_districts.add(DISTRICT_CODES_BY_NAME[parts[1]])
+    for d_code in sorted(batch_districts):
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (trade_lock_id(d_code),))
 
     for record in records:
         cid, address, evidence, changes = (

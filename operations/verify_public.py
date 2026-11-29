@@ -35,6 +35,14 @@ def verify():
         raise ValueError("Expected guest account")
     homes = compare("/api/complexes?include_sort=true")
     print("PASS guest account and", len(homes), "area groups")
+    if len(compare("/api/districts")) != 25:
+        raise ValueError("Expected 25 districts")
+    district = homes[0]["address"].split()[1]
+    if not compare("/api/facilities?" + urlencode({"district": district}))["items"]:
+        raise ValueError(f"No facilities for {district}")
+    if not {"backtest", "live", "current_model"} <= set(compare("/api/performance")):
+        raise ValueError("Performance report keys missing")
+    print("PASS districts, facilities of", district, "and forecast performance")
     for ready in (True, False):
         item = next(r for r in homes if r["predictable"] == ready)
         key = {"complex_id": item["complex_id"], "area_group": item["area_group"]}

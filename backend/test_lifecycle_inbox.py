@@ -198,7 +198,9 @@ class ApplyInboxTests(InboxCase):
                      judgment(GANGNAM_NEW, "pending", hold_code="범위미확인")])
         self.assertEqual(self.apply(), [])
         self.assertEqual(self.db.connects, [{"autocommit": True, "connect_timeout": 8}])
-        self.assertEqual([p[0] for p in self.db.ran("pg_advisory_xact_lock(%s)")], [2_011_530, 2_011_680])
+        # Each district: the daily refresh's trade lock, then the metadata lock.
+        self.assertEqual([p[0] for p in self.db.ran("pg_advisory_xact_lock(%s)")],
+                         [11530, 2_011_530, 11680, 2_011_680])
         # The complex that is only held keeps whatever status it had.
         self.assertEqual(self.db.data["status"], {GURO: "present", GANGNAM: "demolished"})
         self.assertEqual(self.db.data["batches"]["monthly-20261228"][1:],

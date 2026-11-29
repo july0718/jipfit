@@ -15,7 +15,7 @@ from pathlib import Path
 
 import psycopg
 
-from districts import DISTRICTS, GWANGJIN
+from districts import DISTRICTS, lock_district_writes
 from refresh import KST, ensure_schema
 
 ARCHIVE_VERSION = 1
@@ -83,9 +83,8 @@ def district_code(complex_id):
 
 
 def lock_districts(db, ids):
-    """The refresh workers' district locks, so no reconcile runs while rows move."""
-    for code in sorted({district_code(cid) for cid in ids}):
-        db.execute("SELECT pg_advisory_xact_lock(%s)", (1121505 if code == GWANGJIN else int(code),))
+    """Both district locks, so no reconcile, metadata stage or lifecycle apply runs while rows move."""
+    lock_district_writes(db, {district_code(cid) for cid in ids})
 
 
 def parameters(condition, ids):

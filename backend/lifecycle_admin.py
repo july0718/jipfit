@@ -83,14 +83,14 @@ def preview(complex_id, state, result):
 
 
 def lock_district(db, complex_id):
-    """The lock the monthly metadata stages and the bundle apply take for this district."""
-    from automatic_metadata import KAPT_LOCK_BASE
+    """The district locks the bundle apply takes: trade writes, then metadata and lifecycle writes."""
+    from districts import lock_district_writes
     from lifecycle_results import DISTRICT_CODES
 
     words = complex_id.split(" ")
     code = DISTRICT_CODES.get(words[1]) if len(words) > 1 else None
     if code:
-        db.execute("SELECT pg_advisory_xact_lock(%s)", (KAPT_LOCK_BASE + int(code),))
+        lock_district_writes(db, [code])
 
 
 def apply_manual(db, result, today, *, dry):

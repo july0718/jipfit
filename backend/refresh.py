@@ -18,7 +18,7 @@ import pandas as pd
 import psycopg
 
 from automatic_metadata import address_key, refresh_automatic_metadata
-from districts import DISTRICTS, GWANGJIN
+from districts import DISTRICTS, GWANGJIN, trade_lock_id
 from facilities import ensure_facilities, refresh_sources, sync_complex_facilities
 from feature_registry import compute_extra, extra_records
 from features import build_inputs, input_month_range, is_in_input_window
@@ -1043,7 +1043,7 @@ def refresh(district, temp, *, now=None):
     slot_start = refresh_slot_start(now)
     today = slot_start.date()
     anchor = pd.Period(today, freq="M")
-    lock_id = 1121505 if district == GWANGJIN else int(district)
+    lock_id = trade_lock_id(district)
     added = removed = 0
     in_window_reassigned = 0
     already_ran_slot = False
@@ -1306,7 +1306,7 @@ def recheck_history(district, *, today=None):
     today = today or datetime.now(KST).date()
     anchor = pd.Period(today, freq="M")
     cutoff = (anchor - 4).start_time.date()
-    lock_id = 1121505 if district == GWANGJIN else int(district)
+    lock_id = trade_lock_id(district)
     target_date = None
     needs_republish = False
     with psycopg.connect(connect_timeout=8) as db:

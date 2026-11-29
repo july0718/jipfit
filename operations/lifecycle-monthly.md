@@ -162,6 +162,8 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 
 열린 보류를 출력하고 `lifecycle-data/reports/holds-<오늘>.csv`로 저장합니다. `수집미완`은 `--all`을 붙여야 보입니다.
 
+아래 `resolve`·`accept`·`revert`와 월간 묶음 반영은 그 구의 일간 실거래 갱신과 같은 잠금을 잡습니다. 06:00 갱신 중에 실행하면 그 구의 갱신이 끝날 때까지 기다렸다가 반영합니다.
+
 | 보류 코드 | 뜻 | 조치 |
 | :--- | :--- | :--- |
 | `수집미완` | 대장을 다 받지 못함 | 없음. 다음 달 자동 재판정 |
