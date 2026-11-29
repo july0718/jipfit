@@ -63,5 +63,31 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(supply_areas.judge({}, {84.97: 3}), ("unidentified", "전유공용면적 없음", []))
 
 
+class DailyRunTest(unittest.TestCase):
+    def test_next_run_is_the_configured_hour_and_skips_the_first_days_of_a_month(self):
+        from datetime import datetime
+        from unittest import mock
+        kst = supply_areas.KST
+        with mock.patch.dict("os.environ", {"JIPFIT_SUPPLY_HOUR": "3"}):
+            self.assertEqual(supply_areas.next_run(datetime(2026, 11, 29, 2, 0, tzinfo=kst)),
+                             datetime(2026, 11, 29, 3, 0, tzinfo=kst))
+            self.assertEqual(supply_areas.next_run(datetime(2026, 11, 29, 3, 0, tzinfo=kst)),
+                             datetime(2026, 11, 30, 3, 0, tzinfo=kst))
+            # The existence check reads the same API on the 1st: the run waits until the 3rd.
+            self.assertEqual(supply_areas.next_run(datetime(2026, 11, 30, 5, 0, tzinfo=kst)),
+                             datetime(2026, 12, 3, 3, 0, tzinfo=kst))
+
+    def test_daily_run_can_be_turned_off_and_reports_failures(self):
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"JIPFIT_SUPPLY_AUTO": "0"}):
+            self.assertEqual(supply_areas.daily_run(lambda: self.fail("no connection when off")), [])
+
+        def broken():
+            raise OSError("db down")
+        with mock.patch.dict("os.environ", {"JIPFIT_SUPPLY_AUTO": "1", "MOLIT_SERVICE_KEY": "k"}), \
+                mock.patch("builtins.print"):
+            self.assertEqual(supply_areas.daily_run(broken), ["supply:OSError"])
+
+
 if __name__ == "__main__":
     unittest.main()

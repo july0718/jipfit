@@ -27,6 +27,7 @@ from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
 from molit import fetch_month
 from refresh_metadata import apply_metadata, apply_verified_complex_records, validate as validate_metadata
+import supply_areas
 
 ROOT = Path(__file__).resolve().parent
 KST = timezone(timedelta(hours=9))
@@ -1958,8 +1959,19 @@ def main():
             )
             clock.sleep(max(1, wait))
 
+    # 3. 건축물대장 공급면적(평형) 수집: 매일 새벽, 한도 안에서 이어 받고 DB에 반영
+    def supply_worker():
+        print("Supply area worker started", flush=True)
+        while True:
+            start = supply_areas.next_run(datetime.now(KST))
+            clock.sleep(max(1, (start - datetime.now(KST)).total_seconds()))
+            supply_areas.daily_run(supply_areas.connect_autocommit)
+
     ensure_schema()
     seed_facilities()
+
+    supply_thread = Thread(target=supply_worker, name="supply-areas", daemon=True)
+    supply_thread.start()
 
     daily_thread = Thread(
         target=daily_worker,

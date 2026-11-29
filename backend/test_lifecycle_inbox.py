@@ -432,7 +432,7 @@ class DailyWorkerTests(unittest.TestCase):
             pass
 
         class Thread:
-            def __init__(self, target, name):
+            def __init__(self, target, name, daemon=False):
                 jobs[name] = target
 
             def start(self):
@@ -451,6 +451,7 @@ class DailyWorkerTests(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
         refresh.main()
+        self.assertIn("supply-areas", jobs)  # the daily 평형 backfill runs in its own thread
         with self.assertRaises(Stop):
             jobs["daily-refresh"]()
         self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "inbox", "sync", "snapshot", "outcomes",

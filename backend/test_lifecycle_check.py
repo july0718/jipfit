@@ -1579,7 +1579,7 @@ class WiringTests(unittest.TestCase):
             pass
 
         class Thread:
-            def __init__(self, target, name):
+            def __init__(self, target, name, daemon=False):
                 jobs[name] = target
 
             def start(self):

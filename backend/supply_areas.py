@@ -14,14 +14,22 @@ which is exactly the area the MOLIT trade records carry, so a trade's type is fo
 The mapping is kept only where the register supports it (see judge()). Old registers often hold no separate
 common shares, so their "supply" would equal the exclusive area; such complexes are rejected, never guessed.
 
+The updater runs collect and sync once a day (daily_run, refresh.py), so the first fill spreads over the days
+the portal's daily quota allows and later only new complexes are fetched.
+
   JIPFIT_LIFECYCLE_DATA   data folder; the cache is <data>/supply, 법정동 codes come from <data>/reference
+  JIPFIT_SUPPLY_AUTO      0 turns the daily run off (default 1)
+  JIPFIT_SUPPLY_HOUR      KST hour of the daily run (default 3, before the 06:00 trade sync)
+  JIPFIT_SUPPLY_MINUTES   longest a daily collect fetches (default 150)
 """
 import argparse
 import os
 import re
 import statistics
 import sys
+import time
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from lifecycle_check import sources
@@ -150,7 +158,8 @@ def collection_order(db, ids):
     return sorted(ids, key=lambda cid: (ranks.get(cid, (True, 0)), cid))
 
 
-def collect(db, limit=None):
+def collect(db, limit=None, deadline=None):
+    """Fetch uncached registers until limit complexes, the deadline (time.monotonic()) or the daily quota."""
     data = data_dir()
     cache, reference = data / "supply", data / "reference"
     found = parcels(load_complexes(db), reference)
@@ -159,6 +168,9 @@ def collect(db, limit=None):
     print(f"Supply areas: {len(found):,} complexes with a lot, {len(todo):,} not cached yet", flush=True)
     done = failed = 0
     for cid in todo[:limit]:
+        if deadline is not None and time.monotonic() >= deadline:
+            print("Supply areas: time budget used up", flush=True)
+            break
         try:
             fetch(cache, keys, SERVICE, found[cid])
             done += 1
@@ -205,6 +217,57 @@ def sync(db):
     return counts
 
 
+KST = timezone(timedelta(hours=9))
+# The monthly existence check reads the same register API on the 1st; leaving it the first days of the month
+# keeps this backfill from spending the quota it needs.
+SKIPPED_DAYS = {1, 2}
+
+
+def setting(name, default):
+    try:
+        return int(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+def next_run(now):
+    """The next KST datetime the daily run starts: the configured hour, skipping the first days of a month."""
+    hour = min(23, max(0, setting("JIPFIT_SUPPLY_HOUR", 3)))
+    start = now.astimezone(KST).replace(hour=hour, minute=0, second=0, microsecond=0)
+    if start <= now:
+        start += timedelta(days=1)
+    while start.day in SKIPPED_DAYS:
+        start += timedelta(days=1)
+    return start
+
+
+def daily_run(connect):
+    """One day's collect and sync; returns failure labels like the other updater jobs."""
+    if os.environ.get("JIPFIT_SUPPLY_AUTO", "1") == "0":
+        return []
+    if not sources.credentials().get(sources.KEY_NAME):
+        print("Supply areas skipped (MOLIT_SERVICE_KEY not configured).", flush=True)
+        return []
+    deadline = time.monotonic() + 60 * max(1, setting("JIPFIT_SUPPLY_MINUTES", 150))
+    try:
+        with connect() as db:
+            db.execute((ROOT / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
+            collect(db, deadline=deadline)
+            sync(db)
+    except Exception as exc:
+        print(f"Supply areas failed ({type(exc).__name__}).", flush=True)
+        return [f"supply:{type(exc).__name__}"]
+    return []
+
+
+def connect_autocommit():
+    # Autocommit: collect spends hours on the API after its first queries, and an open transaction would
+    # block the schema statements the api and updater run when they start. sync opens its own transaction.
+    import psycopg
+    from psycopg.rows import dict_row
+    return psycopg.connect(row_factory=dict_row, autocommit=True)
+
+
 def report(db):
     row = db.execute("""
         SELECT count(*) AS trades,
@@ -225,11 +288,7 @@ def main(argv=None):
     commands.add_parser("sync", help="rebuild the tables from the cache")
     commands.add_parser("report", help="coverage of the stored mapping")
     args = parser.parse_args(argv)
-    import psycopg
-    from psycopg.rows import dict_row
-    # Autocommit: collect spends hours on the API after its first queries, and an open transaction would
-    # block the schema statements the api and updater run when they start. sync opens its own transaction.
-    with psycopg.connect(row_factory=dict_row, autocommit=True) as db:
+    with connect_autocommit() as db:
         db.execute((ROOT / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
         if args.command == "collect":
             collect(db, args.limit)
