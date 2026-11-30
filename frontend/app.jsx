@@ -82,10 +82,10 @@ function App() {
       const current = navState.current;
       if (current.compareOpen) setCompareOpen(false);
       else if (current.performanceOpen) setPerformanceOpen(false);
-      else if (current.selection && current.view === "detail") {
+      else if (current.selection) {
         request.current += 1;
         setSelection(null);
-        setPanel(p => ({...p, view: "list", open: true}));
+        setPanel(p => p.view === "detail" ? {...p, view: "list", open: true} : p);
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -94,6 +94,10 @@ function App() {
 
   const pushNav = useCallback(tag => {
     try { window.history.pushState({jipfit: tag}, ""); } catch { /* ignore history errors */ }
+  }, []);
+  const closeLayer = useCallback((tag, fallback) => {
+    if (window.history.state?.jipfit === tag) window.history.back(); // popstate가 실제로 닫음
+    else fallback();
   }, []);
 
   useEffect(() => {
@@ -211,7 +215,7 @@ function App() {
 
   const select = useCallback((complexId, areaGroup) => {
     request.current += 1;
-    if (!navState.current?.selection || navState.current?.view !== "detail") pushNav("detail");
+    if (!navState.current?.selection) pushNav("detail");
     setSelection({complexId, areaGroup});
     setNoteOpen(false);
     setPanel(p => ({...p, view: "detail", open: true}));
@@ -237,11 +241,13 @@ function App() {
     }
   }, [findComplex, filters, select]);
 
-  const closeDetail = () => {
+  const closeDetail = () => closeLayer("detail", () => {
     request.current += 1;
     setSelection(null);
     setPanel(p => ({...p, view: "list", open: true}));
-  };
+  });
+  const closeCompare = useCallback(() => closeLayer("compare", () => setCompareOpen(false)), [closeLayer]);
+  const closePerformance = useCallback(() => closeLayer("performance", () => setPerformanceOpen(false)), [closeLayer]);
   const showView = view => setPanel(p => ({...p, view, open: true}));
   const backFromAccount = () => showView(selection ? "detail" : "list");
   const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
@@ -371,8 +377,8 @@ function App() {
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}
-      close={() => setCompareOpen(false)}/>}
-    {performanceOpen && <Performance close={() => setPerformanceOpen(false)}/>}
+      close={closeCompare}/>}
+    {performanceOpen && <Performance close={closePerformance}/>}
   </div>;
 }
 
