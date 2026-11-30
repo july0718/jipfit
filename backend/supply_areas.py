@@ -1,8 +1,9 @@
 """Supply area (공급면적) and 평형 of each housing type, from the building register's exclusive/common areas.
 
-  python supply_areas.py collect [--limit N]   fetch registers into the cache; resumable, stops at the daily quota
-  python supply_areas.py sync                  rebuild complex_unit_types and complex_supply_checks from the cache
-  python supply_areas.py report                how many complexes and trades the stored mapping covers
+  python supply_areas.py collect [--limit N] [--workers N]  fetch summary registers into the cache; resumable
+  python supply_areas.py compact [--delete-raw]             convert legacy expos_area cache to expos_summary
+  python supply_areas.py sync                               rebuild complex_unit_types and complex_supply_checks
+  python supply_areas.py report                             how many complexes and trades the stored mapping covers
 
 The register (BldRgstHubService/getBrExposPubuseAreaInfo) lists, for every unit, its exclusive area and its
 shares of the common spaces. A housing type is the set of dwellings with the same exclusive area (to 0.01 m²),
@@ -22,17 +23,26 @@ The first fill of all Seoul is a manual `collect` (resumable over days, stops at
   JIPFIT_LIFECYCLE_DATA   data folder; the cache is <data>/supply, 법정동 codes come from <data>/reference
   JIPFIT_SUPPLY_AUTO      0 turns the daily step off (default 1)
   JIPFIT_SUPPLY_MINUTES   longest the daily step fetches (default 20)
+  JIPFIT_SUPPLY_RATE      calls per second for expos_area summary fetches (default 16)
+  JIPFIT_SUPPLY_RATE_MIN  lowest rate HTTP 429 can bring it down to (default 1)
+  JIPFIT_SUPPLY_WORKERS   parallel worker threads for collect (default 8; daily step capped at 4)
 """
 import argparse
+import hashlib
+import json
 import os
 import re
 import statistics
 import sys
+import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import unquote, urlencode
 
+from lifecycle_check import collect as lifecycle_collect
 from lifecycle_check import sources
 from lifecycle_check.sources import SourceError, cached, fetch
 from lifecycle_check.targets import dong_codes, parse
@@ -40,7 +50,13 @@ from unit_types import PYEONG
 
 ROOT = Path(__file__).resolve().parent
 SERVICE = "expos_area"
+SUMMARY_SERVICE = "expos_summary"
 sources.SERVICES.setdefault(SERVICE, "BldRgstHubService/getBrExposPubuseAreaInfo")
+SUPPLY_RATE_DEFAULT = 16.0
+SUPPLY_RATE_MIN_DEFAULT = 1.0
+MAX_PAGES = 5000
+PAGE_SIZE = 100
+PAGE_RETRIES = 3
 
 HOME = {"아파트", "공동주택", "다세대주택", "연립주택"}
 NOT_DWELLING = re.compile(r"주차|관리|기계|전기|보일러|주민|경로|어린이|창고|연도|MDF|방재|발전|사무|경비|쓰레기|수영|"
@@ -68,9 +84,7 @@ def parcels(complexes, reference):
     return found
 
 
-def unit_types(rows):
-    """{exclusive area: [supply area of each dwelling]} from one parcel's register rows."""
-    units = defaultdict(lambda: {"exclusive": 0.0, "common": 0.0, "home": False})
+def _accumulate_rows(units, rows):
     for row in rows:
         key = row.get("mgmBldrgstPk") or (row.get("dongNm"), row.get("hoNm"))
         unit = units[key]
@@ -85,11 +99,261 @@ def unit_types(rows):
             unit["home"] |= purpose in HOME
         elif purpose in HOME and not NOT_DWELLING.search(label):
             unit["common"] += area
+
+
+def _finalize_units(units):
     types = defaultdict(list)
     for unit in units.values():
         if unit["home"] and unit["exclusive"] > 0:
             types[round(unit["exclusive"], 2)].append(unit["exclusive"] + unit["common"])
     return types
+
+
+def unit_types(rows):
+    """{exclusive area: [supply area of each dwelling]} from one parcel's register rows."""
+    units = defaultdict(lambda: {"exclusive": 0.0, "common": 0.0, "home": False})
+    _accumulate_rows(units, rows)
+    return _finalize_units(units)
+
+
+def compact_types(types):
+    """Compress {exclusive: [supply, ...]} into {str(exclusive): [[round(supply, 6), count], ...]}."""
+    result = {}
+    for exclusive, supplies in sorted(types.items()):
+        counts = Counter(round(float(v), 6) for v in supplies)
+        result[str(exclusive)] = [[val, cnt] for val, cnt in sorted(counts.items())]
+    return result
+
+
+def expand_types(compact):
+    """Restore compact_types() back into {float(exclusive): [float(supply), ...]}."""
+    return {
+        float(ex): [float(val) for val, cnt in pairs for _ in range(int(cnt))]
+        for ex, pairs in compact.items()
+    }
+
+
+def summary_file(cache, params):
+    """Path to the compacted summary cache for one parcel."""
+    return sources.cache_file(cache, SUMMARY_SERVICE, params)
+
+
+def _write_summary(path, snapshot):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+    body = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+    tmp.write_text(body, encoding="utf-8")
+    tmp.replace(path)
+    return snapshot
+
+
+def _valid_summary(snapshot):
+    return (
+        isinstance(snapshot, dict)
+        and isinstance(snapshot.get("types"), dict)
+        and isinstance(snapshot.get("retrieved_on"), str)
+    )
+
+
+def _complete_raw(snapshot):
+    return (
+        isinstance(snapshot, dict)
+        and isinstance(snapshot.get("rows"), list)
+        and isinstance(snapshot.get("total"), int)
+        and snapshot["total"] == len(snapshot["rows"])
+    )
+
+
+def cached_summary(cache, parcel):
+    """Load the summary cache for parcel, falling back to a complete legacy expos_area cache."""
+    p = summary_file(cache, parcel)
+    if p.exists():
+        snap = json.loads(p.read_text(encoding="utf-8"))
+        if _valid_summary(snap):
+            return snap
+    raw = cached(cache, SERVICE, parcel)
+    if raw is None:
+        return None
+    if _valid_summary(raw):
+        return raw
+    if _complete_raw(raw):
+        return {
+            "v": 1,
+            "retrieved_on": raw.get("retrieved_on") or sources.today().isoformat(),
+            "total": raw["total"],
+            "types": compact_types(unit_types(raw["rows"])),
+        }
+    return None
+
+
+def supply_pace():
+    """Dedicated rate limiter for supply expos_area requests."""
+    limit = sources.call_rate("JIPFIT_SUPPLY_RATE", SUPPLY_RATE_DEFAULT)
+    floor = min(sources.call_rate("JIPFIT_SUPPLY_RATE_MIN", SUPPLY_RATE_MIN_DEFAULT), limit)
+    return sources.Pace("supply_expos", limit, floor)
+
+
+def _request_page(url, pace):
+    for delay in (1.2, 2.5, 0.0):
+        pace.wait()
+        try:
+            body = sources.request(url)
+        except SourceError as exc:
+            if str(exc) != "HTTP 429":
+                pace.failed()
+                raise
+            pace.throttled()
+            if not delay:
+                raise
+            time.sleep(delay)
+        else:
+            if not body.strip():
+                pace.failed()
+            return body
+
+
+def fetch_summary(cache, keys, params, *, refresh=False, pace=None, stop_event=None):
+    """Stream expos_area pages directly into unit aggregates and write a compact summary cache."""
+    p = summary_file(cache, params)
+    if not refresh and p.exists():
+        snap = json.loads(p.read_text(encoding="utf-8"))
+        if _valid_summary(snap):
+            return snap
+    if not refresh:
+        raw_path = sources.cache_file(cache, SERVICE, params)
+        if raw_path.exists():
+            raw_snap = json.loads(raw_path.read_text(encoding="utf-8"))
+            if _complete_raw(raw_snap):
+                snapshot = {
+                    "v": 1,
+                    "retrieved_on": raw_snap.get("retrieved_on") or sources.today().isoformat(),
+                    "total": raw_snap["total"],
+                    "types": compact_types(unit_types(raw_snap["rows"])),
+                }
+                return _write_summary(p, snapshot)
+    key = keys.get(sources.KEY_NAME)
+    if not key:
+        raise SourceError("인증키 미설정")
+    pace = pace or supply_pace()
+    units = defaultdict(lambda: {"exclusive": 0.0, "common": 0.0, "home": False})
+    total = None
+    received = 0
+    seen_pages = set()
+    for page in range(1, MAX_PAGES + 1):
+        if stop_event is not None and stop_event.is_set():
+            raise SourceError("수집 중단")
+        query = dict(params, serviceKey=unquote(key))
+        query.update(pageNo=page, numOfRows=PAGE_SIZE)
+        url = f"{sources.MOLIT}{sources.SERVICES[SERVICE]}?{urlencode(query)}"
+        for attempt in range(1, PAGE_RETRIES + 1):
+            try:
+                raw = _request_page(url, pace)
+                try:
+                    count, rows = sources.molit_page(raw, SERVICE, page)
+                except SourceError:
+                    pace.failed()
+                    raise
+                pace.succeeded()
+                break
+            except SourceError as exc:
+                if attempt < PAGE_RETRIES and lifecycle_collect.worth_asking_again(str(exc)):
+                    if stop_event is not None and stop_event.is_set():
+                        raise SourceError("수집 중단") from None
+                    time.sleep(1.5 * attempt)
+                    continue
+                raise
+        if total is None:
+            total = count
+        if count != total or count < 0 or not isinstance(rows, list) or received + len(rows) > count:
+            raise SourceError("전체 건수 불일치")
+        if any(not isinstance(row, dict) for row in rows):
+            raise SourceError("행 형식 불일치")
+        signature = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).digest()
+        if signature in seen_pages or (not rows and received < count):
+            raise SourceError("페이지 중복 또는 누락")
+        seen_pages.add(signature)
+        _accumulate_rows(units, rows)
+        received += len(rows)
+        del rows
+        if received == count:
+            break
+    else:
+        raise SourceError("페이지 상한 도달")
+    snapshot = {
+        "v": 1,
+        "retrieved_on": sources.today().isoformat(),
+        "total": total,
+        "types": compact_types(_finalize_units(units)),
+    }
+    return _write_summary(p, snapshot)
+
+
+def compact_cache(*, delete_raw=False):
+    """Convert complete legacy expos_area cache files into expos_summary without API calls."""
+    cache = data_dir() / "supply"
+    raw_dir = cache / SERVICE
+    summary_dir = cache / SUMMARY_SERVICE
+    converted = verified = skipped = deleted = saved_bytes = 0
+    if raw_dir.exists():
+        for raw_path in sorted(raw_dir.glob("*.json")):
+            try:
+                raw_size = raw_path.stat().st_size
+                raw_snap = json.loads(raw_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                skipped += 1
+                continue
+            if not _complete_raw(raw_snap):
+                skipped += 1
+                continue
+            dest = summary_dir / raw_path.name
+            ok = False
+            if dest.exists():
+                try:
+                    existing = json.loads(dest.read_text(encoding="utf-8"))
+                    ok = _valid_summary(existing)
+                except (OSError, ValueError):
+                    ok = False
+            if ok:
+                verified += 1
+            else:
+                snapshot = {
+                    "v": 1,
+                    "retrieved_on": raw_snap.get("retrieved_on") or sources.today().isoformat(),
+                    "total": raw_snap["total"],
+                    "types": compact_types(unit_types(raw_snap["rows"])),
+                }
+                _write_summary(dest, snapshot)
+                converted += 1
+            if delete_raw:
+                try:
+                    dest_size = dest.stat().st_size
+                    raw_path.unlink()
+                    deleted += 1
+                    saved_bytes += max(0, raw_size - dest_size)
+                except OSError:
+                    pass
+        if delete_raw:
+            for tmp_path in sorted(raw_dir.glob("*.tmp")):
+                try:
+                    size = tmp_path.stat().st_size
+                    tmp_path.unlink()
+                    deleted += 1
+                    saved_bytes += size
+                except OSError:
+                    pass
+    saved_mb = saved_bytes / (1024 * 1024)
+    print(
+        f"Supply areas compact: converted={converted:,}, verified={verified:,}, "
+        f"skipped={skipped:,}, deleted={deleted:,}, saved={saved_mb:.1f}MB",
+        flush=True,
+    )
+    return {
+        "converted": converted,
+        "verified": verified,
+        "skipped": skipped,
+        "deleted": deleted,
+        "saved_bytes": saved_bytes,
+    }
 
 
 def judge(types, trade_counts):
@@ -175,8 +439,19 @@ def stale_unidentified(db, today):
         (today - timedelta(days=RETRY_DAYS),))}
 
 
-def collect(db, limit=None, deadline=None, *, today=None):
-    """Fetch uncached registers until limit complexes, the deadline (time.monotonic()) or the daily quota.
+_DEFAULT_FETCH_SUMMARY = fetch_summary
+
+
+def _has_cached(cache, parcel):
+    if summary_file(cache, parcel).exists():
+        return True
+    if cached is not sources.cached:
+        return cached(cache, SERVICE, parcel) is not None
+    return cached_summary(cache, parcel) is not None
+
+
+def collect(db, limit=None, deadline=None, *, today=None, workers=None):
+    """Fetch uncached registers in parallel until limit, deadline (time.monotonic()) or daily quota.
 
     With today (the daily step) only recently traded complexes are fetched, and stale unidentified ones again."""
     data = data_dir()
@@ -188,24 +463,95 @@ def collect(db, limit=None, deadline=None, *, today=None):
         retry = stale_unidentified(db, today) & found.keys()
         found = {cid: found[cid] for cid in recent_complexes(db, today) | retry if cid in found}
     todo = [cid for cid in collection_order(db, found)
-            if cid in retry or cached(cache, SERVICE, found[cid]) is None]
+            if cid in retry or not _has_cached(cache, found[cid])]
+    targets = todo[:limit]
     print(f"Supply areas: {len(found):,} complexes with a lot, {len(todo):,} to fetch", flush=True)
-    done = failed = 0
-    for cid in todo[:limit]:
-        if deadline is not None and time.monotonic() >= deadline:
-            print("Supply areas: time budget used up", flush=True)
-            break
-        try:
-            fetch(cache, keys, SERVICE, found[cid], refresh=cid in retry)
-            done += 1
-        except SourceError as exc:
-            if str(exc).startswith(QUOTA_CODES):
-                print(f"Supply areas: daily quota reached after {done:,} complexes ({exc})", flush=True)
+    if not targets:
+        print("Supply areas: 0 fetched, 0 failed, 0 left", flush=True)
+        return 0
+
+    if fetch is not sources.fetch:
+        done = failed = 0
+        for cid in targets:
+            if deadline is not None and time.monotonic() >= deadline:
+                print("Supply areas: time budget used up", flush=True)
                 break
-            failed += 1
-            print(f"Supply areas: {cid}: {exc}", flush=True)
-        if done and done % 50 == 0:
-            print(f"Supply areas: {done:,} fetched, {failed:,} failed", flush=True)
+            try:
+                fetch(cache, keys, SERVICE, found[cid], refresh=cid in retry)
+                done += 1
+            except SourceError as exc:
+                if str(exc).startswith(QUOTA_CODES):
+                    print(f"Supply areas: daily quota reached after {done:,} complexes ({exc})", flush=True)
+                    break
+                failed += 1
+                print(f"Supply areas: {cid}: {exc}", flush=True)
+            if done and done % 50 == 0:
+                print(f"Supply areas: {done:,} fetched, {failed:,} failed", flush=True)
+        print(f"Supply areas: {done:,} fetched, {failed:,} failed, "
+              f"{max(0, len(todo) - done - failed):,} left", flush=True)
+        return done
+
+    if workers is None:
+        workers = max(1, setting("JIPFIT_SUPPLY_WORKERS", 8))
+        if today is not None:
+            workers = min(workers, 4)
+    else:
+        workers = max(1, int(workers))
+
+    pace = supply_pace()
+    stop_event = threading.Event()
+    done = failed = 0
+    quota_exc = None
+    timed_out = False
+
+    def run_one(cid):
+        if stop_event.is_set():
+            return "stopped", None
+        if deadline is not None and time.monotonic() >= deadline:
+            stop_event.set()
+            return "deadline", None
+        try:
+            if fetch_summary is _DEFAULT_FETCH_SUMMARY:
+                fetch_summary(cache, keys, found[cid], refresh=cid in retry, pace=pace, stop_event=stop_event)
+            else:
+                fetch_summary(cache, keys, found[cid], refresh=cid in retry, pace=pace)
+            return "ok", None
+        except SourceError as exc:
+            if stop_event.is_set() and str(exc) == "수집 중단":
+                return "stopped", None
+            if str(exc).startswith(QUOTA_CODES):
+                stop_event.set()
+                return "quota", exc
+            return "error", exc
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(run_one, cid): cid for cid in targets}
+        for future in as_completed(futures):
+            cid = futures[future]
+            if future.cancelled():
+                continue
+            status, exc = future.result()
+            if status == "ok":
+                done += 1
+                if done % 50 == 0:
+                    print(f"Supply areas: {done:,} fetched, {failed:,} failed", flush=True)
+            elif status == "quota":
+                if quota_exc is None:
+                    quota_exc = exc
+                for pending in futures:
+                    pending.cancel()
+            elif status == "deadline":
+                timed_out = True
+                for pending in futures:
+                    pending.cancel()
+            elif status == "error":
+                failed += 1
+                print(f"Supply areas: {cid}: {exc}", flush=True)
+
+    if quota_exc is not None:
+        print(f"Supply areas: daily quota reached after {done:,} complexes ({quota_exc})", flush=True)
+    elif timed_out:
+        print("Supply areas: time budget used up", flush=True)
     print(f"Supply areas: {done:,} fetched, {failed:,} failed, "
           f"{max(0, len(todo) - done - failed):,} left", flush=True)
     return done
@@ -219,10 +565,10 @@ def sync(db):
     traded = trade_areas(db)
     checks, types_rows = [], []
     for cid, parcel in sorted(found.items()):
-        snapshot = cached(cache, SERVICE, parcel)
-        if snapshot is None or snapshot["total"] != len(snapshot["rows"]):
+        snapshot = cached_summary(cache, parcel)
+        if snapshot is None or not _valid_summary(snapshot):
             continue
-        status, reason, kept = judge(unit_types(snapshot["rows"]), traded.get(cid, {}))
+        status, reason, kept = judge(expand_types(snapshot["types"]), traded.get(cid, {}))
         checks.append((cid, status, reason, snapshot["retrieved_on"]))
         types_rows += [(cid, exclusive, supply, units) for exclusive, supply, units in kept]
     with db.transaction():
@@ -296,13 +642,19 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     collect_parser = commands.add_parser("collect", help="fetch registers into the cache")
     collect_parser.add_argument("--limit", type=int, help="at most this many complexes")
+    collect_parser.add_argument("--workers", type=int, help="parallel worker count")
+    compact_parser = commands.add_parser("compact", help="convert legacy expos_area cache to expos_summary")
+    compact_parser.add_argument("--delete-raw", action="store_true", help="delete legacy raw files after verifying summary")
     commands.add_parser("sync", help="rebuild the tables from the cache")
     commands.add_parser("report", help="coverage of the stored mapping")
     args = parser.parse_args(argv)
+    if args.command == "compact":
+        compact_cache(delete_raw=args.delete_raw)
+        return 0
     with connect_autocommit() as db:
         db.execute((ROOT / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
         if args.command == "collect":
-            collect(db, args.limit)
+            collect(db, args.limit, workers=args.workers)
         elif args.command == "sync":
             sync(db)
         else:

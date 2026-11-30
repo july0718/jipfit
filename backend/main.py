@@ -40,7 +40,7 @@ app.include_router(router)
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc):
     if request.url.path.startswith("/api/account"):
-        return JSONResponse({"detail": "아이디·비밀번호 또는 선택 항목의 입력 형식을 확인해 주세요."}, status_code=422)
+        return JSONResponse({"detail": "아이디·이메일·인증번호·비밀번호 또는 선택 항목의 입력 형식을 확인해 주세요."}, status_code=422)
     return await request_validation_exception_handler(request, exc)
 
 

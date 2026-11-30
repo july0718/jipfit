@@ -286,6 +286,91 @@ class CollectorHelperTests(unittest.TestCase):
         self.assertEqual(result.supply_missing.tolist(), ["redev_unpublished", "ok", "ok", "ok", "redev_partial"])
         self.assertEqual(sum("FROM redevelopment_project_snapshots" in sql for sql in queries), 1)
 
+    def test_redevelopment_normalize_api_projects_filters_dates_and_coverage(self):
+        published_on = date(2026, 12, 1)
+        rows = [
+            {
+                "ZONE_CD": "P-FUTURE",
+                "ZONE_NM": "미래인가구역",
+                "BJDONG_NM": "구의동",
+                "ADDR": "서울특별시 광진구 구의동 1",
+                "HSHLD_CNT": "500",
+                "BIZ_APPR_YMD": "2026-12-05",
+                "LAT": "37.54",
+                "LON": "127.08",
+            },
+            {
+                "ZONE_CD": "P-ACTIVE",
+                "ZONE_NM": "진행구역",
+                "BJDONG_NM": "구의동",
+                "ADDR": "서울특별시 광진구 구의동 2",
+                "HSHLD_CNT": "1,200",
+                "BIZ_APPR_YMD": "20250501",
+                "CMPL_YMD": "2026.12.10",
+                "LAT": "37.541",
+                "LON": "127.081",
+            },
+            {
+                "ZONE_CD": "P-DONE",
+                "ZONE_NM": "준공구역",
+                "BJDONG_NM": "구의동",
+                "ADDR": "서울특별시 광진구 구의동 3",
+                "HSHLD_CNT": "800",
+                "BIZ_APPR_YMD": "2024/01/01",
+                "CMPL_YMD": "2025-06-01",
+                "LAT": "37.542",
+                "LON": "127.082",
+            },
+        ]
+        projects, complete = redevelopment.normalize_api_projects(rows, published_on, {}, service_label="TbSeoulRedevStatus")
+        self.assertFalse(complete)
+        self.assertEqual([p["project_id"] for p in projects], ["P-ACTIVE", "P-DONE"])
+        self.assertEqual(projects[0]["completion_status"], "active")
+        self.assertIsNone(projects[0]["completed_on"])
+        self.assertEqual(projects[0]["planned_households"], 1200)
+        self.assertEqual(projects[1]["completion_status"], "completed")
+        self.assertEqual(projects[1]["completed_on"], "2025-06-01")
+
+        def make_batch(total, with_coords):
+            return [
+                {
+                    "ZONE_CD": f"Z-{i}",
+                    "ZONE_NM": f"구역{i}",
+                    "BJDONG_NM": "구의동",
+                    "HSHLD_CNT": "100",
+                    "BIZ_APPR_YMD": "2025-01-01",
+                    **({"LAT": "37.54", "LON": "127.08"} if i < with_coords else {}),
+                }
+                for i in range(total)
+            ]
+
+        _, cov_49 = redevelopment.normalize_api_projects(make_batch(49, 49), published_on, {})
+        _, cov_47_of_50 = redevelopment.normalize_api_projects(make_batch(50, 47), published_on, {})
+        _, cov_48_of_50 = redevelopment.normalize_api_projects(make_batch(50, 48), published_on, {})
+        self.assertFalse(cov_49)
+        self.assertFalse(cov_47_of_50)
+        self.assertTrue(cov_48_of_50)
+
+    def test_redevelopment_geocode_addresses_skips_http_on_cache_hit(self):
+        db = MagicMock()
+        db.execute.return_value.fetchall.return_value = [("광진구 구의동 1", 37.54, 127.08)]
+        with patch.object(redevelopment, "_http_get_json") as http_get:
+            coords = redevelopment.geocode_addresses(db, ["광진구 구의동 1"], "id", "secret")
+        http_get.assert_not_called()
+        self.assertEqual(coords["광진구 구의동 1"], (37.54, 127.08))
+
+    def test_redevelopment_collect_monthly_skips_same_month_complete_snapshot(self):
+        db = MagicMock()
+        db.__enter__.return_value = db
+        db.execute.return_value.fetchone.return_value = (date(2026, 12, 1),)
+        with patch.dict(redevelopment.os.environ, {"SEOUL_DATA_API_KEY": "test-key"}), \
+                patch.object(redevelopment.psycopg, "connect", return_value=db), \
+                patch.object(redevelopment, "fetch_seoul_redevelopment") as fetch_api:
+            result = redevelopment.collect_monthly(date(2026, 12, 15))
+        fetch_api.assert_not_called()
+        self.assertTrue(result["skipped"])
+        self.assertEqual(result["existing_published_on"], "2026-12-01")
+
 
 class LongProviderTests(unittest.TestCase):
     def test_all_new_providers_pass_feature_registry_rules(self):

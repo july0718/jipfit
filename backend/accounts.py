@@ -3,20 +3,132 @@ import hashlib
 import hmac
 import secrets
 
+import psycopg
+
 COOKIE = "jipfit_session"
 LIFETIME = 7 * 24 * 3600
+CODE_LIFETIME_SECONDS = 600
+CODE_COOLDOWN_SECONDS = 60
+CODE_MAX_ATTEMPTS = 5
 
 
 def hash_password(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
 
 
-def create_user(db, username, password):
+def username_exists(db, username):
+    return db.execute("SELECT 1 FROM app_users WHERE username=%s", (username,)).fetchone() is not None
+
+
+def email_exists(db, email):
+    return db.execute("SELECT 1 FROM app_users WHERE lower(email)=%s", (email.lower(),)).fetchone() is not None
+
+
+def find_username_by_email(db, email):
+    row = db.execute("SELECT username FROM app_users WHERE lower(email)=%s", (email.lower(),)).fetchone()
+    return row["username"] if row else None
+
+
+def find_user_by_username_and_email(db, username, email):
+    return db.execute(
+        "SELECT id, username, email FROM app_users WHERE username=%s AND lower(email)=%s",
+        (username, email.lower()),
+    ).fetchone()
+
+
+def issue_email_code(db, email, purpose):
+    normalized = email.lower()
+    db.execute(
+        "DELETE FROM account_email_codes WHERE email=%s AND purpose=%s AND expires_at <= now()",
+        (normalized, purpose),
+    )
+    code = f"{secrets.randbelow(900_000) + 100_000:06d}"
     salt = secrets.token_bytes(16)
-    return db.execute("""
-        INSERT INTO app_users(username,salt,password_hash) VALUES (%s,%s,%s)
-        ON CONFLICT (username) DO NOTHING RETURNING id,username
-    """, (username, salt, hash_password(password, salt))).fetchone()
+    digest = hash_password(code, salt)
+    inserted = db.execute("""
+        INSERT INTO account_email_codes(email, purpose, salt, code_hash, attempts, sent_at, expires_at)
+        VALUES (%s, %s, %s, %s, 0, now(), now() + interval '10 minutes')
+        ON CONFLICT (email, purpose) DO UPDATE
+        SET salt=EXCLUDED.salt, code_hash=EXCLUDED.code_hash, attempts=0,
+            sent_at=now(), expires_at=EXCLUDED.expires_at
+        WHERE account_email_codes.sent_at <= now() - interval '60 seconds'
+        RETURNING code_hash
+    """, (normalized, purpose, salt, digest)).fetchone()
+    return code if inserted else None
+
+
+def revoke_email_code(db, email, purpose, code):
+    normalized = email.lower()
+    row = db.execute("""
+        SELECT salt, code_hash
+        FROM account_email_codes
+        WHERE email=%s AND purpose=%s
+        FOR UPDATE
+    """, (normalized, purpose)).fetchone()
+    if row and hmac.compare_digest(row["code_hash"], hash_password(code, row["salt"])):
+        db.execute("DELETE FROM account_email_codes WHERE email=%s AND purpose=%s", (normalized, purpose))
+
+
+def consume_email_code(db, email, purpose, code):
+    normalized = email.lower()
+    row = db.execute("""
+        SELECT salt, code_hash, attempts, expires_at <= now() AS expired
+        FROM account_email_codes
+        WHERE email=%s AND purpose=%s
+        FOR UPDATE
+    """, (normalized, purpose)).fetchone()
+    if not row:
+        return False
+    if row["expired"] or row["attempts"] >= CODE_MAX_ATTEMPTS:
+        db.execute("DELETE FROM account_email_codes WHERE email=%s AND purpose=%s", (normalized, purpose))
+        return False
+    if not hmac.compare_digest(row["code_hash"], hash_password(code, row["salt"])):
+        if row["attempts"] + 1 >= CODE_MAX_ATTEMPTS:
+            db.execute("DELETE FROM account_email_codes WHERE email=%s AND purpose=%s", (normalized, purpose))
+        else:
+            db.execute(
+                "UPDATE account_email_codes SET attempts = attempts + 1 WHERE email=%s AND purpose=%s",
+                (normalized, purpose),
+            )
+        return False
+    db.execute("DELETE FROM account_email_codes WHERE email=%s AND purpose=%s", (normalized, purpose))
+    return True
+
+
+def create_user(db, username, email, password):
+    normalized_email = email.lower()
+    if username_exists(db, username):
+        return None, "username"
+    if email_exists(db, normalized_email):
+        return None, "email"
+    salt = secrets.token_bytes(16)
+    try:
+        user = db.execute("""
+            INSERT INTO app_users(username,email,salt,password_hash) VALUES (%s,%s,%s,%s)
+            RETURNING id,username,email
+        """, (username, normalized_email, salt, hash_password(password, salt))).fetchone()
+    except psycopg.errors.UniqueViolation as exc:
+        constraint = getattr(getattr(exc, "diag", None), "constraint_name", "") or ""
+        return None, ("email" if "email" in constraint else "username")
+    return user, None
+
+
+def reset_password(db, user_id, new_password):
+    salt = secrets.token_bytes(16)
+    db.execute("""
+        UPDATE app_users
+        SET salt=%s, password_hash=%s, failed_attempts=0, last_failure=NULL
+        WHERE id=%s
+    """, (salt, hash_password(new_password, salt), user_id))
+    db.execute("DELETE FROM app_sessions WHERE user_id=%s", (user_id,))
+
+
+def change_password(db, username, current_password, new_password):
+    user = authenticate(db, username, current_password)
+    if not user:
+        return None
+    reset_password(db, user["id"], new_password)
+    return user
 
 
 def authenticate(db, username, password):
@@ -54,14 +166,14 @@ def end_session(db, token):
 
 def current_user(db, token):
     return db.execute("""
-        SELECT u.id,u.username FROM app_sessions s JOIN app_users u ON u.id=s.user_id
+        SELECT u.id,u.username,u.email FROM app_sessions s JOIN app_users u ON u.id=s.user_id
         WHERE s.token_hash=%s AND s.expires_at>now()
     """, (token_hash(token),)).fetchone()
 
 
 def profile(db, user):
     if not user:
-        return {"username": None, "favorites": []}
+        return {"username": None, "email": None, "favorites": []}
     rows = db.execute("""
         SELECT f.complex_id,f.area_group,c.name,c.address,
                (SELECT count(*) FROM trades t WHERE (t.complex_id,t.area_group)=(f.complex_id,f.area_group)
@@ -80,7 +192,13 @@ def profile(db, user):
     """, (user["id"],)).fetchall()
     notes = db.execute("SELECT complex_id,note FROM complex_notes WHERE user_id=%s ORDER BY complex_id",
                        (user["id"],)).fetchall()
-    return {"username": user["username"], "favorites": rows, "comparisons": comparisons, "notes": notes}
+    return {
+        "username": user["username"],
+        "email": user.get("email"),
+        "favorites": rows,
+        "comparisons": comparisons,
+        "notes": notes,
+    }
 
 
 def set_favorite(db, user_id, cid, group, save):

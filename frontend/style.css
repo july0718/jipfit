@@ -44,6 +44,17 @@ thead th { color:#51645e; font-size:14px; }
 .account ul { padding-left:20px; }
 .account li { margin-top:6px; }
 .account-row + button { margin-top:12px; }
+.account-inline-field { display:flex; align-items:center; gap:8px; }
+.account-inline-field input { flex:1; min-width:0; }
+.account-inline-field button { flex-shrink:0; }
+.account-subtabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
+.account-subtabs button { border-radius:8px 8px 0 0; border-bottom:2px solid #d8e1db; background:#f5f6f2; }
+.account-subtabs button.active { background:#fff; border-color:#bbcfc4; border-bottom:2px solid #123e36; font-weight:700; color:#123e36; }
+.account-result-box { margin-top:12px; padding:14px 16px; background:#edf4ef; border:1px solid #bbcfc4; border-radius:9px; }
+.account-result-box p { margin:0 0 10px; color:#172f2b; }
+.account-hint { margin:4px 0 0; font-size:14px; }
+.account-hint.ok { color:#176448; }
+.account-hint.err { color:#944135; }
 
 .trade-history { margin-top:24px; }
 .trade-history caption { font-size:15px; margin-top:4px; }

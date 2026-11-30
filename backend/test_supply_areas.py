@@ -87,5 +87,101 @@ class DailyRunTest(unittest.TestCase):
             self.assertEqual(supply_areas.daily_run(broken), ["supply:OSError"])
 
 
+class SummaryCacheTest(unittest.TestCase):
+    def test_compact_and_expand_roundtrip_matches_judge_exactly(self):
+        cases = [
+            ({84.97: [113.98] * 98 + [114.02] * 2, 59.98: [81.05] * 50}, {84.97: 40, 59.98: 30}),
+            ({76.79: [76.79] * 13, 84.43: [84.43] * 10}, {76.79: 1806, 84.43: 1143}),
+            ({84.15: [112.71] * 42, 301.47: [352.0, 455.0] * 3}, {84.15: 36, 301.47: 2}),
+        ]
+        for types, trades in cases:
+            restored = supply_areas.expand_types(supply_areas.compact_types(types))
+            self.assertEqual(supply_areas.judge(restored, trades), supply_areas.judge(types, trades))
+
+    def test_compact_cache_deletes_raw_and_sync_produces_same_result(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest import mock
+
+        parcel = {"sigunguCd": "11215", "bjdongCd": "10300", "platGbCd": "0", "bun": "0631", "ji": "0001"}
+        rows = unit("1", 84.97, [("계단실", 29.01, "아파트")]) + unit("2", 84.97, [("계단실", 29.01, "아파트")])
+
+        def make_fake_db():
+            recorded = {"checks": [], "types": []}
+            db = mock.MagicMock()
+            cursor = db.cursor.return_value.__enter__.return_value
+
+            def executemany(sql, params):
+                if "complex_supply_checks" in sql:
+                    recorded["checks"].extend(params)
+                elif "complex_unit_types" in sql:
+                    recorded["types"].extend(params)
+
+            cursor.executemany.side_effect = executemany
+            return db, recorded
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "supply"
+            raw_path = supply_areas.sources.cache_file(cache, supply_areas.SERVICE, parcel)
+            raw_path.parent.mkdir(parents=True, exist_ok=True)
+            raw_path.write_text(
+                json.dumps({"retrieved_on": "2026-12-01", "total": len(rows), "rows": rows}),
+                encoding="utf-8",
+            )
+            tmp_leftover = raw_path.with_suffix(".123.tmp")
+            tmp_leftover.write_text("partial", encoding="utf-8")
+
+            db_before, rec_before = make_fake_db()
+            db_after, rec_after = make_fake_db()
+            with mock.patch.object(supply_areas, "data_dir", return_value=root), \
+                    mock.patch.object(supply_areas, "load_complexes"), \
+                    mock.patch.object(supply_areas, "parcels", return_value={"cid1": parcel}), \
+                    mock.patch.object(supply_areas, "trade_areas", return_value={"cid1": {84.97: 1}}), \
+                    mock.patch("builtins.print"):
+                supply_areas.sync(db_before)
+                stats = supply_areas.compact_cache(delete_raw=True)
+                self.assertEqual(stats["converted"], 1)
+                self.assertFalse(raw_path.exists())
+                self.assertFalse(tmp_leftover.exists())
+                self.assertTrue(supply_areas.summary_file(cache, parcel).exists())
+                supply_areas.sync(db_after)
+
+            self.assertEqual(rec_before, rec_after)
+            self.assertEqual(rec_after["checks"][0][1], "mapped")
+
+    def test_parallel_collect_stops_immediately_on_quota_code(self):
+        import threading
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest import mock
+
+        found = {f"c{i:02d}": {"a": i} for i in range(10)}
+        called = []
+        lock = threading.Lock()
+
+        def fake_fetch_summary(cache, keys, parcel, refresh=False, pace=None):
+            with lock:
+                called.append(parcel["a"])
+            if parcel["a"] == 1:
+                raise supply_areas.SourceError("응답 코드 22: 일일 한도 초과")
+            return {"v": 1, "retrieved_on": "2026-12-01", "total": 1, "types": {}}
+
+        with TemporaryDirectory() as tmp, \
+                mock.patch.object(supply_areas, "data_dir", return_value=Path(tmp)), \
+                mock.patch.object(supply_areas, "load_complexes"), \
+                mock.patch.object(supply_areas, "parcels", return_value=found), \
+                mock.patch.object(supply_areas.sources, "credentials", return_value={"serviceKey": "k"}), \
+                mock.patch.object(supply_areas, "collection_order", side_effect=lambda db, ids: sorted(ids)), \
+                mock.patch.object(supply_areas, "supply_pace", return_value=mock.MagicMock()), \
+                mock.patch.object(supply_areas, "fetch_summary", side_effect=fake_fetch_summary), \
+                mock.patch("builtins.print"):
+            done = supply_areas.collect(None, workers=4)
+
+        self.assertLess(done, len(found))
+        self.assertLess(len(called), len(found))
+
+
 if __name__ == "__main__":
     unittest.main()

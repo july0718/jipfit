@@ -28,6 +28,7 @@ from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
 from molit import fetch_month
 from refresh_metadata import apply_metadata, apply_verified_complex_records, validate as validate_metadata
+import redevelopment
 from sequence_inputs import build_sequences, to_records
 import supply_areas
 
@@ -1467,6 +1468,19 @@ def refresh_facility_sources(today):
         return [f"facilities:{type(exc).__name__}"]
 
 
+def refresh_redevelopment_snapshot(today):
+    """Monthly Seoul redevelopment snapshot; failures join the monthly retry."""
+    if not (os.environ.get("SEOUL_DATA_API_KEY") or "").strip():
+        print("Redevelopment snapshot skipped (SEOUL_DATA_API_KEY not configured).", flush=True)
+        return []
+    try:
+        redevelopment.collect_monthly(today)
+        return []
+    except Exception as exc:
+        print(f"Redevelopment snapshot deferred ({type(exc).__name__}).", flush=True)
+        return ["redevelopment:collect"]
+
+
 def sync_facilities():
     """Recompute every complex's facilities after the day's changes; a failure joins the daily retry."""
     try:
@@ -1905,6 +1919,7 @@ def run_once(districts=None, *, metadata_dir=None, now=None, lifecycle_provider=
             metadata_failed.append(f"verified-metadata ({type(exc).__name__})")
     # After K-apt and the verified files, so both steps read the corrected names and addresses.
     metadata_failed.extend(refresh_facility_sources(slot_day))
+    metadata_failed.extend(refresh_redevelopment_snapshot(slot_day))
     metadata_failed.extend(run_lifecycle_month(slot_day))
     metadata_failed.extend(apply_lifecycle_inbox(slot_day))
     metadata_failed.extend(supply_areas.daily_run(supply_areas.connect_autocommit, slot_day))
@@ -1993,6 +2008,7 @@ def main():
                 failed.append(type(exc).__name__)
                 print(f"{metadata_worker_name} metadata step error: {type(exc).__name__}", flush=True)
             failed.extend(refresh_facility_sources(slot_day))
+            failed.extend(refresh_redevelopment_snapshot(slot_day))
             failed.extend(run_lifecycle_month(slot_day))
             return failed
 
