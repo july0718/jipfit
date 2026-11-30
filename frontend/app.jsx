@@ -14,6 +14,7 @@ import SearchBar from "./SearchBar";
 
 import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
 import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
+import { readReportOnce } from "./performance.mjs";
 
 const MAX_COMPARED = 4;
 const LIST_STEP = 100;
@@ -50,7 +51,7 @@ function App() {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [region, setRegion] = useState({district: "광진구", dong: ""});
   const [selection, setSelection] = useState(null);
-  const [panel, setPanel] = useState({view: "list", open: true});
+  const [panel, setPanel] = useState({view: "list", open: true, sheet: "peek"});
   const [sort, setSort] = useState("count");
   const [horizon, setHorizon] = useState(6);
   const [shown, setShown] = useState(LIST_STEP);
@@ -59,12 +60,40 @@ function App() {
   const [compared, setCompared] = useState([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [performanceOpen, setPerformanceOpen] = useState(false);
+  const [report, setReport] = useState(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const account = useAccount();
   const map = useRef(null);
   const request = useRef(0);
   const heldRegion = useRef(null);
+  const navState = useRef(null);
+  navState.current = {compareOpen, performanceOpen, selection, view: panel.view};
+
+  useEffect(() => {
+    let active = true;
+    readReportOnce().then(data => { if (active) setReport(data); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const current = navState.current;
+      if (current.compareOpen) setCompareOpen(false);
+      else if (current.performanceOpen) setPerformanceOpen(false);
+      else if (current.selection && current.view === "detail") {
+        request.current += 1;
+        setSelection(null);
+        setPanel(p => ({...p, view: "list", open: true}));
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const pushNav = useCallback(tag => {
+    try { window.history.pushState({jipfit: tag}, ""); } catch { /* ignore history errors */ }
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -181,10 +210,11 @@ function App() {
 
   const select = useCallback((complexId, areaGroup) => {
     request.current += 1;
+    if (!navState.current?.selection || navState.current?.view !== "detail") pushNav("detail");
     setSelection({complexId, areaGroup});
     setNoteOpen(false);
-    setPanel({view: "detail", open: true});
-  }, []);
+    setPanel(p => ({...p, view: "detail", open: true}));
+  }, [pushNav]);
   const selectComplex = useCallback(c => select(c.complex_id, c.marker.area_group), [select]);
   const findComplex = useCallback(async id => {
     const complex = groupComplexes(await load(districtOf(id))).find(c => c.complex_id === id);
@@ -209,11 +239,19 @@ function App() {
   const closeDetail = () => {
     request.current += 1;
     setSelection(null);
-    setPanel({view: "list", open: true});
+    setPanel(p => ({...p, view: "list", open: true}));
   };
-  const showView = view => setPanel({view, open: true});
+  const showView = view => setPanel(p => ({...p, view, open: true}));
   const backFromAccount = () => showView(selection ? "detail" : "list");
   const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
+  const openCompare = useCallback(() => {
+    pushNav("compare");
+    setCompareOpen(true);
+  }, [pushNav]);
+  const openPerformance = useCallback(() => {
+    pushNav("performance");
+    setPerformanceOpen(true);
+  }, [pushNav]);
 
   const saved = home && compared.find(item => item.complex_id === home.complex_id);
   const favorite = Boolean(account.profile.username && home &&
@@ -255,18 +293,23 @@ function App() {
   const openSavedComparison = useCallback((items, months) => {
     setCompared(items);
     setHorizon(months);
-    setCompareOpen(true);
-  }, []);
+    openCompare();
+  }, [openCompare]);
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
 
   return <div className="app">
-    <aside className={"side-panel" + (panel.open ? "" : " closed")} aria-label="단지 패널">
+    <aside className={"side-panel sheet-" + panel.sheet + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
         <div className="panel-head">
           <span className="brand">집핏</span>
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
+          <button type="button" className="sheet-toggle"
+            aria-label={panel.sheet === "full" ? "시트 요약 보기" : "시트 전체 펼치기"}
+            onClick={() => setPanel(p => ({...p, sheet: p.sheet === "full" ? "peek" : "full"}))}>
+            {panel.sheet === "full" ? "요약 ▼" : "펼치기 ▲"}
+          </button>
           <button type="button" className="panel-collapse" aria-label="패널 접기"
             onClick={() => setPanel(p => ({...p, open: false}))}>접기</button>
         </div>
@@ -284,7 +327,7 @@ function App() {
                 onChangeGroup={areaGroup => setSelection({complexId: selection.complexId, areaGroup})}
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
                 showFacilities={showFacilities} setShowFacilities={setShowFacilities}
-                onOpenPerformance={() => setPerformanceOpen(true)}
+                report={report} onOpenPerformance={openPerformance}
                 favorite={favorite} onToggleFavorite={toggleFavorite}
                 noteOpen={noteOpen && Boolean(account.profile.username)} onToggleNote={toggleNote}
                 noteSlot={account.profile.username && <NoteEditor
@@ -310,7 +353,7 @@ function App() {
           setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
           onPickComplex={complex => goTo(complex.complex_id)}/>
         <div className="top-actions">
-          <button type="button" onClick={() => setPerformanceOpen(true)}>예측 성능</button>
+          <button type="button" onClick={openPerformance}>예측 성능</button>
           <button type="button" aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>
             {account.profile.username || "관심·알림"}</button>
         </div>
@@ -318,7 +361,7 @@ function App() {
       {!panel.open && <button type="button" className="panel-handle"
         onClick={() => setPanel(p => ({...p, open: true}))}>{panel.view === "list" ? "목록" : PANEL_TITLES[panel.view]} ›</button>}
       {compared.length > 0 && <button type="button" className="compare-bar"
-        onClick={() => setCompareOpen(true)}>비교하기 ({compared.length}/{MAX_COMPARED})</button>}
+        onClick={openCompare}>비교하기 ({compared.length}/{MAX_COMPARED})</button>}
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}

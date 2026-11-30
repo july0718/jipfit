@@ -28,6 +28,7 @@ thead th { color:var(--muted); font-size:12px; }
 .panel-head { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); }
 .brand { font-size:22px; font-weight:900; color:var(--accent); }
 .panel-title { flex:1; font-weight:700; }
+.sheet-toggle { display:none; padding:4px 8px; font-size:12px; }
 .panel-body { position:relative; flex:1; min-height:0; }
 /* Hidden views stay laid out, so each keeps its scroll position. */
 .panel-view { position:absolute; inset:0; overflow:auto; padding:12px 14px 28px; }
@@ -160,6 +161,7 @@ thead th { color:var(--muted); font-size:12px; }
 .forecast-table td span { display:block; }
 .forecast-table td small { display:block; font-size:11px; font-weight:400; color:var(--muted); }
 .forecast-empty, .forecast-loading { margin:0; font-size:13px; }
+.past-error-line { margin:0; font-size:12px; color:var(--muted); }
 .forecast-meta { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
 .link-button { border:0; background:none; padding:2px 0; color:var(--accent); font-size:12px; font-weight:700; text-decoration:underline; }
 .model-version { font-size:11px; margin-top:-6px; }
@@ -248,6 +250,8 @@ thead th { color:var(--muted); font-size:12px; }
 .compare-dialog td, .compare-dialog thead th { min-width:8rem; }
 .comparison-legend { display:flex; flex-wrap:wrap; gap:.4rem 1rem; padding:0; list-style:none; }
 .comparison-legend span { display:inline-block; width:.75rem; height:.75rem; margin-right:.4rem; border-radius:50%; }
+.comparison-chart-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
+.axis-toggle { display:flex; gap:4px; }
 
 /* Performance */
 .performance-dialog { width:min(900px,94vw); max-width:94vw; max-height:88vh; padding:clamp(14px,3vw,30px); border:0; border-radius:14px; color:var(--ink); }
@@ -282,4 +286,13 @@ thead th { color:var(--muted); font-size:12px; }
   .search-kind { padding:2px 7px; }
   .region-popup, .filter-popup { width:100%; }
   .region-popup { height:min(420px,calc(100dvh - 90px)); }
+}
+
+/* Mobile bottom sheet (< 768px): peek 32vh / full 88vh while keeping the map interactive */
+@media (max-width:767px) {
+  .sheet-toggle { display:inline-flex; align-items:center; }
+  .side-panel { transition:flex-basis .18s ease, height .18s ease; }
+  .side-panel.sheet-peek { flex:0 0 32vh; height:32vh; }
+  .side-panel.sheet-full { flex:0 0 88vh; height:88vh; }
+  .side-panel.closed { height:32vh; }
 }

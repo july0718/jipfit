@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import { ForecastTimeline } from "./PriceCharts";
 import { readTrades } from "./staticData";
+import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
 import {
   formatArea,
@@ -102,7 +103,7 @@ function useTrades(complexId, areaGroup) {
   return { rows, error, retry: () => setAttempt(n => n + 1) };
 }
 
-function ForecastCard({ home, data, error, retry, lastSyncAt, onOpenPerformance }) {
+function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance }) {
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
 
@@ -112,6 +113,16 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, onOpenPerformance 
     : groups && groupKey !== "all"
       ? (groups.find(g => g.key === groupKey)?.forecasts || data.forecasts)
       : data.forecasts;
+
+  const refHorizon = data?.forecasts?.some(f => f.months === 6) ? 6 : data?.forecasts?.[0]?.months;
+  const mae = refHorizon != null ? pastError(report, refHorizon) : null;
+  const official = report?.backtest?.official;
+  const pastErrorText = mae != null
+    ? `${horizonLabel(refHorizon)} 예측 과거 평균오차 ${formatPp(mae)}` +
+      (official?.test_start && official?.test_end ? ` (${official.test_start}~${official.test_end})` : "")
+    : report
+      ? "과거 오차 집계 준비 중" + (report.live?.first_month ? ` · 실시간 추적 ${report.live.first_month}부터 기록` : "")
+      : null;
 
   return <section className="forecast-card" aria-label="매매가 예측">
     <div className="latest-trade-line">
@@ -168,6 +179,7 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, onOpenPerformance 
           </tr>)}</tbody>
         </table>
       </div>
+      {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
     </>}
 
     <div className="forecast-meta">
@@ -187,6 +199,7 @@ export default function ComplexDetail({
   onToggleCompare,
   showFacilities,
   setShowFacilities,
+  report,
   onOpenPerformance,
   favorite,
   onToggleFavorite,
@@ -263,7 +276,7 @@ export default function ComplexDetail({
     </div>
 
     <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
-      lastSyncAt={detail?.last_sync_at} onOpenPerformance={onOpenPerformance}/>
+      lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}/>
 
     <div className="range-bar" role="group" aria-label="조회 기간">
       {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"

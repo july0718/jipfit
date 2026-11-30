@@ -34,7 +34,7 @@ export default function Comparison({ items, months, setMonths, remove, close }) 
   const fields = [
     ["예측 기준월", d => d.forecast ? d.forecast.as_of : "—"],
     ["평형", d => groupPyeongLabel(d.item)],
-    ["전용면적군", d => d.item.area_group + "㎡군"],
+    ["전용면적군", d => "전용 " + d.item.area_group + "㎡군"],
     ["모델 대표면적", d => d.forecast ? d.forecast.representative_area + "㎡" : "—"],
     ["준공연도", d => {
       const built = d.item.built === undefined ? d.detail.built : d.item.built;

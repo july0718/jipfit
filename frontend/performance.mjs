@@ -19,6 +19,27 @@ export async function readReport(signal) {
   return response.json();
 }
 
+let cachedReport;
+export function readReportOnce() {
+  if (!cachedReport) {
+    cachedReport = readReport().catch(err => {
+      cachedReport = null;
+      throw err;
+    });
+  }
+  return cachedReport;
+}
+export function resetReportCache() {
+  cachedReport = null;
+}
+
+export function pastError(report, months) {
+  const rows = report?.backtest?.official?.by_horizon;
+  if (!Array.isArray(rows)) return null;
+  const hit = rows.find(row => Number(row.horizon) === Number(months) && row.model === "seoul");
+  return hit && !missing(hit.mae_pp) ? Number(hit.mae_pp) : null;
+}
+
 const missing = value => value === null || value === undefined || !Number.isFinite(Number(value));
 
 function oneDecimal(value) {

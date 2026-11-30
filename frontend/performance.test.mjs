@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker from "./_worker.js";
 import {
   DEFAULT_SORT, districtRows, formatCount, formatPercent, formatPp, hasLiveResults, liveStatus, monthNumber,
-  nextSort, readReport, sortRows, summaryRows, trendChart, trendTable
+  nextSort, pastError, readReport, readReportOnce, resetReportCache, sortRows, summaryRows, trendChart, trendTable
 } from "./performance.mjs";
 
 const metric = (horizon, model, extra = {}) => ({
@@ -124,4 +124,32 @@ test("the public worker forwards only reads of the performance report", async t 
   assert.equal((await ask("GET")).status, 200);
   assert.equal((await ask("POST")).status, 405);
   assert.deepEqual(seen, ["https://api.example.test/api/performance"]);
+});
+
+test("readReportOnce caches one session request and pastError reads official seoul mae_pp", async t => {
+  resetReportCache();
+  let calls = 0;
+  const payload = {
+    backtest: {
+      official: {
+        by_horizon: [
+          metric(3, "seoul", {mae_pp: 4.2}),
+          metric(6, "flat", {mae_pp: 12.1}),
+          metric(6, "seoul", {mae_pp: 5.8})
+        ]
+      }
+    }
+  };
+  t.mock.method(globalThis, "fetch", async () => {
+    calls += 1;
+    return Response.json(payload);
+  });
+  const first = await readReportOnce();
+  const second = await readReportOnce();
+  assert.equal(calls, 1);
+  assert.equal(first, second);
+  assert.equal(pastError(first, 6), 5.8);
+  assert.equal(pastError(first, 12), null);
+  assert.equal(pastError({backtest: {official: null}}, 6), null);
+  resetReportCache();
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { readStaticReference, referenceBandPoints } from "./forecastReference.mjs";
-import { formatChange, formatEok, formatWon, horizonLabel, targetMonth } from "./display.mjs";
+import { formatChange, formatEok, formatWon, groupPyeongLabel, horizonLabel, targetMonth } from "./display.mjs";
 
 function monthNum(ym) {
   const [year, month] = ym.split("-").map(Number);
@@ -187,35 +187,81 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
 const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
 
 function comparedSeries(column) {
+  const history = monthlyPrices(column.data?.trades || []);
+  const fc = column.data?.forecast;
+  const future = fc && Number(fc.reference_price_manwon) > 0 ? [
+    {time: monthNum(fc.as_of), price: Number(fc.reference_price_manwon), label: fc.as_of, isBase: true},
+    ...fc.forecasts.map(f => ({
+      time: monthNum(fc.as_of) + Number(f.months),
+      price: Number(f.price_manwon),
+      label: targetMonth(fc.as_of, f.months),
+      horizon: horizonLabel(f.months),
+      returnPercent: f.return_percent
+    }))
+  ] : [];
+  const basePrice = history[0]?.price || future[0]?.price || null;
   return {
-    label: column.item.name + " " + column.item.area_group + "㎡군",
-    points: monthlyPrices(column.data?.trades || [])
+    label: column.item.name + " " + groupPyeongLabel(column.item),
+    history,
+    future,
+    basePrice
   };
 }
 
 export function ComparisonChart({ columns }) {
+  const [mode, setMode] = useState("price");
   const series = columns.map(comparedSeries);
-  const points = series.flatMap(s => s.points);
-  if (!points.length) return null;
-  const times = points.map(p => p.time);
-  const prices = points.map(p => p.price / 10000);
+  const allPoints = series.flatMap(s => [...s.history, ...s.future]);
+  if (!allPoints.length) return null;
+  const times = allPoints.map(p => p.time);
+  const yVal = (p, base) => mode === "rate"
+    ? (base ? (p.price / base - 1) * 100 : 0)
+    : p.price / 10000;
+  const values = series.flatMap(s => [...s.history, ...s.future].map(p => yVal(p, s.basePrice)));
   const first = Math.min(...times), last = Math.max(...times);
-  const min = Math.min(...prices), max = Math.max(...prices);
-  const margin = Math.max((max - min) * 0.08, 0.02);
-  const low = Math.max(0, min - margin), high = max + margin;
+  const min = Math.min(...values), max = Math.max(...values);
+  const margin = Math.max((max - min) * 0.08, mode === "rate" ? 1 : 0.02);
+  const low = mode === "rate" ? min - margin : Math.max(0, min - margin), high = max + margin;
   const x = t => first === last ? 300 : 60 + (t - first) * 480 / (last - first);
   const y = v => 150 - (v - low) * 132 / (high - low);
-  return <figure className="price-chart"><figcaption>단지별 월간 실거래가 중앙값 (억 원)</figcaption>
-    <svg viewBox="0 0 594 180" role="img" aria-label="같은 기간과 가격축으로 비교한 월별 실거래가">
+  const formatY = v => mode === "rate" ? v.toFixed(1) + "%" : v.toFixed(2);
+  return <figure className="price-chart comparison-chart">
+    <div className="comparison-chart-head">
+      <figcaption>단지별 실거래 추이 및 예측 ({mode === "rate" ? "첫 거래월 대비 변동률 %" : "억 원"})</figcaption>
+      <div className="axis-toggle" role="group" aria-label="세로축 단위">
+        <button type="button" className="chip" aria-pressed={mode === "price"}
+          onClick={() => setMode("price")}>가격(억)</button>
+        <button type="button" className="chip" aria-pressed={mode === "rate"}
+          onClick={() => setMode("rate")}>변동률(%)</button>
+      </div>
+    </div>
+    <svg viewBox="0 0 594 180" role="img" aria-label="같은 기간과 축으로 비교한 월별 실거래가와 예측">
       {[low, (low + high) / 2, high].map(v => <g key={v}><line x1="60" x2="540" y1={y(v)} y2={y(v)} stroke="#d5dfdd"/>
-        <text x="53" y={y(v) + 4} textAnchor="end">{v.toFixed(2)}</text></g>)}
+        <text x="53" y={y(v) + 4} textAnchor="end">{formatY(v)}</text></g>)}
       {Array.from(new Set([first, last])).map(t => <text key={t} x={x(t)} y="173" textAnchor="middle">{monthLabel(t)}</text>)}
-      {series.map(({label, points}, i) => <g key={label + i} fill={colors[i]}>{points.map((p, j) => <g key={p.time}>
-        {j > 0 && p.time - points[j - 1].time <= 3 && <line x1={x(points[j - 1].time)} y1={y(points[j - 1].price / 10000)}
-          x2={x(p.time)} y2={y(p.price / 10000)} stroke={colors[i]}/>}
-        <circle cx={x(p.time)} cy={y(p.price / 10000)} r="3"><title>{label} · {p.label} · {p.price.toLocaleString("ko-KR")}만 원</title></circle>
-      </g>)}</g>)}
-    </svg><ul className="comparison-legend">{series.map(({label, points}, i) => <li key={i}>
-      <span style={{background: colors[i]}}/>{label}{!points.length && (columns[i].data ? " · 자료 없음" : " · 조회 중")}
-    </li>)}</ul></figure>;
+      {series.map(({label, history, future, basePrice}, i) => <g key={label + i} fill={colors[i]}>
+        {history.map((p, j) => <g key={"h-" + p.time}>
+          {j > 0 && p.time - history[j - 1].time <= 3 && <line
+            x1={x(history[j - 1].time)} y1={y(yVal(history[j - 1], basePrice))}
+            x2={x(p.time)} y2={y(yVal(p, basePrice))} stroke={colors[i]} strokeWidth="1.6"/>}
+          <circle cx={x(p.time)} cy={y(yVal(p, basePrice))} r="2.8">
+            <title>{label} · {p.label} · {formatWon(p.price)}{mode === "rate" ? ` (${formatChange(yVal(p, basePrice))})` : ""}</title>
+          </circle>
+        </g>)}
+        {future.map((p, j) => <g key={"f-" + p.time}>
+          {j > 0 && <line
+            x1={x(future[j - 1].time)} y1={y(yVal(future[j - 1], basePrice))}
+            x2={x(p.time)} y2={y(yVal(p, basePrice))} stroke={colors[i]} strokeWidth="2" strokeDasharray="5 4"/>}
+          <circle cx={x(p.time)} cy={y(yVal(p, basePrice))} r={p.isBase ? "2.5" : "3.5"}
+            fill={p.isBase ? "#fff" : colors[i]} stroke={colors[i]} strokeWidth="1.5">
+            <title>{label} · {p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · {formatWon(p.price)}</title>
+          </circle>
+        </g>)}
+      </g>)}
+    </svg><ul className="comparison-legend">{series.map(({label, history, future}, i) => <li key={i}>
+      <span style={{background: colors[i]}}/>{label}
+      {!history.length && !future.length && (columns[i].data ? " · 자료 없음" : " · 조회 중")}
+    </li>)}</ul>
+    <small>실선은 월별 실거래 중앙값, 점선은 모델 기준가에서 각 기간 예측가까지의 추이입니다.</small>
+  </figure>;
 }
