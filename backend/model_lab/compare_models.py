@@ -93,6 +93,9 @@ def score_rows(frame, predictions, fold, *, horizons=HORIZONS, panel_asof=None, 
                candidate_quantiles=None):
     """One error per scored row, horizon and model; and per horizon the rows left out.
 
+    Besides the error columns every row carries complex_id, area_group, dong, count12 and the log-return
+    ``y`` and ``prediction`` (used by predictions.parquet and the decomposition; no CSV table groups on them).
+
     A row is scored when its target is known by the effective as-of month and every model gives a finite value.
     """
     short_asof = pd.Period(fold.asof, freq="M")
@@ -103,6 +106,8 @@ def score_rows(frame, predictions, fold, *, horizons=HORIZONS, panel_asof=None, 
     predictions = {**predictions, "flat": np.zeros((len(frame), len(horizons)))}
     if drift_rate is not None:
         predictions["drift"] = np.tile(np.array([drift_rate * int(h) for h in horizons], dtype=float), (len(frame), 1))
+    identity = {column: (frame[column].to_numpy() if column in frame else np.full(len(frame), None, dtype=object))
+                for column in ("complex_id", "area_group", "dong")}
     parts, excluded = [], {}
     for j, horizon in enumerate(horizons):
         h_int = int(horizon)
@@ -145,6 +150,8 @@ def score_rows(frame, predictions, fold, *, horizons=HORIZONS, panel_asof=None, 
                 "fold": fold.name, "horizon": h_int, "model": name,
                 "district": frame.district.to_numpy()[scored], "month": frame.month.to_numpy()[scored],
                 "count12_bin": bins[scored],
+                **{column: values[scored] for column, values in identity.items()},
+                "count12": count12[scored], "y": y[scored], "prediction": prediction[scored, j],
                 **{band: frame[band].to_numpy()[scored]
                    for band in ("price_band", "last_trade_band", "built_band")},
                 "error": predicted - actual, "cagr_error": predicted_cagr - actual_cagr,
@@ -255,12 +262,47 @@ def metric_tables(rows):
     return tables
 
 
+def fold_bias_mean(summary, model, horizon, names):
+    """Mean over the named folds of the per-fold |Bias| of a model at one horizon; None without folds."""
+    values = [abs(float(summary.loc[(name, horizon, model)].bias_pp)) for name in names
+              if (name, horizon, model) in summary.index]
+    return float(np.mean(values)) if values else None
+
+
+def selection_names(summary, folds=None):
+    """Names of the selection folds (of ``folds`` if given) that the summary holds."""
+    wanted = {fold.name for fold in ALL_FOLDS if fold.role == SELECTION}
+    if folds is not None:
+        wanted &= {fold.name for fold in folds}
+    present = set(summary.index.get_level_values("fold"))
+    return [fold.name for fold in ALL_FOLDS if fold.name in wanted and fold.name in present]
+
+
+def regression_bias(summary, horizons=(3, 6, 12)):
+    """{horizon: {fold, baseline, candidate, change_pp}}: the regression fold's Bias per horizon (reported, not
+    judged). ``change_pp`` is the candidate Bias minus the baseline Bias (signed)."""
+    out = {}
+    for fold in ALL_FOLDS:
+        if fold.role != REGRESSION:
+            continue
+        for horizon in horizons:
+            key = (fold.name, int(horizon))
+            if (*key, "candidate") in summary.index and (*key, "baseline") in summary.index:
+                base = float(summary.loc[(*key, "baseline")].bias_pp)
+                cand = float(summary.loc[(*key, "candidate")].bias_pp)
+                out[str(int(horizon))] = {"fold": fold.name, "baseline": base, "candidate": cand,
+                                          "change_pp": cand - base}
+    return out
+
+
 def judge(tables, *, horizons=HORIZONS, folds=None):
-    """The verdict fixed before looking (§13-1, plan-long-horizon §3-3):
+    """The verdict fixed before looking (§13-1, plan-long-horizon §3-3, plan-model-env §4-1):
     Short horizons (3, 6, 12m):
-      1. pooled selection folds: every horizon's MAE and |Bias| are no worse than baseline;
+      1. selection folds: every horizon's pooled MAE is no worse than baseline, and the mean over the selection
+         folds of the per-fold |Bias| is no worse than baseline's (the pooled |Bias| is reported, not judged);
       2. each selection fold: no horizon's MAE is worse by more than 0.5%p;
-      3. the regression fold: the same 0.5%p limit.
+      3. the regression fold: the same 0.5%p limit; its Bias change per horizon is reported (regression_bias),
+         not judged.
     Mid/long horizons (24, 36, 48, 60m, when present):
       4. pooled selection: candidate MAE <= baseline, flat, and drift; |cagr_bias_pp| <= 2.5%p/yr;
       5. each mature selection fold: cagr_mae worsening <= 0.75%p/yr;
@@ -268,15 +310,22 @@ def judge(tables, *, horizons=HORIZONS, folds=None):
     """
     folds = list(folds_for_horizons(horizons)) if folds is None else list(folds)
     summary = tables["summary"].set_index(["fold", "horizon", "model"])
-    combined, limits = {}, []
+    combined, limits, bias_report = {}, [], {}
     short_h = [int(h) for h in horizons if int(h) <= 12]
     long_h = [int(h) for h in horizons if int(h) > 12]
+    names = selection_names(summary, folds)
 
     for horizon in short_h:
         candidate = summary.loc[(COMBINED, horizon, "candidate")]
         baseline = summary.loc[(COMBINED, horizon, "baseline")]
+        cand_mean = fold_bias_mean(summary, "candidate", horizon, names)
+        base_mean = fold_bias_mean(summary, "baseline", horizon, names)
         combined[str(horizon)] = {"mae_ok": bool(candidate.mae_pp <= baseline.mae_pp),
-                                  "bias_ok": bool(abs(candidate.bias_pp) <= abs(baseline.bias_pp))}
+                                  "bias_ok": bool(cand_mean is not None and cand_mean <= base_mean)}
+        bias_report[str(horizon)] = {
+            "fold_mean_abs_bias_baseline": base_mean, "fold_mean_abs_bias_candidate": cand_mean,
+            "pooled_abs_bias_baseline": abs(float(baseline.bias_pp)),
+            "pooled_abs_bias_candidate": abs(float(candidate.bias_pp))}
     for fold in folds:
         for horizon in short_h:
             if (fold.name, horizon, "candidate") not in summary.index:
@@ -332,6 +381,7 @@ def judge(tables, *, horizons=HORIZONS, folds=None):
     worse = [{"district": code, "horizon": int(horizon), "mae_change_pp": float(value)}
              for (code, horizon), value in change[change > DISTRICT_ALERT_PP].items()]
     return {"passed": all(rules.values()), "rules": rules, "combined": combined, "folds": limits,
+            "selection_bias": bias_report, "regression_bias": regression_bias(summary, short_h),
             "worse_districts": worse}
 
 
@@ -342,14 +392,65 @@ def json_records(table):
 
 
 def headline(tables):
-    """The report's first line: how the 12-month |Bias| changed, the improvement sought first."""
+    """The report's first line: the 12-month per-fold |Bias| mean (the judged figure), then the MAE changes."""
     summary = tables["summary"].set_index(["fold", "horizon", "model"])
     present = list(dict.fromkeys(tables["summary"].fold))
-    fold = COMBINED if COMBINED in present else present[0]
-    scope = "선정 회차 합산" if fold == COMBINED else fold
-    before = abs(summary.loc[(fold, 12, "baseline")].bias_pp)
-    after = abs(summary.loc[(fold, 12, "candidate")].bias_pp)
-    return f"12개월 |Bias| ({scope}): 기준 {before:.3f}%p → 후보 {after:.3f}%p (변화 {after - before:+.3f}%p)"
+    names = selection_names(summary) or [name for name in present if name != COMBINED]
+    parts = []
+    before = fold_bias_mean(summary, "baseline", 12, names)
+    after = fold_bias_mean(summary, "candidate", 12, names)
+    if before is not None and after is not None:
+        parts.append(f"12개월 회차별 |Bias| 평균: 기준 {before:.3f}%p → 후보 {after:.3f}%p")
+
+    def mae_change(fold):
+        changes = [f"{summary.loc[(fold, h, 'candidate')].mae_pp - summary.loc[(fold, h, 'baseline')].mae_pp:+.2f}"
+                   for h in (3, 6, 12) if (fold, h, "candidate") in summary.index]
+        return "/".join(changes) if len(changes) == 3 else None
+
+    pooled = mae_change(COMBINED)
+    if pooled:
+        parts.append(f"선정 합산 MAE 3/6/12: Δ{pooled}%p")
+    regression = mae_change("F2025")
+    if regression:
+        parts.append(f"F2025 MAE Δ{regression}%p")
+    return " · ".join(parts)
+
+
+def decomposition_table(rows):
+    """Per fold, horizon and model: n, MAE, Bias and how much of the squared error is common to a group.
+
+    ``share_district_month`` / ``share_seoul_month``: the part of the sum of squared errors that the (district x
+    month) / (month) group means explain; ``mae_left_*``: the MAE once those means are removed (an oracle bound).
+    Same definition as jipfit-model-lab/experiments/m0_decompose.py."""
+    out = []
+    for (fold, horizon, model), group in rows.groupby(["fold", "horizon", "model"], sort=False):
+        error = group.error.to_numpy(float)
+        sse = float((error ** 2).sum())
+        item = {"fold": fold, "horizon": int(horizon), "model": model, "n": int(len(group)),
+                "mae_pp": float(np.abs(error).mean()), "bias_pp": float(error.mean())}
+        for label, keys in (("district_month", ["district", "month"]), ("seoul_month", ["month"])):
+            mean = group.groupby(keys).error.transform("mean").to_numpy(float)
+            item[f"share_{label}"] = float((mean ** 2).sum() / sse) if sse > 0 else float("nan")
+            item[f"mae_left_{label}"] = float(np.abs(error - mean).mean())
+        out.append(item)
+    return pd.DataFrame(out)
+
+
+def selection_common_share(decomposition, folds=None):
+    """{horizon: {model: mean over the selection folds of share_district_month}}."""
+    names = {fold.name for fold in ALL_FOLDS if fold.role == SELECTION}
+    if folds is not None:
+        names &= set(folds)
+    table = decomposition[decomposition.fold.isin(names)]
+    grouped = table.groupby(["horizon", "model"]).share_district_month.mean()
+    result = {}
+    for (horizon, model), value in grouped.items():
+        result.setdefault(str(int(horizon)), {})[model] = float(value) if np.isfinite(value) else None
+    return result
+
+
+PREDICTION_COLUMNS = ("fold", "horizon", "model", "complex_id", "area_group", "month", "district", "dong",
+                      "count12", "y", "prediction")
 
 
 def reproduction(manifest, rows_by_fold):
@@ -414,8 +515,10 @@ def append_ledger(path, row):
 
 
 def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_path=None, ledger=LEDGER,
-            include_sparse=False):
-    """Write the CSVs and report.json into ``output``; return the report."""
+            include_sparse=False, save_predictions=False):
+    """Write the CSVs and report.json into ``output``; return the report.
+
+    decomposition.csv is always written; predictions.parquet (every scored row, log returns) only on request."""
     folds = select_folds(folds) if isinstance(folds, str) else list(folds)
     output = Path(output)
     if (output / "report.json").exists():
@@ -470,6 +573,7 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
                                     "모든 모델의 비교에서 제외")
     scored = pd.concat(rows_by_fold.values(), ignore_index=True)
     tables = metric_tables(scored)
+    decomposition = decomposition_table(scored)
     prices = {"price": price_table(scored), "price_by_band": price_table(scored, ("price_band",))}
 
     used = [name for name in first["model"].features if name in extras.missing]
@@ -508,6 +612,8 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
            for side, artifacts in sides.items()},
         "candidate_digest": digest(sides["candidate"]),
         "metrics": json_records(tables["summary"]), "rows": excluded, "verdict": verdict,
+        "regression_bias": regression_bias(tables["summary"].set_index(["fold", "horizon", "model"])),
+        "selection_common_share": selection_common_share(decomposition, {fold.name for fold in folds}),
         "baseline_reproduction": repeated, "warnings": warnings,
     }
     output.mkdir(parents=True, exist_ok=True)
@@ -516,6 +622,13 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         tables["sparse"] = sparse_table(pd.concat(sparse, ignore_index=True))
     for name, table in tables.items():
         table.to_csv(output / f"{name}.csv", index=False)
+    decomposition.to_csv(output / "decomposition.csv", index=False)
+    if save_predictions:
+        stored = scored.loc[:, list(PREDICTION_COLUMNS)].assign(month=lambda r: r.month.astype(str))
+        for column in ("complex_id", "area_group", "dong"):
+            stored[column] = stored[column].map(
+                lambda v: None if v is None or (isinstance(v, float) and np.isnan(v)) else str(v))
+        stored.to_parquet(output / "predictions.parquet", index=False)
     write_json(output / "report.json", report)
     result = "-" if verdict is None else "pass" if verdict["passed"] else "fail"
     append_ledger(ledger, {"run_at": report["run_at"], "candidate_sha256": report["candidate_digest"],
@@ -533,10 +646,13 @@ def main(argv=None):
     parser.add_argument("--extra-features", type=Path)
     parser.add_argument("--include-sparse", action="store_true",
                         help="Also report the sparsely traded rows (sparse.csv); never judged")
+    parser.add_argument("--save-predictions", action="store_true",
+                        help="Also write predictions.parquet (one row per fold, horizon, model, scored row)")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     report = compare(args.panel, args.folds, args.baseline_dir, args.candidate_dir, args.output,
-                     args.extra_features, ledger=LEDGER, include_sparse=args.include_sparse)
+                     args.extra_features, ledger=LEDGER, include_sparse=args.include_sparse,
+                     save_predictions=args.save_predictions)
     print(report["headline"])
     print(pd.DataFrame(report["metrics"]).round(3).to_string(index=False))
     for warning in report["warnings"]:

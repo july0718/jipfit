@@ -202,7 +202,15 @@ class ScoreTests(unittest.TestCase):
 
         self.assertEqual(rules(), [])               # Equal counts as not worse.
         self.assertEqual(rules(("selection", 6, "mae_pp", 1.0001)), ["selection_combined"])
-        self.assertEqual(rules(("selection", 12, "bias_pp", -0.51)), ["selection_combined"])
+        # Bias is judged as the mean over the selection folds of the per-fold |Bias|, not on the pooled value.
+        self.assertEqual(rules(("selection", 12, "bias_pp", -9.0)), [])      # Pooled worse, folds equal.
+        folds_better = [(f"F{year}", 12, "bias_pp", 0.1 if year % 2 else -0.1) for year in range(2021, 2025)]
+        self.assertEqual(rules(*folds_better, ("selection", 12, "bias_pp", 9.0)), [])   # Folds better, pooled worse.
+        self.assertEqual(rules(("F2021", 12, "bias_pp", 3.0)), ["selection_combined"])  # Pooled fine, one fold bad.
+        self.assertEqual(rules(("F2021", 12, "bias_pp", 1.5), ("F2022", 12, "bias_pp", -0.1),
+                               ("F2023", 12, "bias_pp", -0.1), ("F2024", 12, "bias_pp", -0.1)), [])   # 0.45 <= 0.5
+        self.assertEqual(rules(("F2021", 3, "bias_pp", 1.0), ("F2022", 3, "bias_pp", 0.1),
+                               ("F2023", 3, "bias_pp", 0.2), ("F2024", 3, "bias_pp", 0.3)), [])  # 0.4 <= 0.5
         self.assertEqual(rules(("F2022", 3, "mae_pp", 1.5)), [])
         self.assertEqual(rules(("F2022", 3, "mae_pp", 1.51)), ["selection_folds"])
         self.assertEqual(rules(("F2025", 12, "mae_pp", 1.51)), ["regression_fold"])
@@ -212,8 +220,56 @@ class ScoreTests(unittest.TestCase):
         self.assertTrue(worse["passed"])            # Reported, not judged.
         self.assertEqual(worse["worse_districts"][0]["district"], "11215")
         self.assertEqual(judge(summary_tables())["worse_districts"], [])
-        self.assertEqual(headline(summary_tables([("selection", 12, "bias_pp", 0.25)])),
-                         "12개월 |Bias| (선정 회차 합산): 기준 0.500%p → 후보 0.250%p (변화 -0.250%p)")
+        # The regression fold's Bias change is reported per horizon.
+        reported = judge(summary_tables([("F2025", 12, "bias_pp", 9.0)]))
+        self.assertEqual(reported["regression_bias"]["12"], {"fold": "F2025", "baseline": -0.5, "candidate": 9.0,
+                                                             "change_pp": 9.5})
+        self.assertEqual(sorted(reported["regression_bias"]), ["12", "3", "6"])
+        self.assertEqual(reported["selection_bias"]["12"]["fold_mean_abs_bias_baseline"], 0.5)
+        self.assertEqual(reported["selection_bias"]["12"]["pooled_abs_bias_candidate"], 0.5)
+        changes = [(f"F{year}", 12, "bias_pp", 0.25) for year in range(2021, 2025)]
+        changes += [("selection", 3, "mae_pp", 0.5), ("selection", 12, "mae_pp", 0.75), ("F2025", 12, "mae_pp", 1.5)]
+        self.assertEqual(headline(summary_tables(changes)),
+                         "12개월 회차별 |Bias| 평균: 기준 0.500%p → 후보 0.250%p · "
+                         "선정 합산 MAE 3/6/12: Δ-0.50/+0.00/-0.25%p · F2025 MAE Δ+0.00/+0.00/+0.50%p")
+
+
+@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
+class DecompositionTests(unittest.TestCase):
+    def test_common_components_of_the_squared_error(self):
+        from model_lab.compare_models import decomposition_table, score_rows, selection_common_share
+
+        # y = 0 and baseline growth log(1 + e/100), so the errors are exactly 10, 30, -20 and 0.
+        data = frame([("11215", "2025-04", 3, 0.0), ("11215", "2025-04", 3, 0.0),
+                      ("11680", "2025-04", 3, 0.0), ("11215", "2025-05", 3, 0.0)])
+        data = data.assign(complex_id=["a", "b", "c", "d"], dong=["x", "x", "y", "x"], area_group="59")
+        growth = np.tile(np.log1p(np.array([0.1, 0.3, -0.2, 0.0]))[:, None], (1, 3))
+        rows, _ = score_rows(data, {"baseline": growth}, BY_NAME["F2025"])
+        self.assertEqual(list(rows[(rows.model == "baseline") & (rows.horizon == 3)].complex_id),
+                         ["a", "b", "c", "d"])
+        table = decomposition_table(rows).set_index(["fold", "horizon", "model"])
+        found = table.loc[("F2025", 3, "baseline")]
+        self.assertEqual(found.n, 4)
+        self.assertAlmostEqual(found.mae_pp, 15.0)
+        self.assertAlmostEqual(found.bias_pp, 5.0)
+        # SSE 1400; (district x month) means 20, 20, -20, 0 -> 1200; month means 20/3 x3, 0 -> 400/3.
+        self.assertAlmostEqual(found.share_district_month, 1200 / 1400)
+        self.assertAlmostEqual(found.share_seoul_month, (400 / 3) / 1400)
+        self.assertAlmostEqual(found.mae_left_district_month, 5.0)     # |10-20|, |30-20|, 0, 0
+        self.assertAlmostEqual(found.mae_left_seoul_month,
+                               (abs(10 - 20 / 3) + abs(30 - 20 / 3) + abs(-20 - 20 / 3) + 0) / 4)
+        # The flat model (zero growth) is in the table too; the regression fold is not a selection fold.
+        self.assertIn(("F2025", 3, "flat"), table.index)
+        self.assertEqual(selection_common_share(decomposition_table(rows)), {})
+
+    def test_the_selection_mean_pools_nothing(self):
+        from model_lab.compare_models import selection_common_share
+
+        table = pd.DataFrame({"fold": ["F2021", "F2022", "F2025", "F2021"], "horizon": [3, 3, 3, 12],
+                              "model": ["candidate"] * 4, "share_district_month": [0.2, 0.6, 0.9, np.nan]})
+        found = selection_common_share(table)
+        self.assertAlmostEqual(found["3"]["candidate"], 0.4)
+        self.assertIsNone(found["12"]["candidate"])
 
 
 @unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
@@ -284,13 +340,19 @@ class CompareTests(unittest.TestCase):
         text = (self.directory / "report/report.json").read_text(encoding="utf-8")
         report = json.loads(text)
         self.assertEqual(list(report)[0], "headline")
-        self.assertIn("12개월 |Bias|", report["headline"])
+        self.assertIn("12개월 회차별 |Bias| 평균", report["headline"])
         self.assertEqual([item["recipe"] for item in report["candidate"].values()], ["far"] * 5)
         self.assertEqual(report["panel"]["sha256"],
                          json.loads((self.panel / "manifest.json").read_text())["files"]["panel.parquet"])
         self.assertEqual(sorted(p.name for p in (self.directory / "report").glob("*.csv")),
-                         ["built_band.csv", "count12.csv", "district.csv", "last_trade_band.csv", "month.csv",
-                          "price.csv", "price_band.csv", "price_by_band.csv", "summary.csv"])
+                         ["built_band.csv", "count12.csv", "decomposition.csv", "district.csv",
+                          "last_trade_band.csv", "month.csv", "price.csv", "price_band.csv", "price_by_band.csv",
+                          "summary.csv"])
+        self.assertFalse((self.directory / "report/predictions.parquet").exists())
+        self.assertEqual(sorted(report["regression_bias"]), ["12", "3", "6"])
+        self.assertEqual(sorted(report["verdict"]["regression_bias"]), ["12", "3", "6"])
+        self.assertEqual(sorted(report["selection_common_share"]), ["12", "3", "6"])
+        self.assertEqual(sorted(report["selection_common_share"]["3"]), ["baseline", "candidate", "drift", "flat"])
         summary = pd.read_csv(self.directory / "report/summary.csv")
         self.assertEqual(sorted(summary.fold.unique()), [*(f.name for f in FOLDS), "selection"])
         self.assertTrue(any("다른 패널" in warning for warning in report["warnings"]))
@@ -303,6 +365,31 @@ class CompareTests(unittest.TestCase):
         self.assertNotEqual(first["candidate_digest"], second["candidate_digest"])
         with self.assertRaisesRegex(ValueError, "already holds a report"):
             self.compare(candidate)
+
+    def test_predictions_are_saved_only_on_request_and_decomposition_always(self):
+        from model_lab.compare_models import PREDICTION_COLUMNS, compare
+
+        candidate = stub_folds(self.directory / "shift", "shift", Shifted(0.02))
+        report = compare(self.panel, "all", self.baseline, candidate, self.directory / "with",
+                         ledger=self.ledger, save_predictions=True)
+        saved = pd.read_parquet(self.directory / "with/predictions.parquet")
+        self.assertEqual(list(saved.columns), list(PREDICTION_COLUMNS))
+        self.assertEqual(list(PREDICTION_COLUMNS), ["fold", "horizon", "model", "complex_id", "area_group",
+                                                    "month", "district", "dong", "count12", "y", "prediction"])
+        self.assertEqual(set(saved.model), {"baseline", "candidate", "flat", "drift"})
+        self.assertEqual(set(saved.fold), {fold.name for fold in FOLDS})
+        chosen = saved[saved.model == "candidate"]
+        np.testing.assert_allclose(chosen.prediction, 0.02)      # Log-return units.
+        decomposition = pd.read_csv(self.directory / "with/decomposition.csv")
+        self.assertEqual(list(decomposition.columns), [
+            "fold", "horizon", "model", "n", "mae_pp", "bias_pp", "share_district_month", "mae_left_district_month",
+            "share_seoul_month", "mae_left_seoul_month"])
+        counts = saved.groupby(["fold", "horizon", "model"]).size()
+        summary = pd.read_csv(self.directory / "with/summary.csv").set_index(["fold", "horizon", "model"])
+        for _, row in decomposition.iterrows():
+            self.assertEqual(row.n, counts[(row.fold, row.horizon, row.model)])
+            self.assertAlmostEqual(row.mae_pp, summary.loc[(row.fold, row.horizon, row.model)].mae_pp)
+        json.dumps(report["selection_common_share"], allow_nan=False)
 
     def test_sparse_rows_are_reported_apart_and_never_judged(self):
         from model_lab.panel import load_panel
