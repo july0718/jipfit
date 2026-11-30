@@ -34,6 +34,7 @@ FIRST_MONTH = pd.Period("2011-01", freq="M")
 PAGE_SIZE = 1000
 QUOTA_CODE = "22"       # LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR
 RATE_PER_SECOND = 2
+MAX_NO_AREA = 10        # Contracts without an area tolerated in a small district-month.
 LOCK = 1121509          # One collection or linking at a time (1121508 is the supply sync's).
 TABLES_SQL = (
     """CREATE TABLE IF NOT EXISTS rent_trades (
@@ -86,6 +87,12 @@ def parse_row(item, district, month):
             row.get("contractType") or None, json.dumps(row, ensure_ascii=False))
 
 
+def lacks_area(item):
+    """The API sends a few contracts with an empty area element. A missing element is an unexpected shape."""
+    node = item.find("excluUseAr")
+    return node is not None and not (node.text or "").strip()
+
+
 def parse_page(content):
     """(items, total count) of one response page."""
     root = ET.fromstring(content)
@@ -125,15 +132,22 @@ class Client:
             raise RentResponseError(f"MOLIT rent request failed ({type(exc).__name__})") from None
 
     def month(self, district, month):
-        """Every row of one district and contract month (YYYYMM)."""
-        rows, number = [], 1
+        """Every row of one district and contract month (YYYYMM). A contract without an area cannot be used and
+        is left out; more than MAX_NO_AREA and 5% of a month means the answer changed, so the month fails."""
+        rows, seen, number = [], 0, 1
         while True:
             items, total = self.page(district, month, number)
-            rows.extend(parse_row(item, district, month) for item in items)
-            if len(rows) == total:
+            seen += len(items)
+            rows.extend(parse_row(item, district, month) for item in items if not lacks_area(item))
+            if seen == total:
+                skipped = seen - len(rows)
+                if skipped > max(MAX_NO_AREA, seen // 20):
+                    raise RentResponseError(f"Unreadable rent rows: {skipped} of {seen} have no area")
+                if skipped:
+                    print(f"{district} {month}: {skipped} contracts without an area left out", flush=True)
                 return rows
-            if not items or len(rows) > total:
-                raise RentResponseError(f"Inconsistent rent pages: {len(rows)} rows of {total}")
+            if not items or seen > total:
+                raise RentResponseError(f"Inconsistent rent pages: {seen} rows of {total}")
             number += 1
 
 

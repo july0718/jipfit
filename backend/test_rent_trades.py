@@ -96,6 +96,14 @@ class ReadingTests(unittest.TestCase):
         with self.assertRaisesRegex(self.module.RentResponseError, "Inconsistent"):
             self.month(Api(answer=page([], total=3)))
 
+    def test_a_contract_without_an_area_is_left_out(self):
+        with redirect_stdout(StringIO()) as output:
+            rows = self.month(Api(answer=page([item(day=1), item(day=2, area="")])))
+        self.assertEqual([row[4].day for row in rows], [1])
+        self.assertIn("1 contracts without an area", output.getvalue())
+        with self.assertRaisesRegex(self.module.RentResponseError, "have no area"):
+            self.month(Api(answer=page([item(area="")] * (self.module.MAX_NO_AREA + 1))))
+
     def test_quota_answers_stop_the_run(self):
         for api, limit in ((Api(fail_after=0), None),
                            (Api(answer=HTTPError(f"https://x?{KEY}", 429, "too many", {}, None)), None),
