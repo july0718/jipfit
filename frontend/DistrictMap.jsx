@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { DISTRICT_ZOOM, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
-import { markerGroup, markerPyeongLabel, formatEok } from "./display.mjs";
+import { changeTone, formatChange, formatEok, horizonLabel, markerGroup, markerPyeongLabel } from "./display.mjs";
 
 // Gwangjin, until the district bounds arrive.
 const START = {center: [37.5495, 127.086], zoom: 14};
@@ -41,16 +41,32 @@ export function loadMaps() {
 
 // One description per pin, shared by the Naver markers and the coordinate map.
 // `anchor` is the point of the pin, in its own pixels, that sits on the coordinate.
-function describePin(pin, selectedId, hoveredId) {
-  if (pin.district) return {className: "district-pin", lines: [["b", pin.district.name]],
-    title: pin.district.name + " 확대", anchor: [38, 17]};
+function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts} = {}) {
+  if (pin.district) {
+    const count = districtCounts?.[pin.district.name];
+    const lines = count != null
+      ? [["b", pin.district.name], ["small", count.toLocaleString("ko-KR") + "개 단지"]]
+      : [["b", pin.district.name]];
+    const title = count != null
+      ? `${pin.district.name} · ${count.toLocaleString("ko-KR")}개 단지 확대`
+      : pin.district.name + " 확대";
+    return {className: "district-pin" + (count != null ? " with-count" : ""), lines, title,
+      anchor: count != null ? [52, 22] : [38, 17]};
+  }
   const state = (pin.complex_id === selectedId ? " selected" : "") +
     (pin.complex_id === hoveredId || pin.ids?.includes(hoveredId) ? " hovered" : "");
   if (pin.count) return {className: "cluster-pin" + state, lines: [["b", pin.count + "개 단지"]],
     title: pin.count + "개 단지 확대", anchor: [40, 16]};
   const group = markerGroup(pin.groups);
   const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
-  return {className: "price-pin" + state, lines, title: lines.map(line => line[1]).join(" · "), anchor: [58, 66]};
+  const change = showBadges && group?.returns?.[horizon] != null ? Number(group.returns[horizon]) : null;
+  if (change != null) {
+    const tone = changeTone(change) || "flat";
+    const arrow = tone === "up" ? "▲ " : tone === "down" ? "▼ " : "";
+    lines.push(["em", `${horizonLabel(horizon)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
+  }
+  return {className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
+    title: lines.map(line => line[1]).join(" · "), anchor: [58, change != null ? 84 : 66]};
 }
 
 function element(tag, className, text) {
@@ -62,7 +78,7 @@ function element(tag, className, text) {
 
 function markerContent({className, lines}) {
   const card = element("div", className);
-  for (const [tag, text] of lines) card.appendChild(element(tag, "", text));
+  for (const [tag, text, cls] of lines) card.appendChild(element(tag, cls || "", text));
   return card.outerHTML;
 }
 
@@ -70,7 +86,7 @@ const facilityPlaces = facilities => [facilities?.station, ...(facilities?.schoo
 const facilityLabel = ([name, kind]) => name + " · " + kind;
 
 // The map stays mounted for the life of the page, so its position and zoom survive panel changes.
-function DistrictMap({ complexes, districts, selectedId, hoveredId, facilities, onSelect, onViewport, onReady }) {
+function DistrictMap({ complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, facilities, onSelect, onViewport, onReady }) {
   const box = useRef(null);
   const canvas = useRef(null);
   const instance = useRef(null);
@@ -83,7 +99,7 @@ function DistrictMap({ complexes, districts, selectedId, hoveredId, facilities, 
   viewRef.current = view;
   const target = useRef(null);
   const props = useRef(null);
-  props.current = {complexes, districts, selectedId, hoveredId, onSelect, onViewport};
+  props.current = {complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, onSelect, onViewport};
 
   // Movements requested by the parent. They also update the coordinate view, which takes over on failure.
   function apply(map, next) {
@@ -161,7 +177,7 @@ function DistrictMap({ complexes, districts, selectedId, hoveredId, facilities, 
       if (!window.naver?.maps) return;
       const bounds = map.getBounds();
       if (!bounds) return;
-      const {complexes, districts, selectedId, hoveredId, onViewport} = props.current;
+      const {complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, onViewport} = props.current;
       const sw = bounds.getSW(), ne = bounds.getNE(), center = map.getCenter(), zoom = map.getZoom();
       onViewport({bounds: [sw.lat(), sw.lng(), ne.lat(), ne.lng()], zoom, center: [center.lat(), center.lng()]});
       setView(previous => previous.zoom === zoom && previous.center[0] === center.lat() &&
@@ -177,7 +193,7 @@ function DistrictMap({ complexes, districts, selectedId, hoveredId, facilities, 
       }
       for (const pin of pins) {
         const id = pin.complex_id;
-        const description = describePin(pin, selectedId, hoveredId);
+        const description = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         const content = markerContent(description);
         const signature = JSON.stringify([pin.latitude, pin.longitude, content]);
         const existing = markers.get(id);
@@ -216,7 +232,7 @@ function DistrictMap({ complexes, districts, selectedId, hoveredId, facilities, 
     };
   }, [maps, failure]);
 
-  useEffect(() => { redraw.current?.(); }, [complexes, districts, selectedId, hoveredId]);
+  useEffect(() => { redraw.current?.(); }, [complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon]);
 
   useEffect(() => {
     if (!instance.current || !size[0] || !size[1]) return;
@@ -252,10 +268,10 @@ function DistrictMap({ complexes, districts, selectedId, hoveredId, facilities, 
     {failure ? <div className="coordinate-map" aria-label="단지 좌표 지도">
       <p className="map-status">좌표 지도 · {failure}</p>
       {pins.map(pin => {
-        const {className, lines, title} = describePin(pin, selectedId, hoveredId);
+        const {className, lines, title} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         return <button key={pin.complex_id} type="button" className={className} title={title}
           style={place(pin.latitude, pin.longitude)} onClick={() => open(pin, view.zoom)}>
-          {lines.map(([Tag, text]) => <Tag key={Tag}>{text}</Tag>)}</button>;
+          {lines.map(([Tag, text, cls], i) => <Tag key={Tag + i} className={cls}>{text}</Tag>)}</button>;
       })}
       {bounds && facilityPlaces(facilities).map((item, i) =>
         <span key={i} className="facility-marker" style={place(item[3], item[4])}>{facilityLabel(item)}</span>)}

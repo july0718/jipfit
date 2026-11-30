@@ -54,6 +54,7 @@ function App() {
   const [panel, setPanel] = useState({view: "list", open: true, sheet: "peek"});
   const [sort, setSort] = useState("count");
   const [horizon, setHorizon] = useState(6);
+  const [showBadges, setShowBadges] = useState(false);
   const [shown, setShown] = useState(LIST_STEP);
   const [hovered, setHovered] = useState(null);
   const [showFacilities, setShowFacilities] = useState(false);
@@ -284,6 +285,9 @@ function App() {
   }
 
   const allRows = useMemo(() => Object.values(rows).flat(), [rows]);
+  const districtCounts = useMemo(() => Object.fromEntries(
+    Object.keys(rows).map(name => [name, positionedComplexes(complexesOf(name) || []).length])
+  ), [rows, complexesOf]);
   const resolveHome = useCallback(async (id, area) => {
     const item = (await load(districtOf(id))).find(g => g.complex_id === id && (area == null || g.area_group === area));
     if (!item) throw new Error("저장한 단지 또는 면적군을 찾을 수 없습니다.");
@@ -319,7 +323,8 @@ function App() {
             <ComplexList items={listed} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
               zoomedOut={zoomedOut} loading={listLoading}
               error={listError} retry={() => setAttempt(n => n + 1)} sort={sort} setSort={setSort}
-              horizon={horizon} horizons={horizons} setHorizon={setHorizon} selectedId={selection?.complexId}
+              horizon={horizon} horizons={horizons} setHorizon={setHorizon}
+              showBadges={showBadges} setShowBadges={setShowBadges} selectedId={selection?.complexId}
               onSelect={selectComplex} onHover={setHovered}/>
           </div>
           {selection && <div key={selection.complexId} className={paneClass("detail")}>
@@ -345,7 +350,8 @@ function App() {
       </div>
     </aside>
     <main className="map-area">
-      <DistrictMap complexes={mapped} districts={districts} selectedId={selection?.complexId} hoveredId={hovered}
+      <DistrictMap complexes={mapped} districts={districts} districtCounts={districtCounts}
+        selectedId={selection?.complexId} hoveredId={hovered} showBadges={showBadges} horizon={horizon}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>
       <div className="map-overlay">

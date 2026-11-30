@@ -20,7 +20,7 @@ export function sortComplexes(items, sort, horizon) {
 }
 
 function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, sort, setSort, horizon, horizons,
-  setHorizon, selectedId, onSelect, onHover }) {
+  setHorizon, showBadges, setShowBadges, selectedId, onSelect, onHover }) {
   return <section className="complex-list" aria-label="단지 목록">
     <div className="list-head">
       <div className="list-head-row">
@@ -31,8 +31,11 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
       <div className="list-controls">
         <label>정렬<select value={sort} onChange={e => setSort(e.target.value)}>
           {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        {sort === "return" && <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
-          {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
+        {(sort === "return" || showBadges) && horizons.length > 0 &&
+          <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
+            {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
+        <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
+          onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
       </div>
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}

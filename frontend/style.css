@@ -195,17 +195,25 @@ thead th { color:var(--muted); font-size:12px; }
 .district-map { width:100%; height:100%; }
 .map-status { position:absolute; left:12px; bottom:8px; z-index:3; max-width:calc(100% - 24px); margin:0; padding:5px 10px; border-radius:6px; background:#fffffff0; font-size:12px; }
 .coordinate-map { position:absolute; inset:0; z-index:200; overflow:hidden; background-color:#eaf1ed; background-image:linear-gradient(#d6e2db 1px,transparent 1px),linear-gradient(90deg,#d6e2db 1px,transparent 1px); background-size:80px 80px; }
-.price-pin { position:relative; display:grid; grid-template-columns:100%; align-content:center; width:116px; height:60px; padding:2px 6px; border:1px solid #61716c; border-radius:8px; background:#fff; color:var(--ink); box-shadow:0 2px 5px #20372c30; text-align:center; line-height:1.2; cursor:pointer; }
+.price-pin { position:relative; display:grid; grid-template-columns:100%; align-content:center; width:116px; min-height:60px; padding:3px 6px; border:1px solid #61716c; border-radius:8px; background:#fff; color:var(--ink); box-shadow:0 2px 5px #20372c30; text-align:center; line-height:1.2; cursor:pointer; }
+.price-pin.has-badge { min-height:78px; }
 .price-pin::after { content:""; position:absolute; left:50%; bottom:-6px; width:10px; height:10px; border:solid inherit; border-color:inherit; border-width:0 1px 1px 0; background:inherit; transform:translateX(-50%) rotate(45deg); }
 .price-pin span { font-size:11px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .price-pin b { font-size:17px; }
 .price-pin small { font-size:11px; color:inherit; white-space:nowrap; }
+.pin-badge { display:inline-block; justify-self:center; margin-top:2px; padding:1px 5px; border-radius:8px; font-style:normal; font-size:10px; font-weight:700; white-space:nowrap; background:#eef2f0; color:var(--muted); }
+.pin-badge.up { background:#fdecef; color:var(--up); }
+.pin-badge.down { background:#eaf1fd; color:var(--down); }
+.pin-badge.flat { background:#eef2f0; color:var(--muted); }
 .price-pin.hovered { border:2px solid var(--accent); background:var(--accent-soft); }
 .price-pin.selected { background:var(--accent); border-color:var(--accent); color:#fff; }
 .cluster-pin, .district-pin { display:grid; place-items:center; width:80px; height:32px; padding:0; border-radius:16px; box-shadow:0 2px 5px #0005; white-space:nowrap; cursor:pointer; }
 .cluster-pin { background:var(--accent); color:#fff; border:2px solid #fff; font-size:13px; }
 .cluster-pin.hovered { background:var(--ink); }
 .district-pin { width:76px; height:34px; border:1px solid var(--accent); border-radius:17px; background:#fff; color:var(--ink); }
+.district-pin.with-count { width:auto; min-width:104px; height:auto; padding:4px 10px; line-height:1.2; }
+.district-pin small { font-size:11px; color:var(--muted); }
+.badge-toggle { font-size:13px; cursor:pointer; }
 .coordinate-map .price-pin { position:absolute; transform:translate(-50%,calc(-100% - 6px)); }
 .coordinate-map .cluster-pin, .coordinate-map .district-pin { position:absolute; transform:translate(-50%,-50%); }
 .coordinate-map .price-pin.selected { z-index:2; }
