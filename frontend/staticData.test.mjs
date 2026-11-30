@@ -10,7 +10,6 @@ import {
   isDemolitionConfirmed,
   isMapPositioned,
   positionedComplexes,
-  pricedGroup,
 } from "./mapData.js";
 
 const districts = [

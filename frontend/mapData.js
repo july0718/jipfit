@@ -1,10 +1,6 @@
+import { markerGroup } from "./display.mjs";
+
 // Bounds order: south, west, north, east.
-export const pricedGroup = complex => complex?.groups?.find(group =>
-  group.predictable && Number.isFinite(Number(group.marker_price_manwon)) &&
-  Number(group.marker_price_manwon) > 0) || complex?.groups?.find(group =>
-  group.marker_price_manwon != null &&
-  Number.isFinite(Number(group.marker_price_manwon)) &&
-  Number(group.marker_price_manwon) > 0);
 
 export const isDemolitionConfirmed = complex =>
   Boolean(complex?.demolition_confirmed === true ||
@@ -21,7 +17,7 @@ export function hasValidCoordinates(complex) {
 export const eligibleForMap = complex =>
   !isDemolitionConfirmed(complex) &&
   (complex?.trade_count == null || Number(complex.trade_count) > 0) &&
-  Boolean(pricedGroup(complex));
+  Boolean(markerGroup(complex?.groups));
 
 export const isMapPositioned = complex =>
   eligibleForMap(complex) && hasValidCoordinates(complex);

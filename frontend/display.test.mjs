@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
+  formatWon, groupPyeongLabel, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
+  markerGroup, markerPyeongLabel, perPyeong, pyeongBasis, targetMonth, targetWindow, tradePyeongLabel,
+  unitTypeLines } from "./display.mjs";
+
+const confirmed = (low, high = low) => ({pyeong_min: low, pyeong_max: high});
+
+test("confirmed sizes read as supply pyeong, unconfirmed ones always say 전용", () => {
+  assert.equal(exclusivePyeong(84.32), 25.5);
+  assert.equal(exclusivePyeong(0), null);
+  assert.equal(exclusivePyeong(null), null);
+  assert.equal(groupPyeongLabel(confirmed(22, 23)), "22·23평");
+  assert.equal(groupPyeongLabel(confirmed(33, 35)), "33~35평");
+  assert.equal(groupPyeongLabel(confirmed(30)), "30평");
+  assert.equal(groupPyeongLabel({pyeong_min: null, pyeong_max: null, representative_area: 84.43}), "전용 25.5평");
+  // An older API answer without the new fields is also unconfirmed.
+  assert.equal(groupPyeongLabel({representative_area: 84.43}), "전용 25.5평");
+  assert.equal(groupPyeongLabel({}), "평형 미상");
+});
+
+test("the marker names the size of its own trade, then the area group", () => {
+  assert.equal(markerPyeongLabel({last_pyeong: 22, last_area: 59.97, pyeong_min: 22, pyeong_max: 23}), "22평");
+  assert.equal(markerPyeongLabel({last_pyeong: null, last_area: 84.32, representative_area: 84.43}), "전용 25.5평");
+  assert.equal(markerPyeongLabel({representative_area: 84.43}), "전용 25.5평");
+  assert.equal(markerPyeongLabel(confirmed(30)), "30평");
+});
+
+test("each trade shows its own size with the actual exclusive area", () => {
+  assert.equal(tradePyeongLabel({pyeong: 22, area: 59.97}), "22평 (59.97㎡)");
+  assert.equal(tradePyeongLabel({pyeong: null, area: 59.97}), "전용 18.1평 (59.97㎡)");
+  assert.equal(tradePyeongLabel({area: 84.9686}), "전용 25.7평 (84.9686㎡)");
+});
+
+test("unit type lines list the confirmed types of one area group or say they are unconfirmed", () => {
+  const types = [
+    {exclusive_area: 59.97, supply_area: 74.0, units: 144, pyeong: 22, area_group: 60},
+    {exclusive_area: 59.98, supply_area: 74.53, units: 156, pyeong: 23, area_group: 60},
+    {exclusive_area: 84.96, supply_area: 99.9, units: 408, pyeong: 30, area_group: 85}
+  ];
+  assert.deepEqual(unitTypeLines(types, 60, 59.98),
+    ["공급 74.0㎡ · 전용 59.97㎡ · 144세대", "공급 74.5㎡ · 전용 59.98㎡ · 156세대"]);
+  assert.deepEqual(unitTypeLines([], 85, 84.43), ["전용 84.43㎡ · 공급면적 미확인"]);
+  assert.deepEqual(unitTypeLines(undefined, 85, 84.43), ["전용 84.43㎡ · 공급면적 미확인"]);
+});
+
+test("price per pyeong follows one basis per tab", () => {
+  assert.equal(pyeongBasis(confirmed(22, 23)), "supply");
+  assert.equal(pyeongBasis({pyeong_min: null, pyeong_max: null}), "exclusive");
+  const trade = {price_manwon: 2000, area: 3.305785, supply_area: 6.61157};
+  assert.equal(perPyeong(trade, "exclusive"), 2000);
+  assert.equal(perPyeong(trade, "supply"), 1000);
+  assert.equal(perPyeong({price_manwon: 2000, area: 59, supply_area: null}, "supply"), null);
+  assert.equal(perPyeong({price_manwon: 0, area: 59}, "exclusive"), null);
+});
+
+test("supply pyeong bands take only confirmed groups that fit one band", () => {
+  assert.equal(PYEONG_BANDS.length, 4);
+  assert.equal(inPyeongBand(confirmed(30, 39), ["p30"]), true);
+  assert.equal(inPyeongBand(confirmed(29, 30), ["p20", "p30"]), false);
+  assert.equal(inPyeongBand(confirmed(18), ["p10"]), true);
+  assert.equal(inPyeongBand(confirmed(52), ["p40"]), true);
+  assert.equal(inPyeongBand(confirmed(22, 23), ["p30", "p20"]), true);
+  // 전용 25.5평 is a different unit and never enters a supply band.
+  assert.equal(inPyeongBand({representative_area: 84.43}, ["p20"]), false);
+  assert.equal(inPyeongBand({representative_area: 84.43}, []), true);
+});
+
+test("exclusive area and price bands include their stated boundaries", () => {
+  assert.equal(EXCLUSIVE_BANDS.length, 4);
+  const band = area => EXCLUSIVE_BANDS.find(b => inExclusiveBand({representative_area: area}, [b.key]))?.label;
+  assert.deepEqual([60, 60.01, 85, 85.01, 135, 135.01].map(band),
+    ["60㎡ 이하", "60~85㎡", "60~85㎡", "85~135㎡", "85~135㎡", "135㎡ 초과"]);
+  assert.equal(inExclusiveBand({}, ["e60"]), false);
+  assert.equal(inExclusiveBand({}, []), true);
+  const price = manwon => PRICE_BANDS.find(b => inPriceBand({marker_price_manwon: manwon}, [b.key]))?.label;
+  assert.deepEqual([49999, 50000, 100000, 150000, 199999, 200000].map(price),
+    ["5억 미만", "5~10억", "10~15억", "15~20억", "15~20억", "20억 이상"]);
+  assert.equal(inPriceBand({marker_price_manwon: null}, ["under5"]), false);
+  assert.equal(inPriceBand({marker_price_manwon: null}, []), true);
+});
+
+test("the marker group is the latest priced trade and ties go to the smaller group", () => {
+  const group = (area_group, date, price = 100000) =>
+    ({area_group, last_contract_date: date, marker_price_manwon: price});
+  const old = group(60, "2026-09-01"), recent = group(85, "2026-11-07"), tie = group(115, "2026-11-07");
+  assert.equal(markerGroup([old, tie, recent]), recent);
+  assert.equal(markerGroup([group(135, "2026-11-30", null), old]), old);
+  assert.equal(markerGroup([group(60, null)]).area_group, 60);
+  assert.equal(markerGroup([group(60, "2026-11-30", 0)]), null);
+  assert.equal(markerGroup(undefined), null);
+});
+
+test("the legal dong comes from the complex id", () => {
+  assert.equal(dongOf("서울특별시 중구 신당동|843|삼성"), "신당동");
+  assert.equal(dongOf("서울특별시 성동구 성수동1가|1|서울 숲 아파트"), "성수동1가");
+  assert.equal(dongOf(""), "");
+});
+
+test("horizons are named by years when whole and carry their target months", () => {
+  assert.deepEqual([3, 6, 12, 24, 60].map(horizonLabel), ["3개월", "6개월", "1년", "2년", "5년"]);
+  assert.equal(targetMonth("2026-11", 3), "2027-02");
+  assert.equal(targetMonth("2026-11", 6), "2027-05");
+  assert.equal(targetMonth("2026-11", 1), "2026-12");
+  assert.equal(targetMonth("2026-11", 60), "2031-11");
+  assert.equal(targetWindow("2026-11", 6), "2027-03~05");
+  assert.equal(targetWindow("2026-11", 3), "2026-12~2027-02");
+});
+
+test("period tabs appear only when the model reaches two years", () => {
+  assert.equal(horizonGroups([{months: 3}, {months: 6}, {months: 12}]), null);
+  const seven = [3, 6, 12, 24, 36, 48, 60].map(months => ({months}));
+  assert.deepEqual(horizonGroups(seven).map(g => [g.key, g.forecasts.map(f => f.months)]),
+    [["short", [3, 6, 12]], ["mid", [24, 36]], ["long", [48, 60]]]);
+  // The API's own grouping wins over the month count.
+  assert.deepEqual(horizonGroups([{months: 12, horizon_group: "short"}, {months: 24, horizon_group: "mid"}])
+    .map(g => g.key), ["short", "mid"]);
+});
+
+test("amounts and changes follow the compact and full formats", () => {
+  assert.equal(formatEok(152500), "15.25억");
+  assert.equal(formatEok(150000), "15억");
+  assert.equal(formatEok(8400), "8,400만");
+  assert.equal(formatEok(9999.7), "1억");
+  assert.equal(formatEok(null), "—");
+  assert.equal(formatWon(158258.5), "15억 8,259만 원");
+  assert.equal(formatWon(150000), "15억 원");
+  assert.equal(formatWon(8400), "8,400만 원");
+  assert.equal(formatWon(undefined), "—");
+  assert.equal(formatChange(1.746), "+1.75%");
+  assert.equal(formatChange(-0.4), "-0.40%");
+  assert.equal(formatChange(0), "0.00%");
+  assert.equal(formatChange(null), "—");
+  assert.deepEqual([1.746, -3, 0.49, -0.49, 0.5].map(changeTone), ["up", "down", "flat", "flat", "up"]);
+  assert.equal(changeTone(null), null);
+});

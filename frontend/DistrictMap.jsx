@@ -7,8 +7,8 @@ import {
   isDemolitionConfirmed,
   isMapPositioned,
   positionedComplexes,
-  pricedGroup,
 } from "./mapData";
+import { markerGroup } from "./display.mjs";
 
 export {
   eligibleForMap,
@@ -16,7 +16,6 @@ export {
   isDemolitionConfirmed,
   isMapPositioned,
   positionedComplexes,
-  pricedGroup,
 };
 
 let sdk;
@@ -62,7 +61,7 @@ function capped(items, limit, selectedId) {
 }
 
 function priceLabel(c) {
-  const group = pricedGroup(c);
+  const group = markerGroup(c.groups);
   const value = group.marker_price_manwon;
   const price = (Number(value) / 10000).toLocaleString("ko-KR", { maximumFractionDigits: 2 }) + "억";
   return { price, detail: group.area_group + "㎡군 · 최근 실거래",

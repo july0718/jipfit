@@ -8,7 +8,8 @@ import Account from "./Account";
 import DistrictMap from "./DistrictMap";
 import Performance from "./Performance";
 
-import { EMPTY_RANGES, matchingComplex, changePercent, pricePerPyeong } from "./housingAnalysis.mjs";
+import { EMPTY_FILTERS, SCHOOL_LEVELS as schoolLevels, schoolAt, matchingComplex, changePercent } from "./housingAnalysis.mjs";
+import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, groupPyeongLabel, markerGroup, perPyeong } from "./display.mjs";
 
 const MAX_COMPARED = 4;
 const money = value => Math.round(value).toLocaleString("ko-KR") + "만 원";
@@ -38,9 +39,6 @@ async function readForecast(params, signal) {
 
 const seoulTime = value => new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 
-const schoolLevels = ["초등학교","중학교","고등학교"];
-const emptyFacilityFilters = {households:"",parking:"",station:"",school:"",level:"초등학교"};
-const schoolAt = (f, level) => f?.schools?.find(row => row[1] === level);
 const nearbyLabel = row => row ? row[0] + " · " + row[1] + " · " + row[2].toLocaleString("ko-KR") + " m" : "정보 없음";
 const facilityFields = [
   ["총세대수", f => f?.households != null ? f.households.toLocaleString("ko-KR") + "세대" : "정보 없음"],
@@ -48,12 +46,6 @@ const facilityFields = [
   ["가까운 지하철역", f => nearbyLabel(f?.station)],
   ...schoolLevels.map(level => ["가까운 " + level, f => nearbyLabel(schoolAt(f,level))])
 ];
-function matchesFacilities(f, filters) {
-  const min = (value, bound) => bound === "" || (value != null && value >= Number(bound));
-  const max = (value, bound) => bound === "" || (value != null && value <= Number(bound));
-  return min(f?.households,filters.households) && min(f?.parking,filters.parking) &&
-    max(f?.station?.[2],filters.station) && max(schoolAt(f,filters.level)?.[2],filters.school);
-}
 function FacilityPanel({ facilities, sources }) {
   return <section><h3>단지 규모와 주변 시설</h3><dl className="facility-details">
     {facilityFields.map(([label,show])=><React.Fragment key={label}><dt>{label}</dt><dd>{show(facilities)}</dd></React.Fragment>)}
@@ -159,7 +151,7 @@ function TradeHistory({ complexId, areaGroup, forecast }) {
       : rows.length === 0 ? <p>이 면적군에 등록된 실거래가 없습니다.</p>
       : <>{latest && <section><h3>최근 유효 실거래와 예측가</h3>
           <p>{latest.contract_date} · {latest.area}㎡ · {money(latest.price_manwon)}
-            {pricePerPyeong(latest) != null && <> · 전용면적 1평당 {money(pricePerPyeong(latest))}</>}</p>
+            {perPyeong(latest, "exclusive") != null && <> · 전용면적 1평당 {money(perPyeong(latest, "exclusive"))}</>}</p>
           {forecast && <table><caption>입력 기준월 {forecast.as_of} · 대표면적 {forecast.representative_area}㎡</caption>
             <thead><tr><th>기간</th><th>예측가</th><th>최근 실거래 대비 차액</th><th>변화율</th></tr></thead>
             <tbody>{forecast.forecasts.map(f => <tr key={f.months}><th>{f.months}개월</th><td>{money(f.price_manwon)}</td>
@@ -170,7 +162,7 @@ function TradeHistory({ complexId, areaGroup, forecast }) {
           <thead><tr><th>계약일</th><th>전용면적 (㎡)</th><th>층</th><th>거래금액 (만 원)</th><th>전용평당가 (만 원/평)</th></tr></thead>
           <tbody>{visibleRows.slice(page * pageSize, (page + 1) * pageSize).map((row, index) =>
             <tr key={index}><td>{row.contract_date}{row.is_cancelled && <strong> · 계약 해제</strong>}</td><td>{Number(row.area).toLocaleString("ko-KR", { maximumFractionDigits: 6 })}</td>
-              <td>{row.floor ?? "미상"}</td><td>{Number(row.price_manwon).toLocaleString("ko-KR")}</td><td>{pricePerPyeong(row)?.toLocaleString("ko-KR", {maximumFractionDigits: 0}) ?? "—"}</td></tr>
+              <td>{row.floor ?? "미상"}</td><td>{Number(row.price_manwon).toLocaleString("ko-KR")}</td><td>{perPyeong(row, "exclusive")?.toLocaleString("ko-KR", {maximumFractionDigits: 0}) ?? "—"}</td></tr>
           )}</tbody></table>
           {visibleRows.length > pageSize && <div>
             <button disabled={page === 0} onClick={() => setPage(n => n - 1)}>앞 페이지</button>
@@ -268,8 +260,8 @@ function App() {
   const pending = useRef(null);
 
   const [query, setQuery] = useState("");
-  const [facilityFilters,setFacilityFilters] = useState(emptyFacilityFilters);
-  const [ranges, setRanges] = useState(EMPTY_RANGES);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const changeFilter = (key, value) => { setFilters(previous => ({...previous, [key]: value})); setListPage(0); };
   const [sort, setSort] = useState("count");
   const [horizon, setHorizon] = useState(3);
   const [district, setDistrict] = useState("광진구");
@@ -283,7 +275,6 @@ function App() {
   }, [district]);
   const scope = JSON.stringify(district ? [district] : all || query.trim()
     ? districts.map(d => d.name) : districtNames(districts, viewport));
-  const [onlyReady, setOnlyReady] = useState(false);
   const complexes = useMemo(() => {
     const index = new Map();
     for (const item of homes || []) {
@@ -294,19 +285,19 @@ function App() {
   }, [homes]);
   const visible = useMemo(() => complexes.filter(c =>
     (!district || districtOf(c.complex_id) === district) &&
-    (c.name + " " + c.address).includes(query.trim()) && matchesFacilities(c.facilities,facilityFilters)
-  ).map(c => matchingComplex(c, ranges, onlyReady)).filter(Boolean).sort((a, b) => {
+    (c.name + " " + c.address).includes(query.trim())
+  ).map(c => matchingComplex(c, filters)).filter(Boolean).sort((a, b) => {
     if (sort === "recent") {
       const order = (b.last_trade || "").localeCompare(a.last_trade || "");
       if (order) return order;
     }
     if (sort === "return") {
-      const left = a.sort_returns?.[horizon] ?? -Infinity;
-      const right = b.sort_returns?.[horizon] ?? -Infinity;
+      const left = markerGroup(a.groups)?.returns?.[horizon] ?? -Infinity;
+      const right = markerGroup(b.groups)?.returns?.[horizon] ?? -Infinity;
       if (left !== right) return right > left ? 1 : -1;
     }
     return b.trade_count - a.trade_count || a.complex_id.localeCompare(b.complex_id, "ko");
-  }), [complexes, query, facilityFilters, ranges, onlyReady, sort, horizon, district]);
+  }), [complexes, query, filters, sort, horizon, district]);
   const selected = complexes.find(c => c.complex_id === home?.complex_id);
   
 
@@ -411,20 +402,17 @@ function App() {
           : homes === null ? <p>단지를 불러오는 중입니다.</p>
           : homes.length === 0 ? <p>등록된 단지가 없습니다.</p>
           : <><label>단지명 또는 주소<input type="search" value={query} onChange={e => { setQuery(e.target.value); setListPage(0); }}/></label>
-              <label><input type="checkbox" checked={onlyReady} onChange={e => { setOnlyReady(e.target.checked); setListPage(0); }}/> 예측 가능한 단지만</label>
+              <label><input type="checkbox" checked={filters.onlyReady} onChange={e => changeFilter("onlyReady", e.target.checked)}/> 예측 가능한 단지만</label>
               <fieldset className="range-filters"><legend>상세 검색</legend>
-                {[["최근 유효 실거래가 (억 원)", "price", "0.01"], ["면적군 대표 전용면적 (㎡)", "area", "0.01"], ["준공연도 (년)", "year", "1"]].map(([label,key,step]) =>
-                  <div key={key}><span>{label}</span>{[["Min","최소"],["Max","최대"]].map(([suffix,hint]) =>
-                    <input key={suffix} type="number" min="0" step={step} aria-label={label + " " + hint} placeholder={hint}
-                      value={ranges[key + suffix]} onChange={e => { setRanges({...ranges, [key + suffix]: e.target.value}); setListPage(0); }}/>)}
-                    {ranges[key+"Min"] && ranges[key+"Max"] && Number(ranges[key+"Min"]) > Number(ranges[key+"Max"]) &&
-                      <small>최솟값이 최댓값보다 큽니다.</small>}</div>)}
-                {[["households","최소 세대수 (세대)"],["parking","최소 세대당 주차대수 (대)"],["station","역까지 최대 직선거리 (m)"],["school","학교까지 최대 직선거리 (m)"]].map(([key,label]) =>
+                {[["pyeongBands", "공급 평형대", PYEONG_BANDS], ["exclusiveBands", "전용면적", EXCLUSIVE_BANDS], ["priceBands", "가격대", PRICE_BANDS]].map(([key, label, bands]) =>
+                  <div key={key}><span>{label}</span>{bands.map(band => <label key={band.key}><input type="checkbox" checked={filters[key].includes(band.key)}
+                    onChange={e => changeFilter(key, e.target.checked ? [...filters[key], band.key] : filters[key].filter(k => k !== band.key))}/> {band.label}</label>)}</div>)}
+                {[["yearMin","준공연도 최소"],["yearMax","준공연도 최대"],["households","최소 세대수 (세대)"],["parking","최소 세대당 주차대수 (대)"],["station","역까지 최대 직선거리 (m)"],["school","학교까지 최대 직선거리 (m)"]].map(([key,label]) =>
                   <label key={key}>{label}<input type="number" min="0" step={key==="parking" ? "0.01" : "1"} placeholder="제한 없음"
-                    value={facilityFilters[key]} onChange={e=>{setFacilityFilters({...facilityFilters,[key]:e.target.value});setListPage(0);}}/></label>)}
-                <label>학교 거리 기준<select value={facilityFilters.level} onChange={e=>{setFacilityFilters({...facilityFilters,level:e.target.value});setListPage(0);}}>
+                    value={filters[key]} onChange={e => changeFilter(key, e.target.value)}/></label>)}
+                <label>학교 거리 기준<select value={filters.schoolLevel} onChange={e => changeFilter("schoolLevel", e.target.value)}>
                   {schoolLevels.map(level=><option key={level}>{level}</option>)}</select></label>
-                <button onClick={() => { setFacilityFilters(emptyFacilityFilters); setRanges(EMPTY_RANGES); setListPage(0); }}>범위 초기화</button>
+                <button onClick={() => { setFilters(EMPTY_FILTERS); setListPage(0); }}>범위 초기화</button>
               </fieldset><label>목록 정렬<select value={sort} onChange={e => { setSort(e.target.value); setListPage(0); }}>
                 <option value="count">거래건수순</option><option value="recent">최근 거래순</option>
                 <option value="return">선택 기간 예상 상승률순</option></select></label>
@@ -437,12 +425,10 @@ function App() {
               <p>{visible.length}개 단지</p><div className="home-list">{visible.slice(page * listSize, (page + 1) * listSize).map(c =>
                 <button className="home" key={c.complex_id} aria-pressed={selected?.complex_id === c.complex_id}
                   onClick={() => selectComplex(c)}><b>{c.name}</b><span>{c.address}</span>
-                  {(ranges.priceMin || ranges.priceMax || ranges.areaMin || ranges.areaMax) && <span>{c.groups.map(g =>
-                    g.representative_area + "㎡ · " + (g.marker_price_manwon ? money(g.marker_price_manwon) : "거래가 미상")).join(" / ")}</span>}
                   <span>{sort === "count" ? (c.trade_count ?? 0).toLocaleString("ko-KR") + "건"
                     : sort === "recent" ? c.last_trade || "거래 없음"
-                    : c.sort_returns?.[horizon] == null ? "예측 없음"
-                    : c.groups.find(g => g.predictable)?.area_group + "㎡군 · " + percent.format(c.sort_returns[horizon]) + "%"}</span></button>
+                    : markerGroup(c.groups)?.returns?.[horizon] == null ? "예측 없음"
+                    : groupPyeongLabel(markerGroup(c.groups)) + " · " + percent.format(markerGroup(c.groups).returns[horizon]) + "%"}</span></button>
               )}</div>{pageCount > 1 && <div>
                 <button disabled={page === 0} onClick={() => setListPage(page - 1)}>앞 페이지</button>
                 {" "}{page + 1} / {pageCount}{" "}
