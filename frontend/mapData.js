@@ -1,4 +1,4 @@
-import { markerGroup } from "./display.mjs";
+import { dongOf, markerGroup } from "./display.mjs";
 
 // Bounds order: south, west, north, east.
 
@@ -138,3 +138,33 @@ export function fitView([south, west, north, east], width, height) {
   return {center: unproject((left + right) / 2, (top + bottom) / 2, 0), zoom};
 }
 
+// [south, west, north, east] of the positioned items, or null without any.
+export function boundsOf(items) {
+  if (!items?.length) return null;
+  const lat = items.map(item => Number(item.latitude)), lng = items.map(item => Number(item.longitude));
+  return [Math.min(...lat), Math.min(...lng), Math.max(...lat), Math.max(...lng)];
+}
+
+export const boundsCenter = ([south, west, north, east]) => [(south + north) / 2, (west + east) / 2];
+
+// The district holding the point; where boxes overlap, the one whose middle is nearest.
+export function districtAt(districts, latitude, longitude) {
+  const distance = box => {
+    const [lat, lng] = boundsCenter(box);
+    return (lat - latitude) ** 2 + ((lng - longitude) * Math.cos(latitude * Math.PI / 180)) ** 2;
+  };
+  return districts.filter(d => d.bounds && insideBounds({latitude, longitude}, d.bounds))
+    .sort((a, b) => distance(a.bounds) - distance(b.bounds))[0]?.name || null;
+}
+
+// Legal dongs of the complexes in a district, in Korean order.
+export function groupDongs(complexes) {
+  const dongs = new Map();
+  for (const complex of complexes || []) {
+    const dong = dongOf(complex.complex_id);
+    if (!dongs.has(dong)) dongs.set(dong, []);
+    dongs.get(dong).push(complex);
+  }
+  return Array.from(dongs, ([dong, list]) => ({dong, complexes: list}))
+    .sort((a, b) => a.dong.localeCompare(b.dong, "ko"));
+}

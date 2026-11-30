@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./_worker.js";
 import {
+  boundsOf,
   clusterMarkers,
+  districtAt,
+  groupDongs,
   districtNames,
   districtCenter,
   eligibleForMap,
@@ -302,3 +305,19 @@ test("the coordinate map fits bounds into the box and places points inside it", 
   assert.ok(Math.abs(west) < 1e-6 && Math.abs(north) < 1e-6);
 });
 
+test("the map center names the nearest district box that holds it", () => {
+  const boxes = [{name: "광진구", bounds: [37.52, 127.06, 37.58, 127.12]},
+    {name: "넓은구", bounds: [37.5, 126.9, 37.6, 127.15]}];
+  assert.equal(districtAt(boxes, 37.55, 127.09), "광진구");
+  assert.equal(districtAt(boxes, 37.55, 126.95), "넓은구");
+  assert.equal(districtAt(boxes, 37.2, 127.0), null);
+});
+
+test("dongs group the complexes of a district and span their coordinates", () => {
+  const at = (dong, latitude, longitude) =>
+    ({complex_id: "서울특별시 중구 " + dong + "|1|단지", latitude, longitude});
+  const dongs = groupDongs([at("황학동", 37.57, 127.02), at("신당동", 37.55, 127.01), at("신당동", 37.56, 127.0)]);
+  assert.deepEqual(dongs.map(d => [d.dong, d.complexes.length]), [["신당동", 2], ["황학동", 1]]);
+  assert.deepEqual(boundsOf(dongs[0].complexes), [37.55, 127.0, 37.56, 127.01]);
+  assert.equal(boundsOf([]), null);
+});

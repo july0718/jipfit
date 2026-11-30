@@ -85,6 +85,7 @@ function DistrictMap({ complexes, selectedId, facilities, onSelect, onViewport, 
       const [south, west, north, east] = next.bounds;
       map.fitBounds(new api.LatLngBounds(new api.LatLng(south, west), new api.LatLng(north, east)));
       if (map.getZoom() < next.minZoom) map.setZoom(next.minZoom);
+      if (map.getZoom() > next.maxZoom) map.setZoom(next.maxZoom);
     } else {
       map.setCenter(new api.LatLng(next.center[0], next.center[1]));
       map.setZoom(next.zoom);
@@ -95,14 +96,14 @@ function DistrictMap({ complexes, selectedId, facilities, onSelect, onViewport, 
     const width = box.current?.clientWidth || 800, height = box.current?.clientHeight || 600;
     if (next.bounds) {
       const fitted = fitView(next.bounds, width, height);
-      setView({center: fitted.center, zoom: Math.max(fitted.zoom, next.minZoom)});
+      setView({center: fitted.center, zoom: Math.min(Math.max(fitted.zoom, next.minZoom), next.maxZoom)});
     } else setView({center: next.center, zoom: next.zoom});
     if (instance.current) apply(instance.current, next);
   }
 
   useEffect(() => {
     onReady({
-      fitBounds: (bounds, minZoom = 0) => move({bounds, minZoom}),
+      fitBounds: (bounds, minZoom = 0, maxZoom = 18) => move({bounds, minZoom, maxZoom}),
       focus: (latitude, longitude, zoom) => move({center: [latitude, longitude], zoom})
     });
   }, [onReady]);

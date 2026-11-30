@@ -2,22 +2,26 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 
 import { districtOf, inBatches, invalidateHomesCache, readDistricts, readHomes } from "./staticData";
-import { districtNames, groupComplexes, insideBounds, positionedComplexes } from "./mapData";
+import { boundsCenter, boundsOf, districtAt, districtNames, groupComplexes, insideBounds, positionedComplexes }
+  from "./mapData";
 import Account from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { sortComplexes } from "./ComplexList";
 import ComplexDetail from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
+import SearchBar from "./SearchBar";
 
 import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
-import { groupPyeongLabel, markerGroup } from "./display.mjs";
+import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
 
 const MAX_COMPARED = 4;
 const LIST_STEP = 100;
 const REFRESH_MS = 5 * 60 * 1000;
 // At this zoom and below, districts are shown by name instead of loading their complexes.
 const DISTRICT_ZOOM = 11;
+// A picked region keeps its name while the map center stays this close (degrees) to where it was sent.
+const REGION_HOLD = 0.003;
 const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "관심·알림"};
 
 // Rows of every district requested so far; staticData.js keeps the five-minute cache.
@@ -45,7 +49,8 @@ function App() {
   const [listError, setListError] = useState("");
   const {rows, load, complexesOf} = useDistrictStore();
   const [mapView, setMapView] = useState(null);
-  const [filters] = useState(EMPTY_FILTERS);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [region, setRegion] = useState({district: "광진구", dong: ""});
   const [selection, setSelection] = useState(null);
   const [panel, setPanel] = useState({view: "list", open: true});
   const [sort, setSort] = useState("count");
@@ -59,6 +64,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const map = useRef(null);
   const request = useRef(0);
+  const heldRegion = useRef(null);
 
   useEffect(() => {
     if (!notice) return;
@@ -86,6 +92,38 @@ function App() {
     fitted.current = true;
     map.current?.fitBounds(start.bounds, DISTRICT_ZOOM + 1);
   }, [districts]);
+
+  // The search bar names the district at the map center; moving the map drops the picked dong.
+  useEffect(() => {
+    if (!mapView) return;
+    const held = heldRegion.current;
+    if (held && Math.abs(mapView.center[0] - held[0]) < REGION_HOLD &&
+        Math.abs(mapView.center[1] - held[1]) < REGION_HOLD) return;
+    heldRegion.current = null;
+    const district = districtAt(districts, ...mapView.center);
+    if (district) setRegion(previous => previous.district === district && !previous.dong
+      ? previous : {district, dong: ""});
+  }, [mapView, districts]);
+
+  function moveTo(district, dong, bounds, maxZoom) {
+    heldRegion.current = boundsCenter(bounds);
+    setRegion({district, dong});
+    map.current?.fitBounds(bounds, DISTRICT_ZOOM + 1, maxZoom);
+  }
+  const pickDistrict = name => {
+    const bounds = districts.find(d => d.name === name)?.bounds;
+    if (bounds) moveTo(name, "", bounds);
+  };
+  async function pickDong(district, dong) {
+    try {
+      const complexes = positionedComplexes(groupComplexes(await load(district)))
+        .filter(c => dongOf(c.complex_id) === dong);
+      const bounds = boundsOf(complexes);
+      if (bounds) moveTo(district, dong, bounds, 16);
+    } catch (err) {
+      setNotice(err.message);
+    }
+  }
 
   const zoomedOut = Boolean(mapView) && mapView.zoom <= DISTRICT_ZOOM;
   const scope = zoomedOut ? [] : districtNames(districts, mapView?.bounds);
@@ -236,6 +274,9 @@ function App() {
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>
       <div className="map-overlay">
+        <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
+          setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
+          onPickComplex={complex => goTo(complex.complex_id)}/>
         <div className="top-actions">
           <button type="button" onClick={() => setPerformanceOpen(true)}>예측 성능</button>
           <button type="button" aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>관심·알림</button>

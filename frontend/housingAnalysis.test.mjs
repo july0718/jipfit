@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_FILTERS, matchingComplex, changePercent } from "./housingAnalysis.mjs";
+import { EMPTY_FILTERS, activeFilters, matchingComplex, changePercent, searchComplexes, searchRegions }
+  from "./housingAnalysis.mjs";
 
 const small = {area_group: 60, representative_area: 59.98, marker_price_manwon: 152500, predictable: true,
   pyeong_min: 22, pyeong_max: 23};
@@ -55,4 +56,30 @@ test("unknown facts remain visible only while the corresponding condition is ope
 test("percentage uses actual values", () => {
   assert.equal(changePercent(75000, 100000), -25);
   assert.equal(changePercent(100000, 0), null);
+});
+
+test("each condition in force becomes one chip that removes only itself", () => {
+  assert.deepEqual(activeFilters(EMPTY_FILTERS), []);
+  const filters = {...EMPTY_FILTERS, pyeongBands: ["p30", "p20"], exclusiveBands: ["e85"], priceBands: ["from10"],
+    yearMin: "2000", yearMax: "2010", school: "300", schoolLevel: "중학교", onlyReady: true};
+  const chips = activeFilters(filters);
+  assert.deepEqual(chips.map(c => [c.group, c.label]), [
+    ["size", "20평대"], ["size", "30평대"], ["size", "전용 60~85㎡"], ["complex", "10~15억"],
+    ["complex", "2000~2010년 준공"], ["complex", "중학교 300m 이내"], ["complex", "예측 가능만"]]);
+  assert.deepEqual(chips[1].clear(filters).pyeongBands, ["p20"]);
+  assert.deepEqual(chips[4].clear(filters), {...filters, yearMin: "", yearMax: ""});
+  assert.equal(activeFilters({...EMPTY_FILTERS, yearMax: "1999"})[0].label, "1999년 이전 준공");
+  assert.equal(activeFilters(chips.reduce((current, chip) => chip.clear(current), filters)).length, 0);
+});
+
+test("name search ignores spaces and lists the busiest complexes first", () => {
+  const complex = (id, name, trade_count) => ({complex_id: id, name, trade_count});
+  const list = [complex("서울특별시 강남구 대치동|1|은마", "은마", 2949), complex("서울특별시 중구 신당동|2|삼성", "삼성", 1189),
+    complex("서울특별시 광진구 자양동|3|삼성 아파트", "삼성 아파트", 2000)];
+  assert.deepEqual(searchComplexes(list, " 삼 성 ").map(c => c.name), ["삼성 아파트", "삼성"]);
+  assert.deepEqual(searchComplexes(list, ""), []);
+  assert.deepEqual(searchRegions(["중구", "중랑구", "강남구"], list, "중"),
+    [{district: "중구", dong: ""}, {district: "중랑구", dong: ""}]);
+  assert.deepEqual(searchRegions(["중구"], list, "신당"), [{district: "중구", dong: "신당동"}]);
+  assert.equal(searchRegions(["가동", "나동", "다동", "라동", "마동", "바동"], list, "동").length, 5);
 });
