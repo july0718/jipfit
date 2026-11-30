@@ -6,6 +6,7 @@ import {
   clusterMarkers,
   districtAt,
   groupDongs,
+  mapPins,
   districtNames,
   districtCenter,
   eligibleForMap,
@@ -111,6 +112,7 @@ test("viewport and zoom cluster behavior stay the same", () => {
   const points = [0, 1, 2].map(i => ({complex_id: String(i), latitude: 37.55, longitude: 127.1}));
   assert.deepEqual(clusterMarkers(points, 11, "0").map(p => p.count || 1), [1, 2]);
   assert.deepEqual(clusterMarkers(points, 15), points);
+  assert.deepEqual(clusterMarkers(points, 11, "0")[1].ids, ["1", "2"]);
   assert.deepEqual(districtNames(districts, [37.52, 127.06, 37.56, 127.09]), ["광진구"]);
 });
 
@@ -320,4 +322,12 @@ test("dongs group the complexes of a district and span their coordinates", () =>
   assert.deepEqual(dongs.map(d => [d.dong, d.complexes.length]), [["신당동", 2], ["황학동", 1]]);
   assert.deepEqual(boundsOf(dongs[0].complexes), [37.55, 127.0, 37.56, 127.01]);
   assert.equal(boundsOf([]), null);
+});
+
+test("from afar the map shows districts by name instead of complexes", () => {
+  const points = [{complex_id: "a", latitude: 37.55, longitude: 127.1}];
+  const far = mapPins(points, [...districts, {name: "좌표 없음"}], 11);
+  assert.deepEqual(far.map(p => p.district.name), ["광진구", "강서구"]);
+  assert.ok(Math.abs(far[0].latitude - 37.55) < 1e-9 && Math.abs(far[0].longitude - 127.09) < 1e-9);
+  assert.deepEqual(mapPins(points, districts, 12), points);
 });

@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 
 import { districtOf, inBatches, invalidateHomesCache, readDistricts, readHomes } from "./staticData";
-import { boundsCenter, boundsOf, districtAt, districtNames, groupComplexes, insideBounds, positionedComplexes }
-  from "./mapData";
+import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, districtNames, groupComplexes, insideBounds,
+  positionedComplexes } from "./mapData";
 import Account from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { sortComplexes } from "./ComplexList";
@@ -18,8 +18,6 @@ import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
 const MAX_COMPARED = 4;
 const LIST_STEP = 100;
 const REFRESH_MS = 5 * 60 * 1000;
-// At this zoom and below, districts are shown by name instead of loading their complexes.
-const DISTRICT_ZOOM = 11;
 // A picked region keeps its name while the map center stays this close (degrees) to where it was sent.
 const REGION_HOLD = 0.003;
 const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "관심·알림"};
@@ -270,7 +268,7 @@ function App() {
       </div>
     </aside>
     <main className="map-area">
-      <DistrictMap complexes={mapped} selectedId={selection?.complexId} hoveredId={hovered}
+      <DistrictMap complexes={mapped} districts={districts} selectedId={selection?.complexId} hoveredId={hovered}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>
       <div className="map-overlay">

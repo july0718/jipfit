@@ -32,6 +32,9 @@ export function districtNames(districts, bounds) {
     (box[0] <= north && box[2] >= south && box[1] <= east && box[3] >= west)).map(d => d.name);
 }
 
+// At this zoom and below, districts are shown by name instead of loading their complexes.
+export const DISTRICT_ZOOM = 11;
+
 export function clusterMarkers(items, zoom, selectedId) {
   if (zoom >= 15) return items;
   const scale = 256 * 2 ** zoom / 90;
@@ -49,6 +52,7 @@ export function clusterMarkers(items, zoom, selectedId) {
   return Array.from(groups, ([key, group]) => group.length === 1 ? group[0] : ({
     complex_id: "cluster:" + key,
     count: group.length,
+    ids: group.map(item => item.complex_id),
     latitude: group.reduce((sum, item) => sum + Number(item.latitude), 0) / group.length,
     longitude: group.reduce((sum, item) => sum + Number(item.longitude), 0) / group.length
   }));
@@ -146,6 +150,15 @@ export function boundsOf(items) {
 }
 
 export const boundsCenter = ([south, west, north, east]) => [(south + north) / 2, (west + east) / 2];
+
+// What the map shows at a zoom level: district names from afar, otherwise clusters and complexes.
+export function mapPins(complexes, districts, zoom, selectedId) {
+  if (zoom > DISTRICT_ZOOM) return clusterMarkers(complexes, zoom, selectedId);
+  return districts.filter(d => d.bounds).map(d => {
+    const [latitude, longitude] = boundsCenter(d.bounds);
+    return {complex_id: "district:" + d.name, district: d, latitude, longitude};
+  });
+}
 
 // The district holding the point; where boxes overlap, the one whose middle is nearest.
 export function districtAt(districts, latitude, longitude) {
