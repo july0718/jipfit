@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import time
 from urllib.error import HTTPError, URLError
 from pathlib import Path
 import urllib.parse
@@ -52,12 +53,14 @@ TABLE_SQL = """CREATE TABLE IF NOT EXISTS district_monthly_indicators (
 )"""
 
 # ECOS monthly series: (metric, stat_code, item_code, lag_months, release_day)
+# Government bond yields come from the monthly table (817Y002 is daily only), M2 from the current table
+# (101Y003 ends in 2004-09), and housing_csi is 주택가격전망CSI of all households (published from 2013-01).
 ECOS_SERIES = (
     ("cpi", "901Y009", "0", 1, 5),
-    ("ktb3y", "817Y002", "010200000", 1, 1),
-    ("ktb10y", "817Y002", "010210000", 1, 1),
-    ("m2", "101Y003", "BBHS00", 2, 20),
-    ("housing_csi", "511Y002", "FME", 1, 1),
+    ("ktb3y", "721Y001", "5020000", 1, 1),
+    ("ktb10y", "721Y001", "5050000", 1, 1),
+    ("m2", "161Y005", "BBHS00", 2, 20),
+    ("housing_csi", "511Y002", "FMFB/99988", 1, 1),
 )
 ECOS_SERIES_URL = (
     "https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/1000/"
@@ -71,6 +74,9 @@ KOSIS_JEONSE_CURRENT_TBL = "DT_30404_C013"
 # KOSIS housing supply & households tables
 KOSIS_JEONSE_ITEM = "sales"
 
+KOSIS_LIMIT_WAIT = 60       # Code 40: more than 200 calls within a minute.
+KOSIS_LIMIT_RETRIES = 3
+
 SUPPLY_RELEASE_LAG_MONTHS = 2
 KOSIS_SUPPLY_TABLES = (
     ("permits", "116", "DT_MLTM_1946", "2007-01"),
@@ -79,6 +85,8 @@ KOSIS_SUPPLY_TABLES = (
     ("unsold", "116", "DT_MLTM_2082", "2006-01"),
     ("unsold_completed", "116", "DT_MLTM_5328", "2007-01"),
 )
+# DT_MLTM_1946 is published as 월별 누계 (year-to-date); the other supply tables are monthly or stocks.
+KOSIS_CUMULATIVE = ("permits",)
 # Item, region level, and classification selectors in the API's order.
 # Each region selector lists Seoul, Incheon, and Gyeonggi in that order.
 KOSIS_SUPPLY_SELECTIONS = {
@@ -245,7 +253,13 @@ def _kosis_fetch_raw(key, org_id, tbl_id, start_ym, end_ym, *, item="ALL",
         "tblId": tbl_id,
     })
     label = f"KOSIS {org_id}/{tbl_id} {start_ym}..{end_ym}"
-    document = _fetch_json(f"{KOSIS_PARAM_URL}?{params}", label)
+    for attempt in range(KOSIS_LIMIT_RETRIES + 1):
+        document = _fetch_json(f"{KOSIS_PARAM_URL}?{params}", label)
+        limited = isinstance(document, dict) and str(document.get("err") or "") == "40"
+        if not limited or attempt == KOSIS_LIMIT_RETRIES:
+            break
+        print(f"{label}: calls per minute exceeded, waiting {KOSIS_LIMIT_WAIT} seconds", flush=True)
+        time.sleep(KOSIS_LIMIT_WAIT)
     if isinstance(document, dict):
         code = str(document.get("err") or "")
         if code == "30":  # No data for this window; the full series must still contain observations.
@@ -357,6 +371,18 @@ def extract_metro_supply(records, table=None):
     return seoul, metro
 
 
+def monthly_from_cumulative(series):
+    """Monthly values of a year-to-date series. A month whose predecessor in the same year is missing is left
+    out. A downward revision of the total stays as a negative month, so sums still match the published totals."""
+    out = {}
+    for ym, value in series.items():
+        if ym.endswith("-01"):
+            out[ym] = value
+        elif month_offset(ym, -1) in series:
+            out[ym] = value - series[month_offset(ym, -1)]
+    return out
+
+
 def extract_seoul_households(records):
     """Extract {district_code: {YYYY-MM: float}} and SEOUL total from KOSIS resident households rows."""
     by_district = {}
@@ -418,6 +444,8 @@ def collect_all(ecos_key, kosis_key, end_month="2026-10"):
             seoul, metro = extract_metro_supply(recs, table)
         except ValueError as exc:
             raise ValueError(f"{label}: {exc}") from None
+        if metric in KOSIS_CUMULATIVE:
+            seoul, metro = monthly_from_cumulative(seoul), monthly_from_cumulative(metro)
         if not seoul or not metro:
             raise ValueError(f"{label}: zero valid observations for {'SEOUL' if not seoul else 'METRO'}")
         add(seoul, SEOUL, metric, SUPPLY_RELEASE_LAG_MONTHS, 1)

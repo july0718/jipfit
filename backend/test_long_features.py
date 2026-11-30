@@ -173,6 +173,23 @@ class CollectorHelperTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"116/table 2025-01\.\.2025-01: cell limit"):
                 list(macro_series._kosis_windows("key", "116", "table", "2025-01", "2025-01"))
 
+    def test_year_to_date_totals_become_monthly_values(self):
+        totals = {"2024-11": 30.0, "2024-12": 50.0, "2025-01": 2.0, "2025-02": 7.0, "2025-03": 6.0, "2025-05": 20.0}
+        self.assertEqual(macro_series.monthly_from_cumulative(totals),
+                         {"2024-12": 20.0, "2025-01": 2.0, "2025-02": 5.0, "2025-03": -1.0})
+
+    def test_kosis_waits_out_the_minute_call_limit(self):
+        answers = [{"err": "40"}, [{"PRD_DE": "202501", "PRD_SE": "M", "DT": 1}]]
+        with patch.object(macro_series, "_fetch_json", side_effect=answers), \
+             patch.object(macro_series.time, "sleep") as sleep, redirect_stdout(StringIO()):
+            rows = macro_series._kosis_fetch_raw("key", "116", "table", "2025-01", "2025-01")
+        self.assertEqual((len(rows), sleep.call_count), (1, 1))
+        with patch.object(macro_series, "_fetch_json", return_value={"err": "40"}), \
+             patch.object(macro_series.time, "sleep") as sleep, redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(ValueError, "code 40"):
+                macro_series._kosis_fetch_raw("key", "116", "table", "2025-01", "2025-01")
+        self.assertEqual(sleep.call_count, macro_series.KOSIS_LIMIT_RETRIES)
+
     def test_macro_collection_refuses_empty_source_and_does_not_publish(self):
         with patch.object(macro_series, "fetch_ecos_series", return_value={}), \
              patch.object(macro_series, "write_csv") as write, \
