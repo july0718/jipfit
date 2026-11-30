@@ -66,8 +66,8 @@ class FoldTableTests(unittest.TestCase):
         self.assertEqual([f.name for f in select_folds("all")], [f.name for f in FOLDS])
         self.assertEqual([f.name for f in select_folds("regression")], ["F2025"])
         self.assertEqual([f.name for f in select_folds("F2025, F2022")], ["F2022", "F2025"])
-        with self.assertRaisesRegex(ValueError, "Unknown fold F2019"):
-            select_folds("F2019")
+        with self.assertRaisesRegex(ValueError, "Unknown fold F2017"):
+            select_folds("F2017")
 
     @unittest.skipUnless(installed("sklearn") and real_psycopg(), "scikit-learn and psycopg are required")
     def test_the_regression_fold_is_the_official_holdout(self):

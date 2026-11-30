@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS saved_comparisons (
     user_id bigint REFERENCES app_users ON DELETE CASCADE,
     left_id text NOT NULL, left_area integer NOT NULL,
     right_id text NOT NULL, right_area integer NOT NULL,
-    months integer NOT NULL CHECK (months IN (3,6,12)),
+    months integer NOT NULL CHECK (months IN (3,6,12,24,36,48,60)),
     note text NOT NULL DEFAULT '',
     PRIMARY KEY (user_id,left_id,left_area,right_id,right_area,months),
     CHECK (left_id <> right_id),

@@ -17,7 +17,13 @@ from typing import Protocol
 
 import joblib
 
-HORIZONS = (3, 6, 12)
+SHORT_HORIZONS = (3, 6, 12)
+MID_HORIZONS = (24, 36)
+LONG_HORIZONS = (48, 60)
+ALL_HORIZONS = (3, 6, 12, 24, 36, 48, 60)
+HORIZONS = SHORT_HORIZONS
+ALLOWED_HORIZON_SETS = (SHORT_HORIZONS, ALL_HORIZONS)
+QUANTILES = (0.1, 0.5, 0.9)
 FORMAT = 2
 INPUT_KINDS = ("tabular", "sequence")
 
@@ -79,6 +85,42 @@ def check_requires(requires):
         raise ValueError(f"Model artifact requirements are not met: {'; '.join(different)}")
 
 
+def horizon_group(months):
+    months = int(months)
+    if months <= 12:
+        return "short"
+    if months <= 36:
+        return "mid"
+    return "long"
+
+
+def artifact_horizons(artifact_or_model):
+    """Horizons declared by an artifact or model; format 1 and legacy format 2 default to (3, 6, 12)."""
+    if isinstance(artifact_or_model, dict):
+        if artifact_format(artifact_or_model) == 1:
+            return SHORT_HORIZONS
+        raw = artifact_or_model.get("horizons", SHORT_HORIZONS)
+    else:
+        raw = getattr(artifact_or_model, "horizons", SHORT_HORIZONS)
+    horizons = tuple(int(h) for h in raw)
+    if horizons not in ALLOWED_HORIZON_SETS:
+        raise ValueError(f"Unsupported horizons {horizons!r}; allowed: {ALLOWED_HORIZON_SETS}")
+    return horizons
+
+
+def artifact_quantiles(artifact_or_model):
+    """Optional quantile levels (None or (0.1, 0.5, 0.9))."""
+    raw = artifact_or_model.get("quantiles") if isinstance(artifact_or_model, dict) else getattr(
+        artifact_or_model, "quantiles", None
+    )
+    if raw is None:
+        return None
+    found = tuple(float(q) for q in raw)
+    if found != QUANTILES:
+        raise ValueError(f"Unsupported quantiles {found!r}; expected {QUANTILES}")
+    return found
+
+
 def validate_artifact(artifact):
     """Check a loaded artifact; format 1 is accepted as it is."""
     if artifact_format(artifact) == 1:
@@ -92,6 +134,16 @@ def validate_artifact(artifact):
         raise ValueError("Artifact input_kind does not match its model")
     if list(getattr(model, "features", ())) != list(artifact["features"]):
         raise ValueError("Artifact features do not match its model")
+    horizons = artifact_horizons(artifact)
+    if hasattr(model, "horizons") and tuple(int(h) for h in model.horizons) != horizons:
+        raise ValueError("Artifact horizons do not match its model")
+    quantiles = artifact_quantiles(artifact)
+    if quantiles is not None and not callable(getattr(model, "predict_quantiles", None)):
+        raise ValueError("Artifact declares quantiles but model lacks predict_quantiles")
+    eligibility = artifact.get("eligibility")
+    if eligibility is not None:
+        if not isinstance(eligibility, dict) or eligibility.get("min_count12") not in (1, 3):
+            raise ValueError(f"Invalid artifact eligibility: {eligibility!r}")
     sequence = artifact["sequence"]
     if artifact["input_kind"] == "sequence":
         if not sequence or not sequence.get("channels") or getattr(model, "sequence", None) != sequence:

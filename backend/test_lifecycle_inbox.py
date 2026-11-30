@@ -410,6 +410,7 @@ class DailyWorkerTests(unittest.TestCase):
                 patch.object(refresh, "apply_metadata", step("verified")),
                 patch.object(refresh, "seed_facilities", step("seed")),
                 patch.object(refresh, "refresh_facility_sources", step("facilities")),
+                patch.object(refresh, "run_lifecycle_month", return_value=[]),
                 patch.object(refresh, "apply_lifecycle_inbox", step("inbox", ["lifecycle:b"])),
                 patch.object(refresh.supply_areas, "daily_run", step("supply")),
                 patch.object(refresh, "sync_facilities", step("sync", ["facilities:sync"])),

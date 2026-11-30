@@ -29,6 +29,11 @@ class TradeCounts(Counter):
         self.build_years = {k: Counter(v) for k, v in (build_years or {}).items()}
 
 
+def area_group(area):
+    """Return the trade area bucket in square metres, with ties rounded to even."""
+    return int(round(area / 5)) * 5
+
+
 def fetch_month(month, district=GWANGJIN):
     key = os.environ.get("MOLIT_SERVICE_KEY")
     if not key:
@@ -76,7 +81,7 @@ def fetch_month(month, district=GWANGJIN):
                     )
                 complex_meta[cid] = (name, address + " " + lot)
                 build_years[cid][built] += 1
-                group = int(round(area / 5)) * 5
+                group = area_group(area)
                 floor = int(row["floor"]) if row.get("floor") else None
             except (KeyError, ValueError, InvalidOperation) as exc:
                 raise TradeDataError(f"page={page} row={number} apt={row.get('aptNm')!r} "

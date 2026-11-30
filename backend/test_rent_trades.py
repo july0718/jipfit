@@ -303,12 +303,12 @@ class ExportWithProvidersTests(DatabaseCase):
     """The panel export with every operational provider on real tables, before and after their data exists."""
 
     def test_the_exported_panel_holds_what_each_provider_computes(self):
-        from feature_providers import load_providers
-        import lab_fixtures
+        from feature_providers import load_providers, mortgage
         from model_lab import export_panel
         from model_lab.panel import load_panel
         import rent_trades
         import station_openings
+        from test_mortgage import macro_file
 
         self.db.execute("""CREATE TABLE trade_history_imports (
             district text NOT NULL, month date NOT NULL, api_rows integer NOT NULL,
@@ -341,6 +341,9 @@ class ExportWithProvidersTests(DatabaseCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         connect = self.psycopg.connect
+        mortgage_source = patch.object(mortgage, "MACRO_PATH", macro_file(temp.name, rates=False))
+        mortgage_source.start()
+        self.addCleanup(mortgage_source.stop)
         import train_seoul
 
         with patch.multiple(train_seoul, TRADE_START=pd.Period("2024-01", freq="M"), EXPECTED_BACKFILL_MONTHS=1), \

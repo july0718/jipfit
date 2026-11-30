@@ -53,14 +53,23 @@ export function ForecastChart({ data }) {
     return () => { active = false; };
   }, []);
   const points = [{time: 0, price: Number(data.reference_price_manwon), label: "기준가"},
-    ...data.forecasts.map(f => ({time: f.months, price: Number(f.price_manwon), label: f.months + "개월"}))];
+    ...data.forecasts.map(f => ({
+      time: f.months,
+      price: Number(f.price_manwon),
+      label: f.months >= 12 && f.months % 12 === 0 ? (f.months / 12) + "년" : f.months + "개월",
+    }))];
+  const quantileBand = data.forecasts
+    .filter(f => f.low_price_manwon != null && f.high_price_manwon != null)
+    .map(f => ({time: f.months, low: Number(f.low_price_manwon), high: Number(f.high_price_manwon)}));
+  const hasQuantiles = quantileBand.length === data.forecasts.length && quantileBand.length > 0;
   const reference = referenceBandPoints({
     ...data, historical_reference: staticReference
   });
   const available = reference.length === data.forecasts.length;
   return <section className="forecast-reference">
     <PriceChart title="예측 매매가" points={points} forecast
-      band={showReference && available ? reference : []}/>
+      band={hasQuantiles ? quantileBand : (showReference && available ? reference : [])}/>
+    {hasQuantiles ? <p role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p> : <>
     <label><input type="checkbox" checked={showReference && available}
       disabled={!available}
       onChange={e => setShowReference(e.target.checked)}/>
@@ -79,6 +88,7 @@ export function ForecastChart({ data }) {
         검증된 신뢰구간이나 개별 단지 미래 가격의 확률 범위가 아닙니다.</p>
     </> : <p role="status">서울 통합 HGB 홀드아웃 오차 분포가 아직 검증·배포되지 않았습니다.
       광진구 오차를 대신 사용하지 않습니다. 예측 가격선과 실거래 차트는 정상 표시됩니다.</p>}
+    </>}
   </section>;
 }
 

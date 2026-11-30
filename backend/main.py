@@ -27,6 +27,7 @@ async def lifespan(app):
         db.execute((Path(__file__).parent / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
         db.execute((Path(__file__).parent / "db/user_accounts.sql").read_text(encoding="utf-8"))
         db.execute((Path(__file__).parent / "db/forecast_performance.sql").read_text(encoding="utf-8"))
+        db.execute((Path(__file__).parent / "db/long_horizon.sql").read_text(encoding="utf-8"))
     app.state.model = load_model()
     model_fingerprint()  # Read together with the model, so both describe the same file.
     yield

@@ -20,10 +20,12 @@ from districts import DISTRICTS, GWANGJIN
 from evaluate_districts import audit_panel
 from feature_registry import (CORE_FEATURES, add_aliases, compute_extra, load_providers, provider_definitions,
                               provider_diagnostics)
+from feature_providers import long_macro, supply_pipeline
 from features import MIN_COUNT12, input_eligibility, input_month_range, valid_trades
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
-from model_contract import CURRENT_JOINT_CURVE_SPEC
+from macro_series import read_indicators
+from model_contract import ALL_HORIZONS, CURRENT_JOINT_CURVE_SPEC
 from model_lab import compare_models, train_candidate
 from model_lab.folds import FOLDS
 from model_lab.panel import (COVERAGE_FILE, ELIGIBILITY_FILE, MANIFEST_FILE, PANEL_FILE, SEQUENCE_FILE, Extras,
@@ -32,15 +34,16 @@ from sequence_inputs import build_sequences, concat
 import train_seoul
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGETS = tuple(f"y{horizon}" for horizon in HORIZONS)
+TARGETS = tuple(f"y{horizon}" for horizon in ALL_HORIZONS)
 REASONS = ("ok", "count_lt3", "no_recent_price", "both")
 BANDS = ("price_band", "last_trade_band", "built_band")
 
 
-def district_macro_files(directory):
+def district_macro_files(directory, indexes=None):
     """Each district's macro CSV, built as train_seoul.py builds it."""
     rates = pd.read_csv(ROOT / "macro_raw.csv", index_col="reference_month")
-    indexes = pd.read_csv(ROOT / "seoul_audit_indexes.csv", index_col="reference_month")
+    if indexes is None:
+        indexes = pd.read_csv(ROOT / "seoul_audit_indexes.csv", index_col="reference_month")
     paths = {}
     for code in DISTRICTS:
         macro = rates.copy()
@@ -115,12 +118,13 @@ def district_panel(db, code, asof, macro_path, origins, trades):
         missing = coverage.loc[~coverage.macro_complete, "month"].tolist()
         raise ValueError(f"{code}: incomplete macro data for {', '.join(missing)}")
     # One build covers both: the minimum only decides which rows exist, never their values.
-    rows = audit_panel(trades, macro_path, origins, min_count12=1)
+    rows = audit_panel(trades, macro_path, origins, min_count12=1, horizons=ALL_HORIZONS)
     rows["eligible"] = rows.count12 >= MIN_COUNT12
-    availability = pd.PeriodIndex(rows.month, freq="M").asi8[:, None] + HORIZONS + 2
+    availability = pd.PeriodIndex(rows.month, freq="M").asi8[:, None] + np.array(ALL_HORIZONS) + 2
     mature = np.isfinite(rows[list(TARGETS)].to_numpy(float)) & (availability <= asof.ordinal)
     mature &= rows.eligible.to_numpy()[:, None]
-    if not mature.any(axis=0).all():
+    checkable = np.array([origins[0].ordinal + int(h) + 2 <= asof.ordinal for h in ALL_HORIZONS])
+    if checkable.any() and not mature[:, checkable].any(axis=0).all():
         raise ValueError(f"{code}: missing mature targets for one or more horizons")
     # Eligibility also covers the months after the last origin, up to the as-of month itself.
     eligibility = district_eligibility(trades, code, pd.period_range(origins[0], asof, freq="M"))
@@ -156,24 +160,35 @@ def panel_columns(frame, extras, diagnostics=()):
     frame = add_bands(add_aliases(frame).reset_index(drop=True))
     features = [name for d in CORE_FEATURES for name in (d.legacy_name, d.name)
                 if name and name != "area_group"]
-    numbers = [*features, "representative_area", "indexed_log_current", *TARGETS, *extras]
+    targets = [t for t in TARGETS if t in frame.columns]
+    numbers = [*features, "representative_area", "indexed_log_current", *targets, *extras]
     frame = frame[["complex_id", "area_group", "month", "district", "dong", "eligible", *numbers, *BANDS,
                    *diagnostics]]
     return frame.astype({**{name: "float64" for name in numbers}, "area_group": "int64"})
 
 
-def provider_columns(db, frame, origins, providers):
+def provider_columns(db, frame, origins, providers, *, sale_indexes=None):
     """The operational extra features, computed one anchor month at a time for all districts together."""
+    prepared = {}
+    keys = frame[["complex_id", "area_group"]].drop_duplicates()
+    shared_providers = (long_macro, supply_pipeline)
+    indicators = read_indicators(db) if any(provider in providers for provider in shared_providers) else None
+    for provider in providers:
+        if hasattr(provider, "prepare_panel"):
+            options = {"indicator_rows": indicators} if provider in shared_providers else {}
+            if provider is long_macro:
+                options["sale_indexes"] = sale_indexes
+            prepared[id(provider)] = provider.prepare_panel(db, keys, **options)
     parts = []
     for origin in origins:
         month = frame.loc[frame.month == str(origin)]
-        parts.append(compute_extra(db, month, origin, providers).set_index(month.index))
+        parts.append(compute_extra(db, month, origin, providers, prepared=prepared).set_index(month.index))
         if origin.month == 12 or origin == origins[-1]:
             print(f"Extra features through {origin}", flush=True)
     return pd.concat(parts)
 
 
-def build_panel(db, asof, macro_paths, providers, exclusions=True):
+def build_panel(db, asof, macro_paths, providers, exclusions=True, *, sale_indexes=None):
     """(frame, sequences, eligibility, origins, standard). With ``exclusions`` false the frame keeps the trades
     of complex_training_exclusions, and ``standard`` is what the usual panel's rows and sequences would be
     (without extra features); otherwise it is None."""
@@ -205,7 +220,7 @@ def build_panel(db, asof, macro_paths, providers, exclusions=True):
     diagnostics = provider_diagnostics(providers)
     frame = pd.concat(frames, ignore_index=True)
     if providers:
-        frame = frame.join(provider_columns(db, frame, origins, providers))
+        frame = frame.join(provider_columns(db, frame, origins, providers, sale_indexes=sale_indexes))
     standard = None
     if not exclusions:
         standard = (panel_columns(pd.concat([rows for rows, _ in usual], ignore_index=True), []),
@@ -284,9 +299,11 @@ def export(db, asof, output, exclusions=True):
     staging = Path(tempfile.mkdtemp(prefix=output.name + ".", dir=output.parent))
     try:
         (staging / "macro").mkdir()
-        macro_paths = district_macro_files(staging / "macro")
-        frame, sequences, eligibility, origins, standard = build_panel(db, asof, macro_paths, providers,
-                                                                       exclusions)
+        indexes = pd.read_csv(ROOT / "seoul_audit_indexes.csv", index_col="reference_month")
+        macro_paths = district_macro_files(staging / "macro", indexes)
+        sale_indexes = long_macro.sale_index_series(indexes.reset_index())
+        frame, sequences, eligibility, origins, standard = build_panel(
+            db, asof, macro_paths, providers, exclusions, sale_indexes=sale_indexes)
         frame.to_parquet(staging / PANEL_FILE, index=False)
         np.savez_compressed(staging / SEQUENCE_FILE, values=sequences.values, mask=sequences.mask,
                             channels=np.array(sequences.channels), row_id=np.arange(len(frame)))

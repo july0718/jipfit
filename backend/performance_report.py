@@ -3,6 +3,7 @@ import pandas as pd
 
 from districts import DISTRICTS
 from inference import HORIZONS
+from model_contract import ALL_HORIZONS
 
 
 def backtest_run(db, role):
@@ -44,8 +45,18 @@ def live(db):
         SELECT min(month) AS first_month, max(month) AS latest_month, count(*) AS snapshot_rows
         FROM forecast_snapshots
     """).fetchone()
+    # Report horizons actually observed in snapshots/outcomes (defaulting to 3, 6, 12m).
+    active_horizons = {
+        int(row["horizon"])
+        for row in db.execute("""
+            SELECT DISTINCT horizon FROM forecast_snapshot_horizons
+            UNION SELECT DISTINCT horizon FROM forecast_outcomes
+        """).fetchall()
+    }
+    horizons = tuple(h for h in ALL_HORIZONS if h in HORIZONS or h in active_horizons)
+    values_sql = ", ".join(f"({int(h)})" for h in horizons)
     # Each model is reported on its own, so figures from before and after a replacement never mix.
-    by_horizon = db.execute("""
+    by_horizon = db.execute(f"""
         WITH models AS (
             SELECT model_sha256, min(month) AS first_month FROM (
                 SELECT model_sha256, month FROM forecast_snapshots
@@ -62,7 +73,7 @@ def live(db):
                (100.0 * count(o.actual_pct) / NULLIF(count(o.month), 0))::float8 AS coverage_pct,
                avg(abs(o.actual_pct)) AS flat_mae_pp
         FROM models m
-        CROSS JOIN (VALUES (3), (6), (12)) AS h(horizon)
+        CROSS JOIN (VALUES {values_sql}) AS h(horizon)
         LEFT JOIN forecast_outcomes o ON o.model_sha256 = m.model_sha256 AND o.horizon = h.horizon
         GROUP BY h.horizon, m.model_sha256, m.first_month
         ORDER BY h.horizon, m.first_month, m.model_sha256
@@ -71,7 +82,7 @@ def live(db):
     first = totals["first_month"]
     # The first month's result is final two months after its target month.
     next_result = {str(h): str(pd.Period(first, freq="M") + h + 2)
-                   for h in HORIZONS if h not in scored} if first else {}
+                   for h in horizons if h not in scored} if first else {}
     return {**totals, "by_horizon": by_horizon, "next_result": next_result}
 
 

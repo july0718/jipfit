@@ -1556,6 +1556,7 @@ class WiringTests(unittest.TestCase):
                 patch.object(refresh, "refresh_facility_sources", step("facilities")),
                 patch.object(refresh, "run_lifecycle_month", step("lifecycle")),
                 patch.object(refresh, "apply_lifecycle_inbox", step("inbox")),
+                patch.object(refresh.supply_areas, "daily_run", step("supply")),
                 patch.object(refresh, "sync_facilities", step("sync")),
                 patch.object(refresh, "snapshot_forecasts", step("snapshot")),
                 patch.object(refresh, "evaluate_forecast_outcomes", step("outcomes")), patch("builtins.print"))
@@ -1570,7 +1571,7 @@ class WiringTests(unittest.TestCase):
         self.start(self.order(calls))
         refresh.run_once(["11530"], metadata_dir=Path("m"))
         self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "facilities", "lifecycle", "inbox",
-                                 "sync", "snapshot", "outcomes"])
+                                 "supply", "sync", "snapshot", "outcomes"])
 
     def monthly_job(self, calls, extra=()):
         jobs, results = {}, []

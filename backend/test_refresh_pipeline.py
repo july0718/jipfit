@@ -1569,14 +1569,17 @@ class RefreshPipelineTests(unittest.TestCase):
         self.assertEqual(failed, ["Naver Geocoding"])
         self.assertEqual(fake_db2.recorded, [])
 
-    def test_select_monthly_post_picks_latest_when_multiple_exist(self):
-        rows = [
-            {"listSubCd": "STATDATA03", "seq": 100, "userDttm": "2026-10-15"},
-            {"listSubCd": "STATDATA01", "seq": 200, "userDttm": "2026-11-20"},
-            {"listSubCd": "STATDATA03", "seq": 105, "userDttm": "2026-11-15"},
-        ]
-        chosen = fetch_macro.select_monthly_post(rows)
-        self.assertEqual(chosen["seq"], 105)
+    def test_chain_kosis_indexes_rebases_legacy_series_onto_current(self):
+        from districts import DISTRICTS
+
+        months_legacy = [f"{y:04d}-{m:02d}" for y in range(2011, 2021) for m in range(1, 13)] + ["2021-06"]
+        months_current = ["2021-06", "2021-07", "2026-06"]
+        legacy = {code: {ym: (100.0 if ym == "2021-06" else 50.0) for ym in months_legacy} for code in DISTRICTS}
+        current = {code: {"2021-06": 80.0, "2021-07": 81.0, "2026-06": 100.0} for code in DISTRICTS}
+        chained = fetch_macro.chain_kosis_indexes(legacy, current)
+        self.assertAlmostEqual(chained["11215"]["2011-01"], 40.0)
+        self.assertAlmostEqual(chained["11215"]["2021-06"], 80.0)
+        self.assertAlmostEqual(chained["11215"]["2026-06"], 100.0)
 
     def test_refresh_metadata_validate_checks_address_spaces_and_prefix(self):
         base = {

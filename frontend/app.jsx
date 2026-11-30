@@ -79,18 +79,51 @@ function ComplexDetail({ id, built }) {
     {" · "}전용면적군 {detail.area_groups.map(g => g.area_group + "㎡").join(", ")}</p><p>거래 동기화 {detail.last_sync_at ? seoulTime(detail.last_sync_at) + " (한국시간)" : "기록 없음"}</p></section>;
 }
 
+const HORIZON_GROUPS = [
+  { key: "all", label: "전체" },
+  { key: "short", label: "단기 (3·6·12개월)" },
+  { key: "mid", label: "중기 (2·3년)" },
+  { key: "long", label: "장기 (4·5년)" },
+];
+
+function horizonLabel(months) {
+  return months >= 12 && months % 12 === 0 ? (months / 12) + "년" : months + "개월";
+}
+
+function horizonGroupOf(f) {
+  if (f.horizon_group) return f.horizon_group;
+  return f.months <= 12 ? "short" : f.months <= 36 ? "mid" : "long";
+}
+
 function Results({ home, data }) {
+  const [group, setGroup] = useState("all");
+  const hasLong = data.forecasts.some(f => f.months > 12);
+  const hasInterval = data.forecasts.some(f => f.low_price_manwon != null && f.high_price_manwon != null);
+  const rows = hasLong && group !== "all"
+    ? data.forecasts.filter(f => horizonGroupOf(f) === group)
+    : data.forecasts;
   return <>
     <h2>{home.name} <small>{home.representative_area}㎡</small></h2>
     <p>{home.address}</p>
+    {data.confidence_tier === "medium" && <p className="confidence-badge" role="note">최근 거래 적음 · 단지/동 추세 보완 (참고용)</p>}
     <div className="reference"><span>입력 기준월 {data.as_of} · 기준가</span><strong>{money(data.reference_price_manwon)}</strong></div>
+    {hasLong && <div className="horizon-tabs" role="tablist" aria-label="예측 기간 구분">
+      {HORIZON_GROUPS.map(tab => <button key={tab.key} type="button" role="tab" aria-selected={group === tab.key}
+        onClick={() => setGroup(tab.key)}>{tab.label}</button>)}
+    </div>}
     <table><caption>기간별 예측</caption><thead><tr>
-      <th>예측 기간</th><th>예측 매매가</th><th>기준가 대비</th>
-    </tr></thead><tbody>{data.forecasts.map(f =>
-      <tr key={f.months}><th scope="row">{f.months}개월 후</th><td>{money(f.price_manwon)}</td>
-        <td className={f.return_percent >= 0 ? "positive" : "negative"}>{percent.format(f.return_percent)}%</td></tr>
+      <th>예측 기간</th><th>예측 매매가</th><th>기준가 대비</th>{hasInterval && <th>80% 예측 범위</th>}
+    </tr></thead><tbody>{rows.map(f =>
+      <tr key={f.months}><th scope="row">{horizonLabel(f.months)} 후</th><td>{money(f.price_manwon)}</td>
+        <td className={f.return_percent >= 0 ? "positive" : "negative"}>
+          {percent.format(f.return_percent)}%
+          {f.months >= 24 && f.cagr_percent != null && <small> (연평균 {percent.format(f.cagr_percent)}%)</small>}
+        </td>
+        {hasInterval && <td>{f.low_price_manwon != null && f.high_price_manwon != null
+          ? money(f.low_price_manwon) + " ~ " + money(f.high_price_manwon) : "—"}</td>}
+      </tr>
     )}</tbody></table>
-    <p>서울 통합 HGB 모델</p>
+    <p>{data.model_version ? "모델 " + data.model_version : "서울 통합 HGB 모델"}</p>
     <ForecastChart data={data}/>
     {data.calculated_at && <p>예측 계산 {seoulTime(data.calculated_at)} (한국시간)</p>}
   </>;
@@ -180,17 +213,24 @@ function Comparison({ items, months, setMonths, remove, close }) {
     ["준공연도", d => (d.item.built === undefined ? d.detail.built : d.item.built) + "년"],
     ...facilityFields.map(([label, show]) => [label, d => show(d.item.facilities)]),
     ["현재 기준가격", d => d.forecast ? money(d.forecast.reference_price_manwon) : "산정값 없음"],
-    [months + "개월 후 예상가격", (_, f) => f ? money(f.price_manwon) : "예측 없음"],
-    ["예상 가격상승률", (_, f) => f ? percent.format(f.return_percent) + "%" : "—"],
+    [horizonLabel(months) + " 후 예상가격", (_, f) => f ? money(f.price_manwon) : "예측 없음"],
+    ["예상 가격상승률", (_, f) => f ? percent.format(f.return_percent) + "%" + (f.months >= 24 && f.cagr_percent != null ? ` (연평균 ${percent.format(f.cagr_percent)}%)` : "") : "—"],
     ["예상 차익", (d, f) => f ? money(f.price_manwon - d.forecast.reference_price_manwon) : "—"],
     ["이 면적군 유효 거래", d => d.count.toLocaleString("ko-KR") + "건"],
     ["최근 실거래", d => d.latest ? <>{money(d.latest.price_manwon)}<small>{d.latest.contract_date} · {d.latest.area}㎡ · {d.latest.floor ?? "미상"}층</small></> : "거래 없음"]
   ];
+  const compareHorizons = useMemo(() => {
+    const found = new Set([3, 6, 12]);
+    for (const col of columns) {
+      for (const f of col.data?.forecast?.forecasts || []) found.add(Number(f.months));
+    }
+    return [...found].sort((a, b) => a - b);
+  }, [columns]);
   return <dialog ref={dialog} className="compare-dialog" aria-labelledby="compare-title" onClose={close}>
     <div className="compare-heading"><h2 id="compare-title">단지 비교</h2><button onClick={() => dialog.current.close()}>닫기</button></div>
     {items.length === 0 ? <p>지도나 목록에서 단지와 면적군을 선택한 뒤 ‘이 면적군으로 비교에 담기’를 누르세요.</p> : <>
       <label>같은 예측 기간으로 보기<select value={months} onChange={e => setMonths(Number(e.target.value))}>
-        {[3,6,12].map(m => <option key={m} value={m}>{m}개월</option>)}</select></label>
+        {compareHorizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>
       <div className="compare-scroll"><table><thead><tr><th>비교 항목</th>{columns.map(({item,data,retry}, i) =>
         <th key={i}>{item ? <>{item.name}<small>{item.address}</small><button onClick={() => remove(item)}>비교에서 빼기</button>
           {data?.error && <small role="alert">{data.error} <button onClick={retry}>다시 조회</button></small>}</> : ""}</th>
@@ -389,7 +429,8 @@ function App() {
                 <option value="count">거래건수순</option><option value="recent">최근 거래순</option>
                 <option value="return">선택 기간 예상 상승률순</option></select></label>
               {sort === "return" && <label>전망 기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
-                {[3, 6, 12].map(m => <option key={m} value={m}>{m}개월</option>)}</select></label>}
+                {[...new Set([3, 6, 12, ...(homes || []).flatMap(h => Object.keys(h.returns || {}).map(Number))])].sort((a, b) => a - b)
+                  .map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
               {!district && !query.trim() && <button onClick={() => setAll(value => !value)}>
                 {all ? "지도 범위 단지 목록" : "서울 전체 단지 목록"}
               </button>}

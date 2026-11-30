@@ -6,19 +6,39 @@ daily retry. Only aggregates of these tables leave the server (performance_repor
 from collections import defaultdict
 from functools import lru_cache
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import psycopg
 
 from districts import DISTRICTS
-from features import monthly_ppm, target_ppm, valid_trades
+from features import horizon_target_ppm, monthly_ppm, target_ppm, valid_trades
 from inference import HORIZONS, forecast_many, indexed_reference_enabled, load_model, model_fingerprint
+from model_contract import ALL_HORIZONS
+
+ROOT = Path(__file__).resolve().parent
 
 
 @lru_cache(maxsize=1)
 def production_model():
     return load_model()
+
+
+@lru_cache(maxsize=1)
+def _district_index_series():
+    path = ROOT / "seoul_audit_indexes.csv"
+    if not path.exists():
+        return {}
+    df = pd.read_csv(path, encoding="utf-8-sig")
+    months = pd.PeriodIndex(df["reference_month"].astype(str).str[:7], freq="M")
+    out = {}
+    for code in DISTRICTS:
+        if code in df.columns:
+            vals = pd.to_numeric(df[code], errors="coerce")
+            ok = vals.notna() & (vals > 0)
+            out[code] = pd.Series(vals[ok].to_numpy(float), index=months[ok]).sort_index()
+    return out
 
 
 def fetch(db, query, params=None):
@@ -39,30 +59,52 @@ def save_snapshots(db, model, fingerprint):
     """)
     rows = [row for row in rows if row["complex_id"].split(" ")[1] in codes]
     indexed = indexed_reference_enabled()
-    values = []
+    header_values = []
+    horizon_values = []
     for row, result in zip(rows, forecast_many(model, rows), strict=True):
         area = result["representative_area"]
-        served = [math.log(item["price_manwon"] / area) for item in result["forecasts"]]
-        returns = [item["return_percent"] for item in result["forecasts"]]
-        if not all(map(math.isfinite, (area, row["log_current"], *served, *returns))):
+        by_h = {int(item["months"]): item for item in result["forecasts"]}
+        served_by_h = {h: math.log(item["price_manwon"] / area) for h, item in by_h.items()}
+        returns_by_h = {h: item["return_percent"] for h, item in by_h.items()}
+        if not all(map(math.isfinite, (area, row["log_current"], *served_by_h.values(), *returns_by_h.values()))):
             raise ValueError("Non-finite forecast")
-        values.append((result["as_of"], row["complex_id"], row["area_group"], codes[row["complex_id"].split(" ")[1]],
-                       area, row["log_current"], *served, *returns, indexed,
-                       fingerprint["sha256"], fingerprint["cutoff"]))
+        header_values.append((
+            result["as_of"], row["complex_id"], row["area_group"], codes[row["complex_id"].split(" ")[1]],
+            area, row["log_current"],
+            served_by_h.get(3), served_by_h.get(6), served_by_h.get(12),
+            returns_by_h.get(3), returns_by_h.get(6), returns_by_h.get(12),
+            indexed, result.get("confidence_tier") or "high",
+            fingerprint["sha256"], fingerprint["cutoff"],
+        ))
+        for h, item in by_h.items():
+            horizon_values.append((
+                result["as_of"], row["complex_id"], row["area_group"], h,
+                served_by_h[h], returns_by_h[h],
+                item.get("low_return_percent"), item.get("high_return_percent"),
+            ))
     with db.cursor() as cursor:
         cursor.executemany("""
             INSERT INTO forecast_snapshots(month, complex_id, area_group, district, representative_area,
                 log_current, served_log_3, served_log_6, served_log_12, return_3, return_6, return_12,
-                indexed_reference, model_sha256, model_cutoff)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                indexed_reference, confidence_tier, model_sha256, model_cutoff)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (month, complex_id, area_group) DO UPDATE SET
                 district = EXCLUDED.district, representative_area = EXCLUDED.representative_area,
                 log_current = EXCLUDED.log_current, served_log_3 = EXCLUDED.served_log_3,
                 served_log_6 = EXCLUDED.served_log_6, served_log_12 = EXCLUDED.served_log_12,
                 return_3 = EXCLUDED.return_3, return_6 = EXCLUDED.return_6, return_12 = EXCLUDED.return_12,
-                indexed_reference = EXCLUDED.indexed_reference, model_sha256 = EXCLUDED.model_sha256,
-                model_cutoff = EXCLUDED.model_cutoff, updated_at = now()
-        """, values)
+                indexed_reference = EXCLUDED.indexed_reference, confidence_tier = EXCLUDED.confidence_tier,
+                model_sha256 = EXCLUDED.model_sha256, model_cutoff = EXCLUDED.model_cutoff, updated_at = now()
+        """, header_values)
+        if horizon_values:
+            cursor.executemany("""
+                INSERT INTO forecast_snapshot_horizons(
+                    month, complex_id, area_group, horizon, served_log, return_pct, low_pct, high_pct
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (month, complex_id, area_group, horizon) DO UPDATE SET
+                    served_log = EXCLUDED.served_log, return_pct = EXCLUDED.return_pct,
+                    low_pct = EXCLUDED.low_pct, high_pct = EXCLUDED.high_pct
+            """, horizon_values)
         # A group that left this month's inputs (deleted, merged, no longer predictable) is no longer served.
         cursor.execute("""
             DELETE FROM forecast_snapshots s
@@ -73,15 +115,16 @@ def save_snapshots(db, model, fingerprint):
                               WHERE m.month = s.month AND m.complex_id = s.complex_id
                                 AND m.area_group = s.area_group)
         """)
-    return len(values)
+    return len(header_values)
 
 
-def actual_log_prices(db, complex_ids, end):
+def actual_log_prices(db, complex_ids, end, *, horizon=None, district=None):
     """Realized log price per ㎡ of the target window ending in month ``end``, by (complex, area group).
 
-    The same trade filters and medians as the training targets (train_seoul.read_trades, audit_panel).
-    A group without a trade in the window has no entry.
+    For h <= 12 (or horizon=None): 3-month window [end-2, end] median (identical to target_ppm).
+    For h > 12 (24, 36, 48, 60): 6-month district-index-aligned window [end-5, end] (horizon_target_ppm).
     """
+    window_span = 5 if (horizon is not None and int(horizon) > 12) else 2
     rows = fetch(db, """
         SELECT t.complex_id, t.area_group, t.contract_date, t.area::float8 AS area,
                t.price_manwon::float8 AS price_manwon, c.built
@@ -90,7 +133,7 @@ def actual_log_prices(db, complex_ids, end):
           AND t.contract_date >= %s AND t.contract_date < %s
           AND NOT EXISTS (SELECT 1 FROM complex_training_exclusions x
                           WHERE x.complex_id = t.complex_id AND t.contract_date >= x.exclude_from)
-    """, (complex_ids, (end - 2).start_time.date(), (end + 1).start_time.date()))
+    """, (complex_ids, (end - window_span).start_time.date(), (end + 1).start_time.date()))
     if not rows:
         return {}
     trades = pd.DataFrame(rows)
@@ -100,7 +143,13 @@ def actual_log_prices(db, complex_ids, end):
         return {}
     trades = trades.loc[valid].assign(period=dates.loc[valid].dt.to_period("M"))
     trades["ppm"] = trades.price_manwon / trades.area
-    return np.log(target_ppm(monthly_ppm(trades), end)).dropna().to_dict()
+    monthly = monthly_ppm(trades)
+    if horizon is not None and int(horizon) > 12:
+        idx = _district_index_series().get(district) if district else None
+        ppm = horizon_target_ppm(monthly, end - int(horizon), int(horizon), idx)
+    else:
+        ppm = target_ppm(monthly, end)
+    return np.log(ppm).dropna().to_dict()
 
 
 def save_outcomes(db):
@@ -111,30 +160,45 @@ def save_outcomes(db):
         if name not in anchors:
             continue
         asof = pd.Period(anchors[name], freq="M")
-        for horizon in HORIZONS:
+        for horizon in ALL_HORIZONS:
             pending = fetch(db, """
                 SELECT s.month, s.complex_id, s.area_group, s.model_sha256, s.log_current,
-                       s.served_log_3, s.served_log_6, s.served_log_12
+                       COALESCE(
+                           h.served_log,
+                           CASE %s WHEN 3 THEN s.served_log_3 WHEN 6 THEN s.served_log_6 WHEN 12 THEN s.served_log_12 END
+                       ) AS served_log
                 FROM forecast_snapshots s
+                LEFT JOIN forecast_snapshot_horizons h
+                  ON h.month = s.month AND h.complex_id = s.complex_id AND h.area_group = s.area_group
+                 AND h.horizon = %s
                 WHERE s.district = %s AND s.month <= %s
+                  AND COALESCE(
+                          h.served_log,
+                          CASE %s WHEN 3 THEN s.served_log_3 WHEN 6 THEN s.served_log_6 WHEN 12 THEN s.served_log_12 END
+                      ) IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM forecast_outcomes o
                                   WHERE o.month = s.month AND o.complex_id = s.complex_id
                                     AND o.area_group = s.area_group AND o.horizon = %s)
                 ORDER BY s.month, s.complex_id, s.area_group
-            """, (code, str(asof - (horizon + 2)), horizon))
+            """, (horizon, horizon, code, str(asof - (horizon + 2)), horizon, horizon))
             months = defaultdict(list)
             for row in pending:
                 months[row["month"]].append(row)
             for month, rows in months.items():
-                actual = actual_log_prices(db, sorted({row["complex_id"] for row in rows}),
-                                           pd.Period(month, freq="M") + horizon)
+                actual = actual_log_prices(
+                    db,
+                    sorted({row["complex_id"] for row in rows}),
+                    pd.Period(month, freq="M") + horizon,
+                    horizon=horizon,
+                    district=code,
+                )
                 values = []
                 for row in rows:
                     realized = actual.get((row["complex_id"], row["area_group"]))
                     current = row["log_current"]
                     values.append((
                         month, row["complex_id"], row["area_group"], horizon, code, row["model_sha256"],
-                        100 * math.expm1(row[f"served_log_{horizon}"] - current),
+                        100 * math.expm1(row["served_log"] - current),
                         None if realized is None else 100 * math.expm1(realized - current),
                     ))
                 with db.cursor() as cursor:

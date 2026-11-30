@@ -12,7 +12,8 @@ import pandas as pd
 from districts import DISTRICTS
 from feature_registry import CORE_NAMES, add_aliases, expand_row, provider_definitions
 from indexed_reference import uses_indexed_reference
-from model_contract import HORIZONS, model_version, validate_artifact
+from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, horizon_group,
+                            model_version, validate_artifact)
 from sequence_inputs import from_records
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
@@ -44,19 +45,40 @@ def feature_table(model, rows):
 
 
 def run_model(model, table, sequence=None):
-    """Call a predictor for every horizon. Only sequence models receive the ``sequence`` argument, so
-    JointCurve (and any other tabular model) keeps its own signature."""
+    """Call a predictor for every horizon declared by the model."""
+    months = artifact_horizons(model)
     if getattr(model, "input_kind", "tabular") == "sequence":
         if sequence is None:
             raise ValueError("This model needs sequence inputs")
-        return model.predict(table, HORIZONS, sequence=sequence)
-    return model.predict(table, months=HORIZONS)
+        return model.predict(table, months, sequence=sequence)
+    return model.predict(table, months=months)
 
 
-def checked_growth(growth, rows, require_finite=True):
+def run_model_quantiles(model, table, sequence=None):
+    """Call predict_quantiles when declared by the model; returns (n, len(months), 3) or None."""
+    if artifact_quantiles(model) is None or not callable(getattr(model, "predict_quantiles", None)):
+        return None
+    months = artifact_horizons(model)
+    if getattr(model, "input_kind", "tabular") == "sequence":
+        if sequence is None:
+            raise ValueError("This model needs sequence inputs")
+        raw = model.predict_quantiles(table, months, sequence=sequence)
+    else:
+        raw = model.predict_quantiles(table, months=months)
+    arr = np.asarray(raw, dtype=float)
+    if arr.shape != (len(table), len(months), 3):
+        raise ValueError(f"Quantile output must be {len(table)} x {len(months)} x 3, got {arr.shape}")
+    if not np.isfinite(arr).all():
+        raise ValueError("Model produced non-finite quantile predictions")
+    if np.any(arr[:, :, 0] > arr[:, :, 1] + 1e-9) or np.any(arr[:, :, 1] > arr[:, :, 2] + 1e-9):
+        raise ValueError("Quantile predictions violate monotonicity (p10 <= p50 <= p90)")
+    return arr
+
+
+def checked_growth(growth, rows, require_finite=True, horizons=HORIZONS):
     growth = np.asarray(growth, dtype=float)
-    if growth.shape != (rows, len(HORIZONS)):
-        raise ValueError(f"Model output must be {rows} x {len(HORIZONS)}, got {growth.shape}")
+    if growth.shape != (rows, len(horizons)):
+        raise ValueError(f"Model output must be {rows} x {len(horizons)}, got {growth.shape}")
     if require_finite and not np.isfinite(growth).all():
         raise ValueError("Model produced non-finite predictions")
     return growth
@@ -78,7 +100,7 @@ def check_inputs(model, rows):
                 raise ValueError(f"Model input lacks a required value: {name} of {row.get('complex_id')}")
 
 
-def predict_growth(model, rows):
+def _prepare_rows(model, rows):
     rows = [expand_row(row) for row in rows]
     if hasattr(model, "input_kind"):
         check_inputs(model, rows)
@@ -86,11 +108,22 @@ def predict_growth(model, rows):
     sequence = None
     if getattr(model, "input_kind", "tabular") == "sequence":
         sequence = from_records([row.get("sequence") for row in rows], model.sequence["channels"])
-    return checked_growth(run_model(model, table, sequence), len(table))
+    return table, sequence
+
+
+def predict_growth(model, rows):
+    table, sequence = _prepare_rows(model, rows)
+    return checked_growth(run_model(model, table, sequence), len(table), horizons=artifact_horizons(model))
+
+
+def predict_quantiles(model, rows):
+    table, sequence = _prepare_rows(model, rows)
+    return run_model_quantiles(model, table, sequence)
 
 
 def predict_panel(model, panel, sequence=None, require_finite=True):
     """Predictions for panel rows (offline evaluation), through the same adapter as serving."""
+    horizons = artifact_horizons(model)
     if not hasattr(model, "input_kind"):
         growth = model.predict(panel)    # Format 1: as the evaluation has always called it.
     else:
@@ -99,7 +132,14 @@ def predict_panel(model, panel, sequence=None, require_finite=True):
         if absent:
             raise ValueError(f"The panel lacks features: {', '.join(absent)}")
         growth = run_model(model, feature_table(model, panel), sequence)
-    return checked_growth(growth, len(panel), require_finite)
+    return checked_growth(growth, len(panel), require_finite, horizons=horizons)
+
+
+def predict_quantiles_panel(model, panel, sequence=None):
+    if artifact_quantiles(model) is None or not callable(getattr(model, "predict_quantiles", None)):
+        return None
+    panel = add_aliases(panel)
+    return run_model_quantiles(model, feature_table(model, panel), sequence)
 
 
 def forecast(model, row):
@@ -111,11 +151,31 @@ def forecast_many(model, rows):
     rows = list(rows)
     if not rows:
         return []
-    return [_served_forecast(row, growth)
-            for row, growth in zip(rows, predict_growth(model, rows), strict=True)]
+    horizons = artifact_horizons(model)
+    table, sequence = _prepare_rows(model, rows)
+    growths = checked_growth(run_model(model, table, sequence), len(table), horizons=horizons)
+    quantiles = run_model_quantiles(model, table, sequence)
+    return [
+        _served_forecast(
+            row,
+            growth,
+            horizons=horizons,
+            quantiles=None if quantiles is None else quantiles[idx],
+        )
+        for idx, (row, growth) in enumerate(zip(rows, growths, strict=True))
+    ]
 
 
-def _served_forecast(row, growth):
+def _cagr(return_percent, months):
+    if months < 12:
+        return None
+    ratio = 1.0 + return_percent / 100.0
+    if ratio <= 0:
+        return None
+    return 100.0 * (ratio ** (12.0 / months) - 1.0)
+
+
+def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None):
     """The API response of one input row and its predicted log growth per horizon."""
     indexed = row.get("indexed_log_current")
     log_current = row["log_current"]
@@ -127,18 +187,29 @@ def _served_forecast(row, growth):
     gangnam_prefix = f"서울특별시 {DISTRICTS['11680']} "
     district = "11680" if row["complex_id"].startswith(gangnam_prefix) else ""
     forecasts = []
-    for months, rate in zip(HORIZONS, growth, strict=True):
+    for idx, (months, rate) in enumerate(zip(horizons, growth, strict=True)):
         forecast_log = log_current if uses_indexed_reference(district, months) else original_log
-        forecasts.append({
-            "months": months,
+        ret_pct = 100.0 * math.expm1(forecast_log - log_current + rate)
+        item = {
+            "months": int(months),
+            "horizon_group": horizon_group(months),
             "price_manwon": math.exp(forecast_log + rate) * area,
-            "return_percent": 100 * math.expm1(forecast_log - log_current + rate),
-        })
+            "return_percent": ret_pct,
+            "cagr_percent": _cagr(ret_pct, int(months)),
+        }
+        if quantiles is not None:
+            q10, _, q90 = quantiles[idx]
+            item["low_price_manwon"] = math.exp(forecast_log + float(q10)) * area
+            item["high_price_manwon"] = math.exp(forecast_log + float(q90)) * area
+            item["low_return_percent"] = 100.0 * math.expm1(forecast_log - log_current + float(q10))
+            item["high_return_percent"] = 100.0 * math.expm1(forecast_log - log_current + float(q90))
+        forecasts.append(item)
     return {
         "complex_id": row["complex_id"],
         "area_group": row["area_group"],
         "representative_area": float(row["representative_area"]),
         "as_of": row["month"],
+        "confidence_tier": row.get("confidence_tier") or "high",
         "reference_price_manwon": reference,
         "forecasts": forecasts,
     }

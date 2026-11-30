@@ -2,7 +2,8 @@ import json
 from math import expm1, isfinite
 
 from feature_registry import CORE_NAMES
-from inference import HORIZONS, load_model, predict_growth
+from inference import load_model, predict_growth
+from model_contract import artifact_horizons
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
 
@@ -13,6 +14,7 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         SELECT c.complex_id, {metadata}
                a.area_group, a.representative_area,
                (m.complex_id IS NOT NULL) AS predictable,
+               CASE WHEN m.complex_id IS NOT NULL THEN COALESCE(m.confidence_tier, 'high') ELSE NULL END AS confidence_tier,
                COALESCE(ls.existence = 'demolished', FALSE) AS demolition_confirmed
         FROM complexes c JOIN area_groups a USING (complex_id)
         LEFT JOIN complex_lifecycle_state ls USING (complex_id)
@@ -64,9 +66,11 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     # Expected change (%) per area group and horizon, from the same input month as /api/predict.
     returns = {}
     if inputs:
-        for row, rates in zip(inputs, predict_growth(model if model is not None else load_model(), inputs), strict=True):
+        active_model = model if model is not None else load_model()
+        horizons = artifact_horizons(active_model)
+        for row, rates in zip(inputs, predict_growth(active_model, inputs), strict=True):
             returns[row["complex_id"], row["area_group"]] = {
-                horizon: 100 * expm1(float(rate)) for horizon, rate in zip(HORIZONS, rates, strict=True)
+                horizon: 100 * expm1(float(rate)) for horizon, rate in zip(horizons, rates, strict=True)
                 if isfinite(float(rate))
             }
     # sort_returns keeps its old meaning for existing clients: the smallest area group that has inputs.

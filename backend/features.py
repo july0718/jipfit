@@ -32,6 +32,30 @@ def target_ppm(monthly, end):
     return monthly.reindex(columns=pd.period_range(end - 2, end, freq="M")).median(axis=1)
 
 
+def horizon_target_ppm(monthly, origin, horizon, index_series=None):
+    """Realized price per ㎡ for (origin, horizon):
+    - h <= 12: 3-month window [m+h-2, m+h] median (identical to target_ppm).
+    - h > 12 (24, 36, 48, 60): 6-month window [m+h-5, m+h] aligned to m+h via district index.
+    """
+    end = origin + int(horizon)
+    if int(horizon) <= 12:
+        return target_ppm(monthly, end)
+    window = pd.period_range(end - 5, end, freq="M")
+    sub = monthly.reindex(columns=window)
+    if index_series is not None and end in index_series.index:
+        end_idx = float(index_series.loc[end])
+        if np.isfinite(end_idx) and end_idx > 0:
+            ratios = pd.Series(
+                [end_idx / float(index_series.loc[m])
+                 if m in index_series.index and np.isfinite(index_series.loc[m]) and float(index_series.loc[m]) > 0
+                 else np.nan
+                 for m in window],
+                index=window,
+            )
+            sub = sub.mul(ratios, axis=1)
+    return sub.median(axis=1)
+
+
 def window_monthly(trades, anchor):
     """The anchor's input months and the monthly aggregates of their trades per (complex, area group)."""
     trades = trades.copy()

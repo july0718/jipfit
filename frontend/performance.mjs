@@ -1,7 +1,14 @@
 // Pure calculations of the "예측 성능" dialog: formatting, table rows, sorting and chart coordinates.
 export const HORIZONS = [3, 6, 12];
+export const ALL_HORIZONS = [3, 6, 12, 24, 36, 48, 60];
 export const DEFAULT_SORT = {key: "mae_pp", ascending: true};
 const EMPTY = "—";
+
+export function activeHorizons(rows) {
+  const seen = new Set((rows || []).map(row => Number(row.horizon)).filter(Number.isFinite));
+  const extra = ALL_HORIZONS.filter(h => seen.has(h) && !HORIZONS.includes(h));
+  return extra.length ? ALL_HORIZONS.filter(h => HORIZONS.includes(h) || seen.has(h)) : HORIZONS;
+}
 
 export async function readReport(signal) {
   const response = await fetch("/api/performance", {signal, cache: "no-store"});
@@ -23,11 +30,12 @@ export const formatPp = value => missing(value) ? EMPTY : oneDecimal(value) + "%
 export const formatPercent = value => missing(value) ? EMPTY : oneDecimal(value) + "%";
 export const formatCount = value => missing(value) ? EMPTY : Number(value).toLocaleString("ko-KR");
 
-// One row per horizon: the model's figures beside the MAE of leaving the price unchanged.
+// One row per horizon: the model's figures beside the MAE of leaving the price unchanged (and drift when present).
 export function summaryRows(byHorizon) {
-  return HORIZONS.map(horizon => {
+  return activeHorizons(byHorizon).map(horizon => {
     const find = model => byHorizon.find(row => row.horizon === horizon && row.model === model);
     const seoul = find("seoul");
+    const drift = find("drift");
     return {
       horizon,
       scored: seoul?.scored ?? null,
@@ -35,7 +43,8 @@ export function summaryRows(byHorizon) {
       bias_pp: seoul?.bias_pp ?? null,
       direction_pct: seoul?.direction_pct ?? null,
       coverage_pct: seoul?.coverage_pct ?? null,
-      flat_mae_pp: find("flat")?.mae_pp ?? null
+      flat_mae_pp: find("flat")?.mae_pp ?? null,
+      ...(drift ? {drift_mae_pp: drift.mae_pp ?? null} : {})
     };
   });
 }

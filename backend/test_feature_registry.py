@@ -203,7 +203,8 @@ class ProviderTests(unittest.TestCase):
     def test_the_operational_providers_declare_valid_features(self):
         providers = registry.load_providers()
         self.assertEqual([p.__name__.split(".")[-1] for p in providers],
-                         ["jeonse", "market_activity", "mortgage", "stations"])
+                         ["complex_fundamentals", "jeonse", "long_macro", "market_activity",
+                          "mortgage", "planned_stations", "stations", "supply_pipeline"])
         definitions = registry.provider_definitions(providers)
         self.assertTrue(all(d.kind == "extra" for d in definitions.values()))
 

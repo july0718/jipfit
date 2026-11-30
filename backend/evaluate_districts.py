@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from districts import DISTRICTS, GWANGJIN
-from features import MIN_COUNT12, build_inputs, monthly_ppm, target_ppm
+from features import MIN_COUNT12, build_inputs, horizon_target_ppm, monthly_ppm, target_ppm
 from joint_model import HORIZONS, JointCurve
 from molit import fetch_month
 
@@ -45,17 +45,28 @@ def historical_trades(code, first, last, cache):
     return trades.loc[trades.period.between(first, last)].copy()
 
 
-def audit_panel(trades, macro, origins, min_count12=MIN_COUNT12):
+def _macro_index_series(macro):
+    df = pd.read_csv(macro, encoding="utf-8-sig")
+    if "reference_month" not in df.columns or "gwangjin_apt_index" not in df.columns:
+        return None
+    months = pd.PeriodIndex(df["reference_month"].astype(str).str[:7], freq="M")
+    vals = pd.to_numeric(df["gwangjin_apt_index"], errors="coerce")
+    valid = vals.notna() & (vals > 0)
+    return pd.Series(vals[valid].to_numpy(float), index=months[valid]).sort_index()
+
+
+def audit_panel(trades, macro, origins, min_count12=MIN_COUNT12, horizons=HORIZONS):
     trades["ppm"] = trades.price_manwon / trades.area
     keys = ["complex_id", "area_group"]
     monthly = monthly_ppm(trades)
+    index_series = _macro_index_series(macro) if any(int(h) > 12 for h in horizons) else None
     frames = []
     for origin in origins:
         history = trades.loc[trades.period.between(origin - 19, origin - 2)]
         rows = build_inputs(history, origin, macro, min_count12).set_index(keys)
-        for horizon in HORIZONS:
-            target = target_ppm(monthly, origin + int(horizon))
-            rows[f"y{horizon}"] = np.log(target.reindex(rows.index)) - rows.log_current
+        for horizon in horizons:
+            target = horizon_target_ppm(monthly, origin, int(horizon), index_series)
+            rows[f"y{int(horizon)}"] = np.log(target.reindex(rows.index)) - rows.log_current
         frames.append(rows.reset_index())
     return pd.concat(frames, ignore_index=True)
 

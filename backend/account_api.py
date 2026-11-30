@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 
 import accounts
 from database import connect
+from model_contract import ALL_HORIZONS
 
 router = APIRouter(prefix="/api/account")
 
@@ -112,7 +113,7 @@ def member(db, request):
 def comparison(body: Comparison, request: Request):
     with connect() as db:
         user = member(db, request)
-        if body.left_id == body.right_id or body.months not in (3, 6, 12):
+        if body.left_id == body.right_id or body.months not in ALL_HORIZONS:
             raise HTTPException(422, "서로 다른 두 단지와 전망 기간을 선택해 주세요.")
         params = (user["id"], body.left_id, body.left_area, body.right_id, body.right_area, body.months)
         if body.save:

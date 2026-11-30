@@ -20,9 +20,10 @@ import psycopg
 
 from districts import DISTRICTS
 from feature_registry import CORE_NAMES, load_providers, provider_definitions
-from model_contract import FORMAT, SAME_MODEL_KEYS, artifact_format, load_artifact, model_version
+from model_contract import (FORMAT, SAME_MODEL_KEYS, artifact_format, artifact_horizons,
+                            load_artifact, model_version)
 from model_lab.check_golden import check_offline
-from model_lab.folds import FOLDS, fold_path
+from model_lab.folds import fold_path, folds_for_horizons
 from model_lab.golden import GOLDEN
 from model_lab.panel import file_sha256, write_json
 
@@ -62,12 +63,13 @@ def check_artifacts(service_path, fold_dir, report_path):
     service = load_artifact(service_path)
     if artifact_format(service) != FORMAT:
         raise Refused(f"The service artifact is not format {FORMAT}")
+    required_folds = folds_for_horizons(artifact_horizons(service))
     report = json.loads(Path(report_path).read_text(encoding="utf-8"))
-    if set(report.get("folds", ())) != {fold.name for fold in FOLDS} or not report.get("verdict"):
+    if set(report.get("folds", ())) != {fold.name for fold in required_folds} or not report.get("verdict"):
         raise Refused("The report does not judge every fold")
     if not report["verdict"].get("passed"):
         raise Refused("The verdict is not a pass")
-    for fold in FOLDS:
+    for fold in required_folds:
         path = fold_path(Path(fold_dir), fold)
         artifact = load_artifact(path)
         if artifact_format(artifact) != FORMAT:
@@ -79,7 +81,7 @@ def check_artifacts(service_path, fold_dir, report_path):
             raise Refused(f"The {fold.name} artifact cutoff must be {fold.cutoff}, not {artifact['cutoff']}")
         if report.get("candidate", {}).get(fold.name, {}).get("sha256") != file_sha256(path):
             raise Refused(f"The report judged another file than the {fold.name} artifact")
-    artifacts = [service, *(load_artifact(fold_path(Path(fold_dir), fold)) for fold in FOLDS)]
+    artifacts = [service, *(load_artifact(fold_path(Path(fold_dir), fold)) for fold in required_folds)]
     if report.get("panel", {}).get("training_exclusions") is False \
             or any(artifact["panel"].get("training_exclusions") is False for artifact in artifacts):
         raise Refused("Trained or judged on a panel without the training exclusions: for comparison only")

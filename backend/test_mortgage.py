@@ -104,9 +104,10 @@ class ProviderTests(ProviderCase):
                          {**dict.fromkeys(empty.columns), "mortgage_missing": "no_column"})
         self.assertNotIn("mortgage_missing", feature_registry.provider_definitions([mortgage]))
 
-    def test_the_shipped_macro_file_has_no_rate_yet(self):
+    def test_the_shipped_macro_file_has_mortgage_rates(self):
         found = mortgage.values_at(pd.Period("2026-11", freq="M"), ROOT / "macro_raw.csv")
-        self.assertEqual(found["mortgage_missing"], "no_column")
+        self.assertEqual(found["mortgage_missing"], "ok")
+        self.assertTrue(math.isfinite(found["mortgage_rate"]))
 
     def test_the_columns_leave_the_existing_macro_features_unchanged(self):
         anchors = pd.period_range("2025-06", "2026-11", freq="M")
@@ -121,7 +122,6 @@ def response(rows, total=None, **changes):
     return {"StatisticSearch": {"list_total_count": total or len(body), "row": body}}
 
 
-@unittest.skipUnless(installed("openpyxl"), "openpyxl is required")
 class EcosTests(ProviderCase):
     def fetch(self, document, *arguments, key=KEY):
         import fetch_macro
@@ -221,7 +221,8 @@ class PublishedMacroFileTests(ProviderCase):
         self.assertEqual(found.mortgage_missing.iloc[0], "ok")
         self.assertAlmostEqual(found.mortgage_rate.iloc[0], rate("2026-08"))
         shipped = feature_registry.compute_extra(None, keys, anchor, [mortgage])
-        self.assertEqual(shipped.mortgage_missing.iloc[0], "no_column")
+        self.assertEqual(shipped.mortgage_missing.iloc[0], "ok")
+        self.assertNotAlmostEqual(shipped.mortgage_rate.iloc[0], rate("2026-08"))
 
     def test_a_provider_without_the_argument_is_called_as_before(self):
         class Plain:
@@ -239,7 +240,6 @@ class PublishedMacroFileTests(ProviderCase):
         self.assertEqual(found.plain_value.tolist(), [1.0])
 
 
-@unittest.skipUnless(installed("openpyxl"), "openpyxl is required")
 class DailyMortgageTests(ProviderCase):
     """refresh.add_daily_mortgage_rates: one ECOS request per slot day, shared by every district."""
 

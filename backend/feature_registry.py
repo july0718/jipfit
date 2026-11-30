@@ -61,8 +61,8 @@ CORE_NAMES = frozenset(name for d in CORE_FEATURES for name in (d.name, d.legacy
 KEYS = ("complex_id", "area_group", "month")
 # Panel and model_inputs columns an extra feature may not overwrite.
 RESERVED = CORE_NAMES | {*KEYS, "available_at", "district", "representative_area", "indexed_log_current",
-                         "y3", "y6", "y12", "extra", "sequence", "row_id", "eligible", "dong", "price_band",
-                         "last_trade_band", "built_band"}
+                         "y3", "y6", "y12", "y24", "y36", "y48", "y60", "extra", "sequence", "row_id",
+                         "eligible", "dong", "price_band", "last_trade_band", "built_band", "confidence_tier"}
 
 # Anything derived from the existence (demolition/reconstruction) judgment is decided after the fact.
 FORBIDDEN = ("existence", "lifecycle", "demolition", "demolish", "reconstruction", "redevelopment",
@@ -297,7 +297,7 @@ def extra_records(values):
             for row in values.to_dict("records")]
 
 
-def _provider_values(db, provider, base, anchor, names, diagnostics, macro_path=None):
+def _provider_values(db, provider, base, anchor, names, diagnostics, macro_path=None, prepared=None):
     """One provider's columns for the rows of ``base``. A failing provider leaves the transaction usable.
 
     A provider whose ``compute`` takes ``macro_path`` receives the macro file the inputs are built from."""
@@ -306,7 +306,8 @@ def _provider_values(db, provider, base, anchor, names, diagnostics, macro_path=
     if macro_path is not None and "macro_path" in inspect.signature(provider.compute).parameters:
         options["macro_path"] = macro_path
     with transaction() if transaction else nullcontext():
-        found = provider.compute(db, base.copy(), anchor, **options)
+        keys = base.copy()
+        found = prepared(keys, anchor) if prepared is not None else provider.compute(db, keys, anchor, **options)
     lacking = [name for name in ("complex_id", "area_group", *names, *diagnostics) if name not in found]
     if lacking:
         raise ExtraFeatureError(f"{provider.__name__}: result lacks {', '.join(lacking)}")
@@ -321,9 +322,10 @@ def _provider_values(db, provider, base, anchor, names, diagnostics, macro_path=
     return joined[[*names, *diagnostics]]
 
 
-def compute_extra(db, keys, anchor, providers=None, serving_features=None, macro_path=None):
+def compute_extra(db, keys, anchor, providers=None, serving_features=None, macro_path=None, *, prepared=None):
     """Provider values for the rows of ``keys`` (complex_id, area_group and, if present, log_current), in
     their order. One column per provider feature and diagnostic; no column when there is no provider.
+    Prepared callbacks are keyed by provider identity because providers need not be hashable.
 
     Without ``serving_features`` (the panel export) every failure raises. The publication passes a function
     returning the production model's features: a provider that model does not read may then fail without
@@ -338,7 +340,9 @@ def compute_extra(db, keys, anchor, providers=None, serving_features=None, macro
         names = [definition.name for definition in provider.FEATURES]
         diagnostics = list(getattr(provider, "DIAGNOSTICS", ()))
         try:
-            parts.append(_provider_values(db, provider, base, anchor, names, diagnostics, macro_path))
+            compute_prepared = prepared.get(id(provider)) if prepared is not None else None
+            parts.append(_provider_values(db, provider, base, anchor, names, diagnostics, macro_path,
+                                          compute_prepared))
         except Exception as exc:
             if serving_features is None or set(names) & set(serving_features()):
                 raise
