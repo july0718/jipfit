@@ -151,6 +151,20 @@ export function boundsOf(items) {
 
 export const boundsCenter = ([south, west, north, east]) => [(south + north) / 2, (west + east) / 2];
 
+// While additional districts are still loading, keep already shown rows in place and append new rows behind them.
+export function stabilizeList(items, prevIds, sortFn, loading) {
+  if (!loading || !prevIds?.length) return sortFn(items);
+  const rank = new Map(prevIds.map((id, index) => [id, index]));
+  const existing = [];
+  const added = [];
+  for (const item of items) {
+    if (rank.has(item.complex_id)) existing.push(item);
+    else added.push(item);
+  }
+  existing.sort((a, b) => rank.get(a.complex_id) - rank.get(b.complex_id));
+  return [...existing, ...sortFn(added)];
+}
+
 // What the map shows at a zoom level: district names from afar, otherwise clusters and complexes.
 export function mapPins(complexes, districts, zoom, selectedId) {
   if (zoom > DISTRICT_ZOOM) return clusterMarkers(complexes, zoom, selectedId);

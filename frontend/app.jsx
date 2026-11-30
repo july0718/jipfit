@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { districtOf, inBatches, invalidateHomesCache, readDistricts, readHomes } from "./staticData";
 import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, districtNames, groupComplexes, insideBounds,
-  positionedComplexes } from "./mapData";
+  positionedComplexes, stabilizeList } from "./mapData";
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { sortComplexes } from "./ComplexList";
@@ -153,13 +153,20 @@ function App() {
   }, [wantedKey, attempt, load]);
 
   // Complexes of the districts in view, each with the passing area groups and the group its marker shows.
+  const listLoading = !zoomedOut && (!scope.length || scope.some(name => !rows[name]));
   const mapped = useMemo(() => positionedComplexes(scope.flatMap(name => complexesOf(name) || []))
     .map(complex => matchingComplex(complex, filters))
     .map(complex => complex && {...complex, marker: markerGroup(complex.groups)})
     .filter(complex => complex?.marker), [scopeKey, complexesOf, filters]);
-  const listed = useMemo(() => sortComplexes(
-    mapView ? mapped.filter(c => insideBounds(c, mapView.bounds)) : mapped, sort, horizon),
-  [mapped, mapView, sort, horizon]);
+  const listOrder = useRef({key: "", ids: []});
+  const listed = useMemo(() => {
+    const inView = mapView ? mapped.filter(c => insideBounds(c, mapView.bounds)) : mapped;
+    const key = JSON.stringify([sort, horizon, filters]);
+    const prevIds = listOrder.current.key === key ? listOrder.current.ids : [];
+    const next = stabilizeList(inView, prevIds, list => sortComplexes(list, sort, horizon), listLoading);
+    listOrder.current = {key, ids: next.map(c => c.complex_id)};
+    return next;
+  }, [mapped, mapView, sort, horizon, filters, listLoading]);
   const horizons = useMemo(() => [...new Set(mapped.flatMap(c => c.groups.flatMap(g =>
     Object.keys(g.returns || {}).map(Number))))].sort((a, b) => a - b), [mapped]);
   useEffect(() => {
@@ -267,7 +274,7 @@ function App() {
           <div className={paneClass("list")}>
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
             <ComplexList items={listed} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
-              zoomedOut={zoomedOut} loading={!zoomedOut && (!scope.length || scope.some(name => !rows[name]))}
+              zoomedOut={zoomedOut} loading={listLoading}
               error={listError} retry={() => setAttempt(n => n + 1)} sort={sort} setSort={setSort}
               horizon={horizon} horizons={horizons} setHorizon={setHorizon} selectedId={selection?.complexId}
               onSelect={selectComplex} onHover={setHovered}/>

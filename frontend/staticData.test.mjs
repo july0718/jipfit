@@ -7,6 +7,7 @@ import {
   districtAt,
   groupDongs,
   mapPins,
+  stabilizeList,
   districtNames,
   districtCenter,
   eligibleForMap,
@@ -330,4 +331,13 @@ test("from afar the map shows districts by name instead of complexes", () => {
   assert.deepEqual(far.map(p => p.district.name), ["광진구", "강서구"]);
   assert.ok(Math.abs(far[0].latitude - 37.55) < 1e-9 && Math.abs(far[0].longitude - 127.09) < 1e-9);
   assert.deepEqual(mapPins(points, districts, 12), points);
+});
+
+test("while districts are still loading, existing rows keep their order and new rows append behind", () => {
+  const byCount = list => [...list].sort((a, b) => b.count - a.count);
+  const items = [{complex_id: "prime", count: 50}, {complex_id: "eunma", count: 500}, {complex_id: "new2", count: 100}];
+  const loading = stabilizeList(items, ["prime"], byCount, true);
+  assert.deepEqual(loading.map(i => i.complex_id), ["prime", "eunma", "new2"]);
+  const done = stabilizeList(items, ["prime"], byCount, false);
+  assert.deepEqual(done.map(i => i.complex_id), ["eunma", "new2", "prime"]);
 });

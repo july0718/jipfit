@@ -23,7 +23,11 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
   setHorizon, selectedId, onSelect, onHover }) {
   return <section className="complex-list" aria-label="단지 목록">
     <div className="list-head">
-      <h2>{zoomedOut ? "단지 목록" : "지도 범위 " + items.length.toLocaleString("ko-KR") + "개 단지"}</h2>
+      <div className="list-head-row">
+        <h2>{zoomedOut ? "단지 목록" : "지도 범위 " + items.length.toLocaleString("ko-KR") + "개 단지"}</h2>
+        {!zoomedOut && loading && items.length > 0 &&
+          <span className="list-progress" role="status">불러오는 중…</span>}
+      </div>
       <div className="list-controls">
         <label>정렬<select value={sort} onChange={e => setSort(e.target.value)}>
           {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -33,7 +37,7 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
     {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>
-      {loading && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
+      {loading && !items.length && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
       {!loading && !error && !items.length &&
         <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
       <ul>{items.slice(0, shown).map(c => <li key={c.complex_id}>
