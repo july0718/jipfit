@@ -217,6 +217,17 @@ class ScoreTests(unittest.TestCase):
 
 
 @unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
+class JsonRecordsTests(unittest.TestCase):
+    def test_missing_metrics_become_null_so_the_report_is_valid_json(self):
+        from model_lab.compare_models import json_records
+        table = pd.DataFrame({"model": ["baseline", "candidate"], "mae_pp": [1.0, 2.0],
+                              "coverage_80_pct": [np.nan, 80.0]})
+        records = json_records(table)
+        self.assertIsNone(records[0]["coverage_80_pct"])
+        self.assertEqual(records[1]["coverage_80_pct"], 80.0)
+        json.dumps(records, allow_nan=False)
+
+
 class CompareTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

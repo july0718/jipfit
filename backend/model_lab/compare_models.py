@@ -335,6 +335,12 @@ def judge(tables, *, horizons=HORIZONS, folds=None):
             "worse_districts": worse}
 
 
+def json_records(table):
+    """Rows as dicts with None for missing values (e.g. the 80% coverage of models without quantiles)."""
+    return [{key: (None if isinstance(value, float) and not np.isfinite(value) else value)
+             for key, value in row.items()} for row in table.to_dict("records")]
+
+
 def headline(tables):
     """The report's first line: how the 12-month |Bias| changed, the improvement sought first."""
     summary = tables["summary"].set_index(["fold", "horizon", "model"])
@@ -501,7 +507,7 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         **{side: {name: describe(path, artifact) for name, (path, artifact) in artifacts.items()}
            for side, artifacts in sides.items()},
         "candidate_digest": digest(sides["candidate"]),
-        "metrics": tables["summary"].to_dict("records"), "rows": excluded, "verdict": verdict,
+        "metrics": json_records(tables["summary"]), "rows": excluded, "verdict": verdict,
         "baseline_reproduction": repeated, "warnings": warnings,
     }
     output.mkdir(parents=True, exist_ok=True)
