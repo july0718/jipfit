@@ -58,7 +58,36 @@ CORE_FEATURES = (
 ALIASES = tuple((d.name, d.legacy_name) for d in CORE_FEATURES if d.legacy_name)
 CORE_NAMES = frozenset(name for d in CORE_FEATURES for name in (d.name, d.legacy_name) if name)
 
+CORE_NAMES_ORDER = tuple(d.name for d in CORE_FEATURES)
+# Base sets of the experiment runner: the 18 production features, with or without the calendar trend.
+BASE_SETS = {
+    "core": CORE_NAMES_ORDER,
+    "core-time": tuple(name for name in CORE_NAMES_ORDER if name != "time_index"),
+}
+# Feature groups of the experiment runner (plan-model-env §2). ``regime_age`` and ``sentiment`` are computed by
+# providers / district-level extra files; a group only lists names.
+FEATURE_GROUPS = {
+    "activity": ("act_seoul_count3", "act_seoul_count_change", "act_seoul_count_yoy", "act_seoul_trend6",
+                 "act_district_count3", "act_district_count_change", "act_district_count_yoy",
+                 "act_district_trend6", "act_dong_count_change", "act_dong_trend6", "peer_trend6", "peer_n"),
+    "macro": ("mortgage_rate", "mortgage_rate_change_3m", "mortgage_spread", "real_mortgage_rate",
+              "term_spread", "m2_yoy", "housing_csi", "cpi_yoy"),
+    "jeonse": ("jeonse_ratio", "jeonse_n", "jeonse_ratio_dong", "district_jeonse_index_change_12m",
+               "district_sale_to_jeonse_gap"),
+    "supply": ("seoul_starts_12m_ratio", "seoul_starts_36m_ratio", "metro_starts_24m_ratio",
+               "metro_permits_36m_ratio", "seoul_unsold_log", "metro_unsold_change_6m",
+               "district_hh_growth_12m"),
+    "complex": ("vl_rat", "recon_headroom", "log_households", "station_dist_m", "lines_1km",
+                "uc_station_dist_m", "elem_school_dist_m"),
+    "regime_age": ("district_index_change_24m", "index_drawdown_60m", "months_since_index_peak",
+                   "months_since_index_trough", "index_accel_12m"),
+    "sentiment": ("sale_supply_demand", "sale_supply_demand_change_3m", "jeonse_supply_demand",
+                  "jeonse_supply_demand_change_3m", "district_rent_index_change_12m",
+                  "outsider_buy_share_6m", "subscription_accounts_yoy"),
+}
+
 KEYS = ("complex_id", "area_group", "month")
+DISTRICT_KEYS = ("district", "month")   # A district-level table: one value per district and month.
 # Panel and model_inputs columns an extra feature may not overwrite.
 RESERVED = CORE_NAMES | {*KEYS, "available_at", "district", "representative_area", "indexed_log_current",
                          "y3", "y6", "y12", "y24", "y36", "y48", "y60", "extra", "sequence", "row_id",
@@ -125,9 +154,19 @@ def _check_declaration(name, declaration):
         raise ExtraFeatureError(f"{name}: derived from the existence judgment ({term}), which leaks the future")
 
 
+def is_district_level(frame):
+    """A table keyed by district and month (no complex_id column) rather than by complex."""
+    return "complex_id" not in frame
+
+
 def check_extra(frame, declarations):
     """Refuse an extra-feature table that could leak the future; return the warnings to report."""
-    values = [column for column in frame.columns if column not in (*KEYS, "available_at")]
+    district_level = is_district_level(frame)
+    if district_level and "district" not in frame:
+        raise ExtraFeatureError("The extra-feature table needs a complex_id column "
+                                "(or district and month columns for a district-level table)")
+    keyed = DISTRICT_KEYS if district_level else KEYS
+    values = [column for column in frame.columns if column not in (*keyed, "available_at")]
     if not values:
         raise ExtraFeatureError("The extra-feature table has no value column")
     if set(values) != set(declarations):
@@ -136,13 +175,19 @@ def check_extra(frame, declarations):
         raise ExtraFeatureError(f"Columns and declarations differ (undeclared: {undeclared}, absent: {absent})")
     for name in values:
         _check_declaration(name, declarations[name])
-    if "complex_id" not in frame:
-        raise ExtraFeatureError("The extra-feature table needs a complex_id column")
-    keys = [key for key in KEYS if key in frame]
+    if district_level:
+        if "month" not in frame:
+            raise ExtraFeatureError("A district-level table needs a month column")
+        not_release = [name for name in values if declarations[name]["asof"] != "release"]
+        if not_release:
+            raise ExtraFeatureError(f"{', '.join(not_release)}: a district-level table takes release values only")
+    keys = [key for key in keyed if key in frame]
     if frame[keys].isna().any().any():
         raise ExtraFeatureError("Key columns must not be empty")
     if frame.duplicated(keys).any():
         raise ExtraFeatureError(f"Duplicate rows for {', '.join(keys)}")
+    if district_level and not frame.district.astype(str).str.fullmatch(r"\d{5}").all():
+        raise ExtraFeatureError("district must be a 5-digit code")
     if "month" in frame and not frame.month.astype(str).str.fullmatch(r"\d{4}-(0[1-9]|1[0-2])").all():
         raise ExtraFeatureError("month must be written as YYYY-MM")
     warnings = []
@@ -155,12 +200,18 @@ def check_extra(frame, declarations):
         if np.isinf(numbers).any():
             raise ExtraFeatureError(f"{name}: values must be finite or empty")
         if declaration["asof"] != "static":
-            if "month" not in frame or "area_group" not in frame:
+            if "month" not in frame or (not district_level and "area_group" not in frame):
                 raise ExtraFeatureError(f"{name}: only static values may omit area_group or month")
         if declaration["asof"] == "release":
             if "available_at" not in frame:
                 raise ExtraFeatureError(f"{name}: release values need an available_at column")
             released = pd.to_datetime(frame.available_at, errors="coerce")
+            if district_level:
+                # month is the observed month; the release may fall later. The join uses a value only once
+                # it was released by the row's anchor date.
+                if released.isna().any():
+                    raise ExtraFeatureError(f"{name}: {int(released.isna().sum())} rows have no valid available_at")
+                continue
             anchors = pd.PeriodIndex(frame.month.astype(str), freq="M").to_timestamp()
             late = released.isna().to_numpy() | (released.to_numpy() > anchors.to_numpy())
             if late.any():
@@ -183,7 +234,7 @@ def check_extra(frame, declarations):
 def read_extra(path):
     """``name.csv`` and its declarations ``name.features.json`` (column -> unit, asof, missing, source)."""
     path = Path(path)
-    frame = pd.read_csv(path, encoding="utf-8-sig", dtype={"complex_id": str, "month": str})
+    frame = pd.read_csv(path, encoding="utf-8-sig", dtype={"complex_id": str, "district": str, "month": str})
     declarations = json.loads(path.with_suffix(".features.json").read_text(encoding="utf-8-sig"))
     return frame, declarations
 
@@ -193,6 +244,8 @@ def join_extra(panel, frame, declarations):
     taken = sorted(set(declarations) & set(panel.columns))
     if taken:
         raise ExtraFeatureError(f"The panel already has: {', '.join(taken)}")
+    if is_district_level(frame):
+        return _join_district(panel, frame, declarations)
     base = panel[list(KEYS)].reset_index(drop=True)
     columns = {}
     for name, declaration in declarations.items():
@@ -209,19 +262,33 @@ def join_extra(panel, frame, declarations):
     return panel.assign(**columns)
 
 
-def _released_values(base, frame, name):
+def _join_district(panel, frame, declarations):
+    """District-level release values: per district, the latest value published by each row's first day."""
+    if "district" not in panel:
+        raise ExtraFeatureError("The panel has no district column to join a district-level table")
+    not_release = [name for name, declaration in declarations.items() if declaration["asof"] != "release"]
+    if not_release:
+        raise ExtraFeatureError(f"{', '.join(not_release)}: a district-level table takes release values only")
+    base = panel[["district", "month"]].reset_index(drop=True).astype({"district": str})
+    frame = frame.astype({"district": str})
+    return panel.assign(**{name: _released_values(base, frame, name, ["district"]) for name in declarations})
+
+
+def _released_values(base, frame, name, keys=("complex_id", "area_group")):
     """The latest value published by each anchor's first day (merge_asof, as for macro statistics).
     Rows published on the same day are ordered by month."""
-    keys = ["complex_id", "area_group"]
+    keys = list(keys)
     source = frame[[*keys, "month", "available_at", name]].dropna(subset=[name]).copy()
     source["available_at"] = pd.to_datetime(source.available_at).astype("datetime64[ns]")
     source = source.sort_values(["available_at", "month"], kind="stable")
     source = source.drop_duplicates([*keys, "available_at"], keep="last")
-    source["area_group"] = source.area_group.astype("int64")
+    if "area_group" in keys:
+        source["area_group"] = source.area_group.astype("int64")
     anchors = base[keys].assign(
         position=np.arange(len(base)),
         anchor=pd.PeriodIndex(base.month.astype(str), freq="M").to_timestamp().astype("datetime64[ns]"))
-    anchors["area_group"] = anchors.area_group.astype("int64")
+    if "area_group" in keys:
+        anchors["area_group"] = anchors.area_group.astype("int64")
     joined = pd.merge_asof(anchors.sort_values("anchor", kind="stable"), source[[*keys, "available_at", name]],
                            left_on="anchor", right_on="available_at", by=keys, direction="backward",
                            allow_exact_matches=True)

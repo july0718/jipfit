@@ -56,18 +56,23 @@ class Extras:
 
 
 def with_extra(panel, path=None):
-    """The panel's frame, joined with a checked extra-feature CSV when one is given."""
+    """The panel's frame, joined with checked extra-feature CSVs: one path or a list of paths, joined in order.
+    A table keyed by complex_id or by district and month (plan-model-env §3) may appear in any mix."""
     missing = {name: entry["missing"] for name, entry in panel.manifest.get("extra_features", {}).items()}
-    if path is None:
+    if path is None or isinstance(path, (list, tuple)) and not path:
         return panel.frame, Extras(missing, [], [])
-    table, declarations = read_extra(path)
-    warnings = check_extra(table, declarations)
-    frame = join_extra(panel.frame, table, declarations)
-    empty = [name for name in declarations if frame[name].isna().all()]
-    if empty:
-        raise ValueError(f"No panel row matches the extra values of: {', '.join(empty)}")
-    missing.update({name: entry["missing"] for name, entry in declarations.items()})
-    return frame, Extras(missing, list(declarations), warnings)
+    paths = [path] if isinstance(path, (str, Path)) else list(path)
+    frame, added, warnings = panel.frame, [], []
+    for one in paths:
+        table, declarations = read_extra(one)
+        warnings += check_extra(table, declarations)
+        frame = join_extra(frame, table, declarations)
+        empty = [name for name in declarations if frame[name].isna().all()]
+        if empty:
+            raise ValueError(f"No panel row matches the extra values of: {', '.join(empty)}")
+        missing.update({name: entry["missing"] for name, entry in declarations.items()})
+        added += list(declarations)
+    return frame, Extras(missing, added, warnings)
 
 
 def rejected_rows(frame, features, missing):

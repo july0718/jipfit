@@ -1,0 +1,188 @@
+"""Train one experiment's candidate over the folds and compare it with the baseline (plan-model-env §5-1).
+
+    python -m model_lab.experiment --lab /audit --name E10 --recipe joint_curve \\
+        --base core-time --groups activity,macro [--extra /audit/extra/sentiment.csv ...] \\
+        [--spec-set half_life=36] [--folds all]
+
+Under --lab it reads panel-2026-11 (or --panel) and writes candidates/<name>, reports/<name>,
+experiments/ledger.csv and experiments/specs/<name>.json (the spec) with <name>.run.json (what it was built
+from). The spec is the recipe's default spec (models/<recipe>.spec.json) with the --spec-set overrides and
+``features`` = base set + groups + the features the --extra files declare. The baseline is candidates/joint_curve
+(trained first from the default spec when absent). A candidate that already exists is reused when its spec and
+inputs are the same and refused when they differ.
+"""
+import argparse
+import json
+import re
+import shutil
+import time
+from pathlib import Path
+
+from feature_registry import BASE_SETS, FEATURE_GROUPS, leak_warnings, read_extra
+from model_lab.compare_models import compare
+from model_lab.folds import artifact_name, select_folds
+from model_lab.panel import file_sha256, load_panel, with_extra
+from model_lab.summarize import verdict_text
+from model_lab.train_candidate import build_artifact, save_artifact
+from models.registry import RECIPES
+
+MODELS = Path(__file__).resolve().parent.parent / "models"
+BASELINE = "joint_curve"
+PANEL = "panel-2026-11"
+
+
+def default_spec(recipe):
+    path = MODELS / f"{recipe}.spec.json"
+    if not path.exists():
+        raise ValueError(f"No default spec for the recipe {recipe}: {path}")
+    spec = json.loads(path.read_text(encoding="utf-8-sig"))
+    spec.pop("features", None)
+    return spec
+
+
+def parse_overrides(items):
+    """``key=value`` with a JSON value (36, 0.25, true, [3, 6], "text"); a text that is not JSON stays text."""
+    found = {}
+    for item in items or ():
+        key, separator, text = item.partition("=")
+        if not separator or not key:
+            raise ValueError(f"--spec-set takes key=value, got {item!r}")
+        try:
+            found[key] = json.loads(text)
+        except ValueError:
+            found[key] = text
+    return found
+
+
+def experiment_features(base, groups, declared):
+    """Base set, then the groups, then the extra features, each name once, in that order."""
+    names = [*BASE_SETS[base], *(name for group in groups for name in FEATURE_GROUPS[group]), *declared]
+    return list(dict.fromkeys(names))
+
+
+def build_spec(recipe, base, groups, overrides, declared):
+    return {**default_spec(recipe), **overrides, "features": experiment_features(base, groups, declared)}
+
+
+def extra_inputs(paths):
+    """What the extra files are made of: their declared features and the digests of the CSV and declarations."""
+    declared, sources = [], []
+    for path in paths:
+        path = Path(path)
+        names = list(read_extra(path)[1])
+        declared += names
+        sources.append({"path": str(path), "features": names, "sha256": file_sha256(path),
+                        "declarations_sha256": file_sha256(path.with_suffix(".features.json"))})
+    return declared, sources
+
+
+def train_folds(panel, frame, extras, recipe, spec, folds, output, log=print):
+    """One artifact per fold into ``output``; a failed run leaves no half-filled candidate directory."""
+    output = Path(output)
+    partial = output.with_name(output.name + ".partial")
+    if partial.exists():
+        shutil.rmtree(partial)
+    for fold in folds:
+        artifact = build_artifact(frame, panel.sequences, extras, panel.info, recipe, spec, fold.cutoff)
+        used = [name for name in artifact["features"] if name in extras.missing]
+        for warning in leak_warnings(frame, used, fold.cutoff):
+            log(f"경고: {fold.name} {warning}")
+        save_artifact(artifact, partial / artifact_name(recipe, fold))
+        training = artifact["training"]
+        log(f"  {fold.name}: {artifact['model_version']}, {training['rows']:,} rows, {training['tasks']}")
+    partial.rename(output)
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def write_json(path, value):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_directory=None, log=print):
+    """Train (or reuse) ``candidates/<name>`` and compare it with the baseline. Returns the report."""
+    lab = Path(lab)
+    panel_directory = Path(panel_directory) if panel_directory else lab / PANEL
+    folds = select_folds(folds) if isinstance(folds, str) else list(folds)
+    extra = [Path(path) for path in extra or ()]
+    declared, sources = extra_inputs(extra)
+    spec = build_spec(recipe, base, groups, overrides, declared)
+    panel = load_panel(panel_directory)
+    run_info = {"recipe": recipe, "base": base, "groups": list(groups), "extra": sources,
+                "panel_sha256": panel.sha256}
+    spec_path = lab / "experiments" / "specs" / f"{name}.json"
+    run_path = spec_path.with_suffix(".run.json")
+    output = lab / "candidates" / name
+    started = time.time()
+
+    baseline_trained = not (lab / "candidates" / BASELINE).exists()
+    if baseline_trained:
+        log(f"기준선 {BASELINE}을(를) 학습합니다 (기본 spec).")
+        train_folds(panel, panel.frame, with_extra(panel, None)[1], BASELINE, default_spec(BASELINE), folds,
+                    lab / "candidates" / BASELINE, log)
+
+    if output.exists():
+        if not spec_path.exists() or read_json(spec_path) != spec or \
+                (run_path.exists() and read_json(run_path) != run_info):
+            raise ValueError(f"{output} already exists with a different spec or inputs; choose a new --name")
+        log(f"{name}: 이미 학습됨 (spec 동일), 학습을 건너뜁니다.")
+        trained = False
+    else:
+        write_json(spec_path, spec)
+        write_json(run_path, run_info)
+        frame, extras = with_extra(panel, extra or None)
+        for warning in extras.warnings:
+            log(f"경고: {warning}")
+        log(f"{name}: {len(spec['features'])}개 피처로 {len(folds)}개 회차를 학습합니다.")
+        train_folds(panel, frame, extras, recipe, spec, folds, output, log)
+        trained = True
+    trained_at = time.time()
+
+    report_directory = lab / "reports" / name
+    if (report_directory / "report.json").exists():
+        log(f"{name}: 기존 비교 보고서를 사용합니다 ({report_directory}).")
+        report = read_json(report_directory / "report.json")
+    else:
+        report = compare(panel_directory, folds, lab / "candidates" / BASELINE, output, report_directory,
+                         extra or None, ledger=lab / "experiments" / "ledger.csv")
+    reused = "" if trained else " (reused)"
+    with_baseline = " incl. baseline" if baseline_trained else ""
+    log(f"== {name}: train {trained_at - started:.0f}s{reused}{with_baseline}, "
+        f"compare {time.time() - trained_at:.0f}s")
+    log(report["headline"])
+    log(f"판정: {verdict_text(report.get('verdict'))}")
+    return report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--lab", required=True, type=Path)
+    parser.add_argument("--name", required=True)
+    parser.add_argument("--recipe", default="joint_curve", choices=sorted(RECIPES))
+    parser.add_argument("--base", default="core", choices=sorted(BASE_SETS))
+    parser.add_argument("--groups", default="", help=f"comma-separated: {', '.join(FEATURE_GROUPS)}")
+    parser.add_argument("--extra", nargs="+", action="extend", type=Path, default=[],
+                        help="extra-feature CSVs (complex- or district-level), joined in this order")
+    parser.add_argument("--spec-set", action="append", default=[], metavar="KEY=JSON")
+    parser.add_argument("--folds", default="all")
+    parser.add_argument("--panel", type=Path, help=f"default: <lab>/{PANEL}")
+    args = parser.parse_args(argv)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", args.name):
+        parser.error("--name may hold letters, digits, _ . - only")
+    groups = [group.strip() for group in args.groups.split(",") if group.strip()]
+    unknown = [group for group in groups if group not in FEATURE_GROUPS]
+    if unknown:
+        parser.error(f"Unknown group {', '.join(unknown)}; choose {', '.join(FEATURE_GROUPS)}")
+    try:
+        select_folds(args.folds)
+        overrides = parse_overrides(args.spec_set)
+    except ValueError as error:
+        parser.error(str(error))
+    return run(args.lab, args.name, args.recipe, args.base, groups, args.extra, overrides, args.folds, args.panel)
+
+
+if __name__ == "__main__":
+    main()
