@@ -54,14 +54,18 @@ def parse_overrides(items):
     return found
 
 
-def experiment_features(base, groups, declared):
-    """Base set, then the groups, then the extra features, each name once, in that order."""
-    names = [*BASE_SETS[base], *(name for group in groups for name in FEATURE_GROUPS[group]), *declared]
-    return list(dict.fromkeys(names))
+def experiment_features(base, groups, declared, drop=()):
+    """Base set, then the groups, then the extra features, each name once, in that order, without ``drop``."""
+    names = list(dict.fromkeys([*BASE_SETS[base], *(name for group in groups for name in FEATURE_GROUPS[group]),
+                                *declared]))
+    unknown = [name for name in drop if name not in names]
+    if unknown:
+        raise ValueError(f"--drop names not in the feature list: {', '.join(unknown)}")
+    return [name for name in names if name not in set(drop)]
 
 
-def build_spec(recipe, base, groups, overrides, declared):
-    return {**default_spec(recipe), **overrides, "features": experiment_features(base, groups, declared)}
+def build_spec(recipe, base, groups, overrides, declared, drop=()):
+    return {**default_spec(recipe), **overrides, "features": experiment_features(base, groups, declared, drop)}
 
 
 def extra_inputs(paths):
@@ -102,17 +106,19 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_directory=None, log=print):
+def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_directory=None, log=print, drop=()):
     """Train (or reuse) ``candidates/<name>`` and compare it with the baseline. Returns the report."""
     lab = Path(lab)
     panel_directory = Path(panel_directory) if panel_directory else lab / PANEL
     folds = select_folds(folds) if isinstance(folds, str) else list(folds)
     extra = [Path(path) for path in extra or ()]
     declared, sources = extra_inputs(extra)
-    spec = build_spec(recipe, base, groups, overrides, declared)
+    spec = build_spec(recipe, base, groups, overrides, declared, drop)
     panel = load_panel(panel_directory)
     run_info = {"recipe": recipe, "base": base, "groups": list(groups), "extra": sources,
                 "panel_sha256": panel.sha256}
+    if drop:
+        run_info["drop"] = list(drop)
     spec_path = lab / "experiments" / "specs" / f"{name}.json"
     run_path = spec_path.with_suffix(".run.json")
     output = lab / "candidates" / name
@@ -167,6 +173,7 @@ def main(argv=None):
     parser.add_argument("--extra", nargs="+", action="extend", type=Path, default=[],
                         help="extra-feature CSVs (complex- or district-level), joined in this order")
     parser.add_argument("--spec-set", action="append", default=[], metavar="KEY=JSON")
+    parser.add_argument("--drop", default="", help="comma-separated feature names to leave out of the groups")
     parser.add_argument("--folds", default="all")
     parser.add_argument("--panel", type=Path, help=f"default: <lab>/{PANEL}")
     args = parser.parse_args(argv)
@@ -176,12 +183,16 @@ def main(argv=None):
     unknown = [group for group in groups if group not in FEATURE_GROUPS]
     if unknown:
         parser.error(f"Unknown group {', '.join(unknown)}; choose {', '.join(FEATURE_GROUPS)}")
+    drop = [name.strip() for name in args.drop.split(",") if name.strip()]
     try:
         select_folds(args.folds)
         overrides = parse_overrides(args.spec_set)
+        if drop:
+            experiment_features(args.base, groups, [], drop) if not args.extra else None
     except ValueError as error:
         parser.error(str(error))
-    return run(args.lab, args.name, args.recipe, args.base, groups, args.extra, overrides, args.folds, args.panel)
+    return run(args.lab, args.name, args.recipe, args.base, groups, args.extra, overrides, args.folds, args.panel,
+               drop=drop)
 
 
 if __name__ == "__main__":

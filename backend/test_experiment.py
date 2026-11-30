@@ -37,6 +37,16 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(found[17:], [*FEATURE_GROUPS["activity"], *FEATURE_GROUPS["macro"], "mood"])
         self.assertEqual(experiment_features("core", [], [])[-1], "district_apt_index_change_12m")
 
+    def test_dropped_names_leave_the_list_and_unknown_ones_are_refused(self):
+        from model_lab.experiment import experiment_features
+
+        found = experiment_features("core-time", ["activity"], [], ["peer_n", "act_dong_trend6"])
+        self.assertNotIn("peer_n", found)
+        self.assertNotIn("act_dong_trend6", found)
+        self.assertIn("act_seoul_count3", found)
+        with self.assertRaises(ValueError):
+            experiment_features("core-time", ["activity"], [], ["no_such_feature"])
+
     def test_the_spec_is_the_recipe_default_with_overrides_and_features(self):
         from model_lab.experiment import build_spec, default_spec
 
