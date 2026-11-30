@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { districtOf, inBatches, invalidateHomesCache, readDistricts, readHomes } from "./staticData";
 import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, districtNames, groupComplexes, insideBounds,
   positionedComplexes } from "./mapData";
-import Account from "./Account";
+import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { sortComplexes } from "./ComplexList";
 import ComplexDetail from "./ComplexDetail";
@@ -59,7 +59,9 @@ function App() {
   const [compared, setCompared] = useState([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [performanceOpen, setPerformanceOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const account = useAccount();
   const map = useRef(null);
   const request = useRef(0);
   const heldRegion = useRef(null);
@@ -173,6 +175,7 @@ function App() {
   const select = useCallback((complexId, areaGroup) => {
     request.current += 1;
     setSelection({complexId, areaGroup});
+    setNoteOpen(false);
     setPanel({view: "detail", open: true});
   }, []);
   const selectComplex = useCallback(c => select(c.complex_id, c.marker.area_group), [select]);
@@ -206,6 +209,23 @@ function App() {
   const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
 
   const saved = home && compared.find(item => item.complex_id === home.complex_id);
+  const favorite = Boolean(account.profile.username && home &&
+    account.profile.favorites.some(f => f.complex_id === home.complex_id && f.area_group === home.area_group));
+  const currentNote = home ? (account.profile.notes || []).find(n => n.complex_id === home.complex_id)?.note || "" : "";
+  const requireLogin = () => {
+    account.setNotice("로그인 후 이용할 수 있습니다.");
+    setNotice("로그인 후 이용할 수 있습니다.");
+    showView("account");
+  };
+  const toggleFavorite = () => {
+    if (!account.profile.username) return requireLogin();
+    if (!home) return;
+    account.submit("/favorite", {complex_id: home.complex_id, area_group: home.area_group, save: !favorite});
+  };
+  const toggleNote = () => {
+    if (!account.profile.username) return requireLogin();
+    setNoteOpen(open => !open);
+  };
   const removeCompared = item => {
     setCompared(previous => previous.filter(c => c.complex_id !== item.complex_id));
     setNotice(item.name + "을 비교에서 뺐습니다.");
@@ -257,12 +277,18 @@ function App() {
                 onChangeGroup={areaGroup => setSelection({complexId: selection.complexId, areaGroup})}
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
                 showFacilities={showFacilities} setShowFacilities={setShowFacilities}
-                onOpenPerformance={() => setPerformanceOpen(true)}/>
+                onOpenPerformance={() => setPerformanceOpen(true)}
+                favorite={favorite} onToggleFavorite={toggleFavorite}
+                noteOpen={noteOpen && Boolean(account.profile.username)} onToggleNote={toggleNote}
+                noteSlot={account.profile.username && <NoteEditor
+                  key={JSON.stringify([account.profile.username, home.complex_id, currentNote])}
+                  initial={currentNote} busy={account.busy} label={home.name + " 메모"}
+                  save={text => account.submit("/note", {complex_id: home.complex_id, note: text})}/>}/>
               : <p className="list-note">{listError || "단지를 불러오는 중입니다."}
                 <button type="button" onClick={closeDetail}>← 목록</button></p>}
           </div>}
           <div className={paneClass("account")}>
-            <Account home={home} homes={allRows} resolveHome={resolveHome} onSelect={selectSaved}
+            <Account account={account} home={home} homes={allRows} resolveHome={resolveHome} onSelect={selectSaved}
               compared={compared} horizon={horizon} onOpenComparison={openSavedComparison}/>
           </div>
         </div>
@@ -278,7 +304,8 @@ function App() {
           onPickComplex={complex => goTo(complex.complex_id)}/>
         <div className="top-actions">
           <button type="button" onClick={() => setPerformanceOpen(true)}>예측 성능</button>
-          <button type="button" aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>관심·알림</button>
+          <button type="button" aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>
+            {account.profile.username || "관심·알림"}</button>
         </div>
       </div>
       {!panel.open && <button type="button" className="panel-handle"

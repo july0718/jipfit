@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { groupPyeongLabel, horizonLabel } from "./display.mjs";
 
 const guest = {username: null, email: null, favorites: []};
 
@@ -17,46 +18,11 @@ async function accountRequest(action, body) {
   return result;
 }
 
-function NoteEditor({ initial, busy, save, label }) {
-  return <form onSubmit={e => {
-    e.preventDefault();
-    save(new FormData(e.currentTarget).get("note"));
-  }}><label>{label}<textarea name="note" defaultValue={initial} maxLength={2000} rows={2}/></label>
-    <button disabled={busy}>메모 저장</button></form>;
-}
-
-function Account({home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison}) {
+export function useAccount() {
   const [profile, setProfile] = useState(guest);
-  const [mode, setMode] = useState("");
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
-
-  const [loginUsername, setLoginUsername] = useState("");
-  const [loginPw, setLoginPw] = useState("");
-
-  const [regUsername, setRegUsername] = useState("");
-  const [usernameChecked, setUsernameChecked] = useState(null);
-  const [regEmail, setRegEmail] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
-  const [regCode, setRegCode] = useState("");
-  const [regPw, setRegPw] = useState("");
-  const [regPwConfirm, setRegPwConfirm] = useState("");
-
-  const [findTab, setFindTab] = useState("id");
-  const [findEmail, setFindEmail] = useState("");
-  const [foundUsername, setFoundUsername] = useState("");
-  const [resetUsername, setResetUsername] = useState("");
-  const [resetEmail, setResetEmail] = useState("");
-  const [resetCodeSent, setResetCodeSent] = useState(false);
-  const [resetCode, setResetCode] = useState("");
-  const [resetPw, setResetPw] = useState("");
-  const [resetPwConfirm, setResetPwConfirm] = useState("");
-
-  const [pwOpen, setPwOpen] = useState(false);
-  const [currentPw, setCurrentPw] = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [newPwConfirm, setNewPwConfirm] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -83,6 +49,63 @@ function Account({home, homes, resolveHome, onSelect, compared, horizon, onOpenC
     window.addEventListener("focus", refresh);
     return () => { active = false; clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [profile.username, busy]);
+
+  const submit = useCallback(async (action, body) => {
+    setBusy(true);
+    setMessage("");
+    setNotice("");
+    try {
+      setProfile(await accountRequest(action, body));
+      return true;
+    } catch (err) {
+      if (action !== "/login" && err.status === 401) setProfile(guest);
+      setMessage(err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return {profile, setProfile, busy, setBusy, message, setMessage, notice, setNotice, submit};
+}
+
+export function NoteEditor({ initial, busy, save, label }) {
+  return <form onSubmit={e => {
+    e.preventDefault();
+    save(new FormData(e.currentTarget).get("note"));
+  }}><label>{label}<textarea name="note" defaultValue={initial} maxLength={2000} rows={2}/></label>
+    <button disabled={busy}>메모 저장</button></form>;
+}
+
+function Account({account, home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison}) {
+  const {profile, setProfile, busy, setBusy, message, setMessage, notice, setNotice, submit: submitAccount} = account;
+  const [mode, setMode] = useState("");
+
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPw, setLoginPw] = useState("");
+
+  const [regUsername, setRegUsername] = useState("");
+  const [usernameChecked, setUsernameChecked] = useState(null);
+  const [regEmail, setRegEmail] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [regCode, setRegCode] = useState("");
+  const [regPw, setRegPw] = useState("");
+  const [regPwConfirm, setRegPwConfirm] = useState("");
+
+  const [findTab, setFindTab] = useState("id");
+  const [findEmail, setFindEmail] = useState("");
+  const [foundUsername, setFoundUsername] = useState("");
+  const [resetUsername, setResetUsername] = useState("");
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetCodeSent, setResetCodeSent] = useState(false);
+  const [resetCode, setResetCode] = useState("");
+  const [resetPw, setResetPw] = useState("");
+  const [resetPwConfirm, setResetPwConfirm] = useState("");
+
+  const [pwOpen, setPwOpen] = useState(false);
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [newPwConfirm, setNewPwConfirm] = useState("");
 
   function resetTempStates() {
     setMessage("");
@@ -117,20 +140,11 @@ function Account({home, homes, resolveHome, onSelect, compared, horizon, onOpenC
   }
 
   async function submit(action, body) {
-    setBusy(true);
-    setMessage("");
-    setNotice("");
-    try {
-      setProfile(await accountRequest(action, body));
+    if (await submitAccount(action, body)) {
       setMode("");
       resetTempStates();
       setLoginUsername("");
       setPwOpen(false);
-    } catch (err) {
-      if (action !== "/login" && err.status === 401) setProfile(guest);
-      setMessage(err.message);
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -271,6 +285,10 @@ function Account({home, homes, resolveHome, onSelect, compared, horizon, onOpenC
 
   const saved = home && profile.favorites.some(f => f.complex_id === home.complex_id && f.area_group === home.area_group);
   const lookup = (id, area) => homes?.find(g => g.complex_id === id && (area == null || g.area_group === area));
+  const areaLabel = (id, area) => {
+    const row = lookup(id, area);
+    return row ? groupPyeongLabel(row) : area + "㎡군";
+  };
   async function openSaved(keys, action) {
     setBusy(true);
     setMessage("");
@@ -312,6 +330,8 @@ function Account({home, homes, resolveHome, onSelect, compared, horizon, onOpenC
       ].map(([key, label]) => <button key={key} type="button" disabled={busy} aria-pressed={mode === key}
         onClick={() => switchMode(key)}>{label}</button>)}
     </div>
+
+    {!profile.username && !mode && <p>로그인하면 관심 단지·메모·비교 조합을 저장하고 새 거래 알림을 받을 수 있습니다.</p>}
 
     {!profile.username && mode === "login" && <form key="login" onSubmit={handleLogin}>
       <label>아이디
@@ -474,46 +494,47 @@ function Account({home, homes, resolveHome, onSelect, compared, horizon, onOpenC
     {profile.username && <>
       {home && <button disabled={busy} onClick={() => submit("/favorite", {
         complex_id: home.complex_id, area_group: home.area_group, save: !saved
-      })}>{home.name} {home.area_group}㎡ {saved ? "관심 해제" : "관심 등록"}</button>}
-      {profile.favorites.length === 0 ? <p>단지와 면적군을 선택해 관심 목록에 저장하세요.</p>
+      })}>{home.name} {groupPyeongLabel(home)} {saved ? "관심 해제" : "관심 등록"}</button>}
+      {profile.favorites.length === 0 ? <p>단지와 평형을 선택해 관심 목록에 저장하세요.</p>
         : <ul>{profile.favorites.map(f => {
-          return <li key={JSON.stringify([f.complex_id,f.area_group])}><button disabled={busy}
-            onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => onSelect(item))}>{f.name} · {f.area_group}㎡</button> <small>{f.address}</small>
+          return <li key={JSON.stringify([f.complex_id, f.area_group])}><button disabled={busy}
+            onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => onSelect(item))}>{f.name} · {areaLabel(f.complex_id, f.area_group)}</button> <small>{f.address}</small>
             <button disabled={busy || (compared.length >= 4 && !compared.some(c => c.complex_id === f.complex_id))}
               onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => {
                 const included = compared.some(c => c.complex_id === item.complex_id);
                 onOpenComparison(included ? compared.map(c => c.complex_id === item.complex_id ? item : c) : [...compared, item], horizon);
               })}>비교에 담기</button>
-            <button disabled={busy} onClick={() => submit("/favorite", {complex_id:f.complex_id, area_group:f.area_group, save:false})}>관심 해제</button></li>;
+            <button disabled={busy} onClick={() => submit("/favorite", {complex_id: f.complex_id, area_group: f.area_group, save: false})}>관심 해제</button></li>;
         })}</ul>}
       <h3>단지 메모</h3>
-      {home && <NoteEditor key={JSON.stringify([profile.username,home.complex_id,note])} initial={note} busy={busy}
-        label={home.name + " 메모"} save={text => submit("/note", {complex_id:home.complex_id, note:text})}/>}
+      {home && <NoteEditor key={JSON.stringify([profile.username, home.complex_id, note])} initial={note} busy={busy}
+        label={home.name + " 메모"} save={text => submit("/note", {complex_id: home.complex_id, note: text})}/>}
       {notes.map(n => <p key={n.complex_id}><button disabled={busy}
         onClick={() => openSaved([[n.complex_id]], ([item]) => onSelect(item))}>{lookup(n.complex_id)?.name || n.complex_id}</button> {n.note}</p>)}
       <h3>저장한 비교</h3>
-      {compared.length === 2 && <button disabled={busy} onClick={() => submit("/comparison", {
-        left_id:compared[0].complex_id, left_area:compared[0].area_group,
-        right_id:compared[1].complex_id, right_area:compared[1].area_group, months:horizon
-      })}>현재 비교 저장 · {horizon}개월</button>}
-      {!profile.comparisons?.length && <p>두 단지를 비교에 담으면 현재 조합을 저장할 수 있습니다.</p>}
+      {compared.length === 2 ? <button disabled={busy} onClick={() => submit("/comparison", {
+        left_id: compared[0].complex_id, left_area: compared[0].area_group,
+        right_id: compared[1].complex_id, right_area: compared[1].area_group, months: horizon
+      })}>현재 비교 저장 · {horizonLabel(horizon)}</button>
+        : compared.length > 2 ? <p>비교 저장은 두 단지를 비교할 때만 이용할 수 있습니다.</p>
+        : !profile.comparisons?.length && <p>두 단지를 비교에 담으면 현재 조합을 저장할 수 있습니다.</p>}
       {(profile.comparisons || []).map(c => {
-        const left = lookup(c.left_id,c.left_area), right = lookup(c.right_id,c.right_area);
-        return <div className="saved-comparison" key={JSON.stringify([profile.username,c.left_id,c.left_area,c.right_id,c.right_area,c.months])}>
-          <button disabled={busy} onClick={() => openSaved([[c.left_id,c.left_area], [c.right_id,c.right_area]], items => onOpenComparison(items, c.months))}>
-            {left?.name || c.left_id} {c.left_area}㎡군 · {right?.name || c.right_id} {c.right_area}㎡군 · {c.months}개월 열기</button>
-          <button disabled={busy} onClick={() => submit("/comparison", {...c,save:false})}>비교 삭제</button>
+        const left = lookup(c.left_id, c.left_area), right = lookup(c.right_id, c.right_area);
+        return <div className="saved-comparison" key={JSON.stringify([profile.username, c.left_id, c.left_area, c.right_id, c.right_area, c.months])}>
+          <button disabled={busy} onClick={() => openSaved([[c.left_id, c.left_area], [c.right_id, c.right_area]], items => onOpenComparison(items, c.months))}>
+            {left?.name || c.left_id} {areaLabel(c.left_id, c.left_area)} · {right?.name || c.right_id} {areaLabel(c.right_id, c.right_area)} · {horizonLabel(c.months)} 열기</button>
+          <button disabled={busy} onClick={() => submit("/comparison", {...c, save: false})}>비교 삭제</button>
           <NoteEditor key={c.note} label="비교 메모" initial={c.note} busy={busy}
-            save={text => submit("/comparison", {...c,note:text})}/>
+            save={text => submit("/comparison", {...c, note: text})}/>
         </div>;
       })}
       <h3>관심 단지 갱신 알림</h3>
       {notifications.length === 0 && <p>새 알림이 없습니다.</p>}
-      {notifications.map(f => <p key={JSON.stringify([f.complex_id,f.area_group])}>
-        {f.name} {f.area_group}㎡군 · {[f.new_trades > 0 && "새 거래 " + f.new_trades + "건",
+      {notifications.map(f => <p key={JSON.stringify([f.complex_id, f.area_group])}>
+        {f.name} {areaLabel(f.complex_id, f.area_group)} · {[f.new_trades > 0 && "새 거래 " + f.new_trades + "건",
           f.new_month && "새 전망 기준월 " + f.new_month].filter(Boolean).join(" · ")}{" "}
-        <button disabled={busy} onClick={() => submit("/seen", {complex_id:f.complex_id,area_group:f.area_group,
-          latest_trade_id:f.latest_trade_id,new_month:f.new_month})}>읽음</button></p>)}
+        <button disabled={busy} onClick={() => submit("/seen", {complex_id: f.complex_id, area_group: f.area_group,
+          latest_trade_id: f.latest_trade_id, new_month: f.new_month})}>읽음</button></p>)}
     </>}
     {notice && <p className="account-hint ok" role="status">{notice}</p>}
     {message && <p role="alert">{message}</p>}
