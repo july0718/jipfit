@@ -155,9 +155,11 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 ```powershell
 docker compose up -d --build --wait api web
 docker compose exec api python verify_service.py http://web
-docker compose exec api python verify_service.py https://jipfit-48v.pages.dev
+python operations/verify_public.py
 docker compose logs --tail 30 updater
 ```
+
+공개 주소는 Windows의 `verify_public.py`로 대조합니다. 컨테이너 안의 Python 요청은 Cloudflare가 403(1010)으로 막기 때문에 `verify_service.py`를 pages.dev에 직접 쓰지 않습니다.
 
 검사기는 화면 파일·비로그인 응답·지도 좌표·전체 면적군 수, 예측 가능/불가 면적군 각각의 거래 이력, 3·6·12개월 API 전망, DB의 최근 수집 성공 시각과 상세 API 시각의 일치를 확인합니다. 수집을 실행하지 않은 신규 DB에서는 시각 대조를 완료할 수 없습니다. 운영 로그에서 가장 최근 예정된 한국시간 06시 작업이 성공했는지도 확인합니다.
 
