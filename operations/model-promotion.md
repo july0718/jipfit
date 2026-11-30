@@ -172,6 +172,44 @@ docker compose run --rm --no-deps -v "${lab}:/audit" updater python -u -m model_
 
 이 실행의 장부 줄은 일회용 컨테이너와 함께 사라집니다. 후보가 아니므로 남기지 않습니다. 설계의 재현 확인 3단계(복원한 DB + 로컬 API에서 `check_golden --base-url`)는 골든을 기록한 시점의 덤프로 모델 담당자 PC에서 합니다.
 
+### 8. 실험 실행 (모델 개선 3차, `development/plans/plan-model-env.md`)
+
+이미지를 다시 빌드하기 전에는 아래 명령마다 `-v "${PWD}/backend:/app"`을 붙입니다. 실험 기록은 `${lab}/experiments/ledger.csv`에 쌓입니다.
+
+구 단위 피처 파일을 만듭니다. 심리 지표는 R-ONE·청약통장 수집(`reb_stats.py collect`, 키 `REB_API_KEY`·`MOLIT_SERVICE_KEY`)이 먼저 필요하고, 국면 나이는 패널의 구별 지수로 만듭니다.
+
+```powershell
+docker compose run --rm --no-deps updater python reb_stats.py collect --start 2012-01 --end 2026-10
+```
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python reb_stats.py extra --output /audit/extras
+```
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m feature_providers.regime_age --panel /audit/panel-2026-11 --output /audit/extras
+```
+
+실험 하나를 학습하고 비교합니다. `--base`는 `core`·`core-time`, `--groups`는 `feature_registry.FEATURE_GROUPS`의 이름(activity, macro, jeonse, supply, complex, regime_age, sentiment)입니다. 같은 이름을 다른 설정으로 다시 쓰면 거부합니다.
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -u -m model_lab.experiment --lab /audit --name W2_regime --recipe joint_curve --base core-time --groups activity,macro,regime_age --extra /audit/extras/regime_age.csv
+```
+
+여러 실험을 한 표로 봅니다(선정 합산 MAE 변화, 최악 회차, 회차별 |Bias| 평균, F2025 변화, 판정).
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab.summarize --lab /audit E10 W2_regime
+```
+
+판정 규칙(단기): 선정 합산 MAE가 기준 이하, **선정 회차별 |Bias| 평균**이 기준 이하, 회차별 MAE 악화 0.5%p 이내, F2025 MAE 악화 0.5%p 이내. 합산 |Bias|와 F2025 Bias 변화(`regression_bias`)는 보고만 합니다. 각 보고서 폴더의 `decomposition.csv`는 오차 중 구×월 공통 성분 비중을 보여 주고, `--save-predictions`를 붙이면 행별 예측 `predictions.parquet`을 남깁니다(`compare_models`에서만).
+
+국면 모델(W4)용 구×월 표:
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab.regime_panel --panel /audit/panel-2026-11 --output /audit/regime-2026-11.parquet --extra /audit/extras/regime_age.csv /audit/extras/sentiment.csv
+```
+
 ## 승격
 
 모델 담당자의 PR에는 레시피 코드(`backend/models/`), spec, 회차별 산출물 5개와 service 산출물, `report.json`, `model_lab/holdout-ledger.csv`의 새 줄이 있어야 합니다. 경로는 `backend/` 기준입니다.

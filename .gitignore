@@ -19,3 +19,6 @@ frontend/public/data/
 # Local editor settings and database dumps
 .vscode/
 *.dump
+
+# R-ONE and subscription series collected by reb_stats.py (reproducible; load with --db)
+/backend/reb_extra.csv
