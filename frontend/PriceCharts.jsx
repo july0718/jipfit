@@ -1,122 +1,187 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { readStaticReference, referenceBandPoints } from "./forecastReference.mjs";
+import { formatChange, formatEok, formatWon, horizonLabel, targetMonth } from "./display.mjs";
 
-function PriceChart({ title, points, forecast = false, rate = false, band = [] }) {
-  if (!points.length) return <p>{title}에 표시할 유효 거래가 없습니다.</p>;
-  const first = points[0].time;
-  const last = points[points.length - 1].time;
-  const prices = points.map(p => rate ? p.rate : p.price / 10000);
-  const bounds = band.flatMap(p => [p.lower / 10000, p.upper / 10000]);
-  const bottom = Math.min(...prices, ...bounds);
-  const top = Math.max(...prices, ...bounds);
-  const padding = Math.max((top - bottom) * 0.1, 0.02);
-  const low = rate ? bottom - padding : Math.max(0, bottom - padding);
-  const high = top + padding;
-  const x = time => first === last ? 250 : 54 + (time - first) / (last - first) * 384;
-  const y = price => 145 - (price - low) / (high - low) * 122;
-  const envelope = band.length ? [
-    {time: points[0].time, lower: points[0].price, upper: points[0].price}, ...band
-  ] : [];
-  const polygon = envelope.length > 1 ? [
-    ...envelope.map(p => x(p.time) + "," + y(p.upper / 10000)),
-    ...[...envelope].reverse().map(p => x(p.time) + "," + y(p.lower / 10000))
-  ].join(" ") : null;
-  return <figure className="price-chart"><figcaption>{title} ({rate ? "%" : "억 원"})</figcaption>
-    <svg viewBox="0 0 480 178" role="img" aria-label={title}>
-      {[low, (low + high) / 2, high].map(v => <g key={v}>
-        <line x1="54" x2="438" y1={y(v)} y2={y(v)} stroke="#d5dfdd"/>
-        <text x="48" y={y(v)+4} textAnchor="end">{v.toFixed(2)}</text>
-      </g>)}
-      {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.5">
-        <title>2025년 서울 통합 HGB 모델의 과거 홀드아웃 오차 10~90백분위 참고범위. 현재 운영 모델의 신뢰구간 아님.</title>
-      </polygon>}
-      {points.map((p, i) => <g key={p.time}>
-        {i > 0 && (forecast || p.time - points[i-1].time <= 3) &&
-          <line x1={x(points[i-1].time)} y1={y(prices[i-1])} x2={x(p.time)} y2={y(prices[i])}
-            stroke="#087e74" strokeWidth="2" strokeDasharray={forecast ? "5 4" : undefined}/>}
-        <circle cx={x(p.time)} cy={y(prices[i])} r={forecast ? 4 : 2.8} fill="#087e74">
-          <title>{p.label} · {rate ? p.rate.toFixed(2) + "%" : p.price.toLocaleString("ko-KR") + "만 원"}</title>
-        </circle>
-        {(forecast || i === 0 || i === points.length - 1) &&
-          <text x={x(p.time)} y="168" textAnchor="middle">{p.label}</text>}
-      </g>)}
-    </svg></figure>;
+function monthNum(ym) {
+  const [year, month] = ym.split("-").map(Number);
+  return year * 12 + month;
 }
 
-export function ForecastChart({ data }) {
-  const [showReference, setShowReference] = React.useState(false);
-  const [staticReference, setStaticReference] = React.useState(null);
-  React.useEffect(() => {
-    // The API may still return an older Gwangjin reference. Never use it.
-    let active = true;
-    readStaticReference().then(reference => { if (active) setStaticReference(reference); });
-    return () => { active = false; };
-  }, []);
-  const points = [{time: 0, price: Number(data.reference_price_manwon), label: "기준가"},
-    ...data.forecasts.map(f => ({
-      time: f.months,
-      price: Number(f.price_manwon),
-      label: f.months >= 12 && f.months % 12 === 0 ? (f.months / 12) + "년" : f.months + "개월",
-    }))];
-  const quantileBand = data.forecasts
-    .filter(f => f.low_price_manwon != null && f.high_price_manwon != null)
-    .map(f => ({time: f.months, low: Number(f.low_price_manwon), high: Number(f.high_price_manwon)}));
-  const hasQuantiles = quantileBand.length === data.forecasts.length && quantileBand.length > 0;
-  const reference = referenceBandPoints({
-    ...data, historical_reference: staticReference
-  });
-  const available = reference.length === data.forecasts.length;
-  return <section className="forecast-reference">
-    <PriceChart title="예측 매매가" points={points} forecast
-      band={hasQuantiles ? quantileBand : (showReference && available ? reference : [])}/>
-    {hasQuantiles ? <p role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p> : <>
-    <label><input type="checkbox" checked={showReference && available}
-      disabled={!available}
-      onChange={e => setShowReference(e.target.checked)}/>
-      서울 통합 HGB 과거 검증 오차 참고범위 표시</label>
-    {available ? <>
-      {showReference && <table>
-        <caption>서울 통합 HGB 홀드아웃 오차(2025년 4~9월) · 실제 상승률 − 예측 상승률 · 단위 %p</caption>
-        <thead><tr><th>기간</th><th>표본</th><th>10백분위</th><th>90백분위</th></tr></thead>
-        <tbody>{reference.map(row => <tr key={row.time}>
-          <th>{row.time}개월</th><td>{row.sample_count.toLocaleString("ko-KR")}건</td>
-          <td>{row.p10_pp.toFixed(2)}%p</td><td>{row.p90_pp.toFixed(2)}%p</td>
-        </tr>)}</tbody>
-      </table>}
-      <p role="note">참고용: 서울 통합 HGB의 2025년 4월 학습 모델을 2025년 4~9월 기준월에서 평가한
-        과거 홀드아웃 오차를 현재 예측에 단순 적용한 값입니다. 현재 배포된 모델의
-        검증된 신뢰구간이나 개별 단지 미래 가격의 확률 범위가 아닙니다.</p>
-    </> : <p role="status">서울 통합 HGB 홀드아웃 오차 분포가 아직 검증·배포되지 않았습니다.
-      광진구 오차를 대신 사용하지 않습니다. 예측 가격선과 실거래 차트는 정상 표시됩니다.</p>}
-    </>}
-  </section>;
-}
+const monthLabel = t => Math.floor((t - 1) / 12) + "-" + String((t - 1) % 12 + 1).padStart(2, "0");
 
 function monthlyPrices(rows) {
   const buckets = new Map();
-  for (const row of rows) {
+  for (const row of rows || []) {
     if (row.is_cancelled || !(Number(row.price_manwon) > 0)) continue;
     const month = row.contract_date.slice(0, 7);
     if (!buckets.has(month)) buckets.set(month, []);
     buckets.get(month).push(Number(row.price_manwon));
   }
   return Array.from(buckets.keys()).sort().map(label => {
-    const values = buckets.get(label).sort((a,b) => a-b);
+    const values = buckets.get(label).sort((a, b) => a - b);
     const middle = Math.floor(values.length / 2);
-    const price = values.length % 2 ? values[middle] : (values[middle-1] + values[middle]) / 2;
-    const [year, month] = label.split("-").map(Number);
-    return {time: year * 12 + month, price, label, count: values.length};
+    const price = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+    return {time: monthNum(label), price, label, count: values.length};
   });
 }
 
-export const TradeChart = React.memo(function TradeChart({ rows }) {
-  const points = useMemo(() => monthlyPrices(rows), [rows]);
-  const changes = useMemo(() => points.map(p => ({...p, rate: (p.price / points[0].price - 1) * 100})), [points]);
-  const first = points[0], last = points[points.length - 1];
-  return <><PriceChart title="월별 실거래가 중앙값" points={points}/>
-    {points.length >= 2 ? <><PriceChart title="조회 기간 첫 거래월 대비 누적 가격 변동률" points={changes} rate/>
-      <p>{first.label} ({first.count}건) → {last.label} ({last.count}건) · {changes.at(-1).rate.toFixed(2)}%
-        · 같은 면적군의 월별 중앙값 기준</p></> : <p>가격 변동률은 유효 거래가 있는 달이 2개 이상일 때 표시합니다.</p>}</>;
+// Combined timeline: historical monthly median dots + dashed forecast line from as_of.
+export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast }) {
+  const [showReference, setShowReference] = useState(false);
+  const [staticReference, setStaticReference] = useState(null);
+  const [picked, setPicked] = useState(null);
+
+  useEffect(() => {
+    // The API may still return an older Gwangjin reference. Never use it.
+    let active = true;
+    readStaticReference().then(reference => { if (active) setStaticReference(reference); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => { setPicked(null); }, [forecast]);
+
+  const history = useMemo(() => monthlyPrices(rows), [rows]);
+
+  const basePoint = forecast ? {
+    time: monthNum(forecast.as_of),
+    price: Number(forecast.reference_price_manwon),
+    label: forecast.as_of
+  } : null;
+
+  const futurePoints = useMemo(() => {
+    if (!forecast || !basePoint) return [];
+    return forecast.forecasts.map(f => ({
+      time: basePoint.time + Number(f.months),
+      months: Number(f.months),
+      price: Number(f.price_manwon),
+      returnPercent: f.return_percent,
+      cagrPercent: f.cagr_percent,
+      lowPrice: f.low_price_manwon,
+      highPrice: f.high_price_manwon,
+      label: targetMonth(forecast.as_of, f.months),
+      horizon: horizonLabel(f.months)
+    }));
+  }, [forecast, basePoint?.time]);
+
+  const quantileBand = useMemo(() => futurePoints
+    .filter(p => p.lowPrice != null && p.highPrice != null)
+    .map(p => ({time: p.time, lower: Number(p.lowPrice), upper: Number(p.highPrice)})), [futurePoints]);
+  const hasQuantiles = quantileBand.length === futurePoints.length && quantileBand.length > 0;
+
+  const reference = useMemo(() => {
+    if (!forecast || hasQuantiles) return [];
+    return referenceBandPoints({...forecast, historical_reference: staticReference});
+  }, [forecast, hasQuantiles, staticReference]);
+  const available = Boolean(forecast) && reference.length === futurePoints.length && futurePoints.length > 0;
+
+  const activeBand = hasQuantiles
+    ? quantileBand
+    : (showReference && available && basePoint
+      ? reference.map(r => ({time: basePoint.time + r.time, lower: r.lower, upper: r.upper}))
+      : []);
+
+  const forecastLine = basePoint ? [basePoint, ...futurePoints] : [];
+  const allTimes = [...history.map(p => p.time), ...forecastLine.map(p => p.time)];
+  if (!allTimes.length) return <p className="chart-empty">표시할 유효 실거래나 예측 자료가 없습니다.</p>;
+
+  const allPrices = [
+    ...history.map(p => p.price / 10000),
+    ...forecastLine.map(p => p.price / 10000),
+    ...activeBand.flatMap(b => [b.lower / 10000, b.upper / 10000])
+  ];
+  const first = Math.min(...allTimes);
+  const last = Math.max(...allTimes);
+  const minP = Math.min(...allPrices);
+  const maxP = Math.max(...allPrices);
+  const pad = Math.max((maxP - minP) * 0.1, 0.05);
+  const low = Math.max(0, minP - pad);
+  const high = maxP + pad;
+
+  const x = t => first === last ? 240 : 52 + (t - first) / (last - first) * 384;
+  const y = eok => 152 - (eok - low) / (high - low) * 128;
+
+  const envelope = activeBand.length && basePoint
+    ? [{time: basePoint.time, lower: basePoint.price, upper: basePoint.price}, ...activeBand]
+    : [];
+  const polygon = envelope.length > 1 ? [
+    ...envelope.map(p => x(p.time) + "," + y(p.upper / 10000)),
+    ...[...envelope].reverse().map(p => x(p.time) + "," + y(p.lower / 10000))
+  ].join(" ") : null;
+
+  const ticks = [first];
+  if (basePoint && basePoint.time > first && basePoint.time < last) {
+    if (x(basePoint.time) - x(first) > 54 && x(last) - x(basePoint.time) > 54) ticks.push(basePoint.time);
+  }
+  if (last !== first) ticks.push(last);
+
+  const selectedPoint = futurePoints.find(p => p.months === picked) || null;
+
+  return <section className="forecast-timeline">
+    <figure className="price-chart">
+      <figcaption>실거래 추이 및 예측 (억 원)</figcaption>
+      <svg viewBox="0 0 460 186" role="img" aria-label="월별 실거래가 중앙값과 기간별 예측 매매가">
+        {[low, (low + high) / 2, high].map(v => <g key={v}>
+          <line x1="52" x2="436" y1={y(v)} y2={y(v)} stroke="#d5dfdd"/>
+          <text x="46" y={y(v) + 4} textAnchor="end">{v.toFixed(2)}</text>
+        </g>)}
+        {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1="20" y2="152"
+          stroke="#bbcfc4" strokeDasharray="3 3"/>}
+        {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45">
+          <title>{hasQuantiles
+            ? "80% 예측 범위(10~90백분위)"
+            : "2025년 서울 통합 HGB 모델의 과거 홀드아웃 오차 10~90백분위 참고범위. 현재 운영 모델의 신뢰구간 아님."}</title>
+        </polygon>}
+        {history.map((p, i) => <g key={"h-" + p.time}>
+          {i > 0 && p.time - history[i - 1].time <= 3 &&
+            <line x1={x(history[i - 1].time)} y1={y(history[i - 1].price / 10000)}
+              x2={x(p.time)} y2={y(p.price / 10000)} stroke="#4b635e" strokeWidth="1.6"/>}
+          <circle cx={x(p.time)} cy={y(p.price / 10000)} r="2.6" fill="#4b635e">
+            <title>{p.label} ({p.count}건) · {formatWon(p.price)}</title>
+          </circle>
+        </g>)}
+        {forecastLine.map((p, i) => i > 0 && <line key={"fl-" + p.time}
+          x1={x(forecastLine[i - 1].time)} y1={y(forecastLine[i - 1].price / 10000)}
+          x2={x(p.time)} y2={y(p.price / 10000)} stroke="#087e74" strokeWidth="2.2" strokeDasharray="5 4"/>)}
+        {basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
+          fill="#fff" stroke="#087e74" strokeWidth="2">
+          <title>모델 기준가 ({basePoint.label}) · {formatWon(basePoint.price)}</title>
+        </circle>}
+        {futurePoints.map(p => {
+          const active = picked === p.months;
+          const desc = `${p.horizon} (${p.label}) · ${formatWon(p.price)} · ${formatChange(p.returnPercent)}`;
+          return <circle key={"fp-" + p.months} className={"forecast-dot" + (active ? " active" : "")}
+            cx={x(p.time)} cy={y(p.price / 10000)} r={active ? 6 : 4.5}
+            fill={active ? "#172f2b" : "#087e74"} stroke="#fff" strokeWidth="1.5"
+            tabIndex={0} role="button" aria-label={desc}
+            onClick={() => setPicked(p.months)}
+            onFocus={() => setPicked(p.months)}
+            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPicked(p.months); } }}>
+            <title>{desc}</title>
+          </circle>;
+        })}
+        {ticks.map(t => <text key={"t-" + t} x={x(t)} y="174" textAnchor="middle">{monthLabel(t)}</text>)}
+      </svg>
+    </figure>
+    {futurePoints.length > 0 && (selectedPoint
+      ? <p className="chart-callout" role="status">
+          <strong>{selectedPoint.horizon} ({selectedPoint.label})</strong> · {formatWon(selectedPoint.price)} ·{" "}
+          <span className={selectedPoint.returnPercent >= 0 ? "positive" : "negative"}>
+            {formatChange(selectedPoint.returnPercent)}
+          </span>
+          {selectedPoint.months >= 24 && selectedPoint.cagrPercent != null &&
+            <> (연평균 {formatChange(selectedPoint.cagrPercent)})</>}
+          {selectedPoint.lowPrice != null && selectedPoint.highPrice != null &&
+            <> · 80% 예측 범위 {formatEok(selectedPoint.lowPrice)}~{formatEok(selectedPoint.highPrice)}</>}
+        </p>
+      : <p className="chart-hint">예측점을 누르면 대상 연월·예상가·변화율을 볼 수 있습니다.</p>)}
+    {forecast && (hasQuantiles
+      ? <p className="chart-note" role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p>
+      : available && <div className="reference-toggle">
+          <label><input type="checkbox" checked={showReference}
+            onChange={e => setShowReference(e.target.checked)}/> 서울 통합 HGB 과거 검증 오차 참고범위 표시</label>
+          {showReference && <p className="chart-note" role="note">참고용: 2025년 서울 통합 HGB의 과거 홀드아웃 오차(10~90백분위)를 단순 적용한 값입니다. 현재 모델의 신뢰구간 아님.</p>}
+        </div>)}
+  </section>;
 });
 
 const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
@@ -140,14 +205,13 @@ export function ComparisonChart({ columns }) {
   const low = Math.max(0, min - margin), high = max + margin;
   const x = t => first === last ? 300 : 60 + (t - first) * 480 / (last - first);
   const y = v => 150 - (v - low) * 132 / (high - low);
-  const monthLabel = t => Math.floor((t - 1) / 12) + "-" + String((t - 1) % 12 + 1).padStart(2, "0");
   return <figure className="price-chart"><figcaption>단지별 월간 실거래가 중앙값 (억 원)</figcaption>
     <svg viewBox="0 0 594 180" role="img" aria-label="같은 기간과 가격축으로 비교한 월별 실거래가">
       {[low, (low + high) / 2, high].map(v => <g key={v}><line x1="60" x2="540" y1={y(v)} y2={y(v)} stroke="#d5dfdd"/>
-        <text x="53" y={y(v)+4} textAnchor="end">{v.toFixed(2)}</text></g>)}
+        <text x="53" y={y(v) + 4} textAnchor="end">{v.toFixed(2)}</text></g>)}
       {Array.from(new Set([first, last])).map(t => <text key={t} x={x(t)} y="173" textAnchor="middle">{monthLabel(t)}</text>)}
       {series.map(({label, points}, i) => <g key={label + i} fill={colors[i]}>{points.map((p, j) => <g key={p.time}>
-        {j > 0 && p.time - points[j-1].time <= 3 && <line x1={x(points[j-1].time)} y1={y(points[j-1].price / 10000)}
+        {j > 0 && p.time - points[j - 1].time <= 3 && <line x1={x(points[j - 1].time)} y1={y(points[j - 1].price / 10000)}
           x2={x(p.time)} y2={y(p.price / 10000)} stroke={colors[i]}/>}
         <circle cx={x(p.time)} cy={y(p.price / 10000)} r="3"><title>{label} · {p.label} · {p.price.toLocaleString("ko-KR")}만 원</title></circle>
       </g>)}</g>)}

@@ -256,7 +256,8 @@ function App() {
             {home ? <ComplexDetail complex={selectedComplex} home={home} onBack={closeDetail}
                 onChangeGroup={areaGroup => setSelection({complexId: selection.complexId, areaGroup})}
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
-                showFacilities={showFacilities} setShowFacilities={setShowFacilities}/>
+                showFacilities={showFacilities} setShowFacilities={setShowFacilities}
+                onOpenPerformance={() => setPerformanceOpen(true)}/>
               : <p className="list-note">{listError || "단지를 불러오는 중입니다."}
                 <button type="button" onClick={closeDetail}>← 목록</button></p>}
           </div>}
