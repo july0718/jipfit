@@ -112,3 +112,14 @@ export async function readTrades(complexId, areaGroup, signal) {
   const query = new URLSearchParams({complex_id: complexId, area_group: areaGroup});
   return readJSON("/api/trades?" + query, {signal});
 }
+
+// Runs a few district requests at a time; one failure does not stop the others.
+export async function inBatches(items, run, size = 4) {
+  let failure;
+  for (let start = 0; start < items.length; start += size) {
+    const answers = await Promise.allSettled(items.slice(start, start + size).map(item => run(item)));
+    failure ??= answers.find(answer => answer.status === "rejected");
+  }
+  if (failure) throw failure.reason;
+}
+

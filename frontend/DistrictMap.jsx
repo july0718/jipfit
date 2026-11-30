@@ -1,22 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  clusterMarkers,
-  districtCenter,
-  eligibleForMap,
-  hasValidCoordinates,
-  isDemolitionConfirmed,
-  isMapPositioned,
-  positionedComplexes,
-} from "./mapData";
-import { markerGroup } from "./display.mjs";
+import { clusterMarkers, fitView, insideBounds, screenPoint, viewBounds } from "./mapData";
+import { markerGroup, markerPyeongLabel, formatEok } from "./display.mjs";
 
-export {
-  eligibleForMap,
-  hasValidCoordinates,
-  isDemolitionConfirmed,
-  isMapPositioned,
-  positionedComplexes,
-};
+// Gwangjin, until the district bounds arrive.
+const START = {center: [37.5495, 127.086], zoom: 14};
 
 let sdk;
 export function loadMaps() {
@@ -52,53 +39,74 @@ export function loadMaps() {
   return sdk;
 }
 
-function capped(items, limit, selectedId) {
-  if (items.length <= limit) return items;
-  const first = items.slice(0, limit);
-  const selected = items.find(c => c.complex_id === selectedId);
-  if (selected && !first.includes(selected)) first[first.length - 1] = selected;
-  return first;
+const markerClass = selected => "price-pin" + (selected ? " selected" : "");
+
+function markerLines(complex) {
+  const group = markerGroup(complex.groups);
+  return [["span", complex.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
 }
 
-function priceLabel(c) {
-  const group = markerGroup(c.groups);
-  const value = group.marker_price_manwon;
-  const price = (Number(value) / 10000).toLocaleString("ko-KR", { maximumFractionDigits: 2 }) + "억";
-  return { price, detail: group.area_group + "㎡군 · 최근 실거래",
-    ready: group.predictable };
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
 }
 
-function markerClass(label, selected) {
-  return "price-pin" + (label.ready ? " ready" : "") + (selected ? " selected" : "");
-}
-
-function markerContent(c, selected) {
-  const label = priceLabel(c);
-  const card = document.createElement("div");
-  card.className = markerClass(label, selected);
-  for (const [tag, text] of [["span", c.name], ["b", label.price], ["small", label.detail]]) {
-    const line = document.createElement(tag);
-    line.textContent = text;
-    card.appendChild(line);
-  }
+function markerContent(complex, selected) {
+  const card = element("div", markerClass(selected));
+  for (const [tag, text] of markerLines(complex)) card.appendChild(element(tag, "", text));
   return card.outerHTML;
 }
 
-function DistrictMap({ district, districtBounds, allComplexes, complexes, onSelect, selectedId, onViewport }) {
-  const center = React.useMemo(() =>
-    districtCenter(district, allComplexes, districtBounds), [district, allComplexes, districtBounds]);
-  const [lat, lng] = center || [37.5665, 126.978];
-  const width = district ? 0.12 : 0.65;
-  const height = district ? 0.09 : 0.42;
-  const [limit, setLimit] = useState(Infinity);
-  const container = useRef(null);
+const facilityPlaces = facilities => [facilities?.station, ...(facilities?.schools || [])].filter(Boolean);
+const facilityLabel = ([name, kind]) => name + " · " + kind;
+
+// The map stays mounted for the life of the page, so its position and zoom survive panel changes.
+function DistrictMap({ complexes, selectedId, facilities, onSelect, onViewport, onReady }) {
+  const box = useRef(null);
+  const canvas = useRef(null);
   const instance = useRef(null);
   const redraw = useRef(null);
-  const positioned = React.useMemo(() => positionedComplexes(complexes), [complexes]);
-  const props = useRef(null);
-  props.current = {positioned, selectedId, limit, onSelect, onViewport};
   const [maps, setMaps] = useState(null);
   const [failure, setFailure] = useState("");
+  const [view, setView] = useState(START);
+  const [size, setSize] = useState([0, 0]);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const target = useRef(null);
+  const props = useRef(null);
+  props.current = {complexes, selectedId, onSelect, onViewport};
+
+  // Movements requested by the parent. They also update the coordinate view, which takes over on failure.
+  function apply(map, next) {
+    const api = window.naver.maps;
+    if (next.bounds) {
+      const [south, west, north, east] = next.bounds;
+      map.fitBounds(new api.LatLngBounds(new api.LatLng(south, west), new api.LatLng(north, east)));
+      if (map.getZoom() < next.minZoom) map.setZoom(next.minZoom);
+    } else {
+      map.setCenter(new api.LatLng(next.center[0], next.center[1]));
+      map.setZoom(next.zoom);
+    }
+  }
+  function move(next) {
+    target.current = next;
+    const width = box.current?.clientWidth || 800, height = box.current?.clientHeight || 600;
+    if (next.bounds) {
+      const fitted = fitView(next.bounds, width, height);
+      setView({center: fitted.center, zoom: Math.max(fitted.zoom, next.minZoom)});
+    } else setView({center: next.center, zoom: next.zoom});
+    if (instance.current) apply(instance.current, next);
+  }
+
+  useEffect(() => {
+    onReady({
+      fitBounds: (bounds, minZoom = 0) => move({bounds, minZoom}),
+      focus: (latitude, longitude, zoom) => move({center: [latitude, longitude], zoom})
+    });
+  }, [onReady]);
+
   useEffect(() => {
     let active = true;
     window.navermap_authFailure = () => {
@@ -109,12 +117,25 @@ function DistrictMap({ district, districtBounds, allComplexes, complexes, onSele
     }).catch(error => { if (active) setFailure(previous => previous || error.message); });
     return () => { active = false; };
   }, []);
+
   useEffect(() => {
-    if (!maps) return;
-    const map = new maps.Map(container.current, {
-      center: new maps.LatLng(37.5665, 126.978), zoom: 13, zoomControl: true
+    const observer = new ResizeObserver(([entry]) => {
+      const {width, height} = entry.contentRect;
+      setSize([Math.round(width), Math.round(height)]);
+    });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!maps || failure) return;
+    const [lat, lng] = viewRef.current.center;
+    const map = new maps.Map(canvas.current, {
+      center: new maps.LatLng(lat, lng), zoom: viewRef.current.zoom, zoomControl: true,
+      zoomControlOptions: {position: maps.Position.RIGHT_CENTER}
     });
     instance.current = map;
+    if (target.current) apply(map, target.current);
     const markers = new Map();
     let frame = null;
     function remove({marker, listener}) {
@@ -123,13 +144,16 @@ function DistrictMap({ district, districtBounds, allComplexes, complexes, onSele
     }
     function render() {
       frame = null;
+      if (!window.naver?.maps) return;
       const bounds = map.getBounds();
       if (!bounds) return;
-      const {positioned, selectedId, limit, onViewport} = props.current;
-      const sw = bounds.getSW(), ne = bounds.getNE();
-      onViewport([sw.lat(), sw.lng(), ne.lat(), ne.lng()]);
-      const inside = positioned.filter(c => bounds.hasLatLng(new maps.LatLng(c.latitude, c.longitude)));
-      const pins = capped(clusterMarkers(inside, map.getZoom(), selectedId), limit, selectedId);
+      const {complexes, selectedId, onViewport} = props.current;
+      const sw = bounds.getSW(), ne = bounds.getNE(), center = map.getCenter(), zoom = map.getZoom();
+      onViewport({bounds: [sw.lat(), sw.lng(), ne.lat(), ne.lng()], zoom, center: [center.lat(), center.lng()]});
+      setView(previous => previous.zoom === zoom && previous.center[0] === center.lat() &&
+        previous.center[1] === center.lng() ? previous : {center: [center.lat(), center.lng()], zoom});
+      const inside = complexes.filter(c => bounds.hasLatLng(new maps.LatLng(c.latitude, c.longitude)));
+      const pins = clusterMarkers(inside, zoom, selectedId);
       const shown = new Set(pins.map(pin => pin.complex_id));
       for (const [id, entry] of markers) {
         if (!shown.has(id)) {
@@ -140,8 +164,8 @@ function DistrictMap({ district, districtBounds, allComplexes, complexes, onSele
       for (const pin of pins) {
         const id = pin.complex_id;
         const selected = id === selectedId;
-        const label = pin.count ? String(pin.count) : markerContent(pin, selected);
-        const signature = JSON.stringify([pin.latitude, pin.longitude, label, selected]);
+        const content = pin.count ? '<div class="cluster-pin">' + pin.count + '</div>' : markerContent(pin, selected);
+        const signature = JSON.stringify([pin.latitude, pin.longitude, content]);
         const existing = markers.get(id);
         if (existing?.signature === signature) {
           existing.pin = pin;
@@ -152,9 +176,7 @@ function DistrictMap({ district, districtBounds, allComplexes, complexes, onSele
         const marker = new maps.Marker({
           map, position, title: pin.count ? pin.count + "개 단지 확대" : pin.name,
           zIndex: selected ? 100 : 1,
-          icon: pin.count
-            ? {content: '<div class="cluster-pin">' + pin.count + '</div>', anchor: new maps.Point(20, 20)}
-            : {content: label, anchor: new maps.Point(60, 58)}
+          icon: {content, anchor: pin.count ? new maps.Point(20, 20) : new maps.Point(60, 64)}
         });
         const entry = {marker, pin, signature};
         entry.listener = maps.Event.addListener(marker, "click", () => {
@@ -175,63 +197,67 @@ function DistrictMap({ district, districtBounds, allComplexes, complexes, onSele
     return () => {
       redraw.current = null;
       instance.current = null;
-      centered.current = null;
       if (frame !== null) cancelAnimationFrame(frame);
-      maps.Event.removeListener(idle);
-      markers.forEach(remove);
-      map.destroy?.();
+      // After an authentication failure the SDK may already have torn itself down.
+      try {
+        maps.Event.removeListener(idle);
+        markers.forEach(remove);
+        map.destroy?.();
+      } catch { /* The coordinate map replaces it either way. */ }
     };
-  }, [maps]);
-  const centered = useRef(null);
+  }, [maps, failure]);
+
+  useEffect(() => { redraw.current?.(); }, [complexes, selectedId]);
+
   useEffect(() => {
-    const map = instance.current;
-    if (!map || !center || centered.current === district) return;
-    centered.current = district;
-    map.setCenter(new maps.LatLng(lat, lng));
-    map.setZoom(district ? 13 : 11);
-  }, [maps, district, center, lat, lng]);
-  useEffect(() => { redraw.current?.(); }, [positioned, selectedId, limit]);
-  const selectedPoint = positioned.find(item => item.complex_id === selectedId);
-  const [showNearby,setShowNearby] = useState(false);
-  const facilities = selectedPoint?.facilities;
+    if (!instance.current || !size[0] || !size[1]) return;
+    instance.current.setSize(new window.naver.maps.Size(size[0], size[1]));
+    redraw.current?.();
+  }, [size, maps]);
+
   useEffect(() => {
-    if (!maps || !instance.current || !showNearby || !facilities) return;
-    const places = [facilities.station,...(facilities.schools || [])].filter(Boolean);
-    const markers = places.map(([name,kind,,lat,lon]) => {
-      const label = document.createElement("span");
-      label.className = "facility-marker";
-      label.textContent = name + " · " + kind;
-      return new maps.Marker({map:instance.current,position:new maps.LatLng(lat,lon),title:name,icon:{content:label.outerHTML}});
-    });
+    if (!maps || failure || !instance.current || !facilities) return;
+    const markers = facilityPlaces(facilities).map(place => new maps.Marker({
+      map: instance.current, position: new maps.LatLng(place[3], place[4]), title: place[0],
+      icon: {content: element("span", "facility-marker", facilityLabel(place)).outerHTML}
+    }));
     return () => markers.forEach(marker => marker.setMap(null));
-  },[maps,showNearby,facilities]);
-  const selectedLat = selectedPoint?.latitude;
-  const selectedLng = selectedPoint?.longitude;
+  }, [maps, failure, facilities]);
+
+  const [width, height] = size;
+  const bounds = failure && width && height ? viewBounds(view, width, height) : null;
+  const boundsKey = bounds ? JSON.stringify([bounds, view]) : "";
   useEffect(() => {
-    if (instance.current && selectedLat != null && selectedLng != null) {
-      instance.current.panTo(new maps.LatLng(selectedLat, selectedLng));
-    }
-  }, [selectedId, maps, selectedLat, selectedLng]);
-  useEffect(() => {
-    if (failure) onViewport([lat-height/2, lng-width/2, lat+height/2, lng+width/2]);
-  }, [failure, lat, lng, height, width, onViewport]);
-  return <><label>현재 지도 범위의 마커<select value={limit} onChange={e => setLimit(Number(e.target.value))}>
-    <option value={20}>20개</option><option value={100}>100개</option><option value={Infinity}>전체</option>
-  </select></label>{maps && facilities && <label><input type="checkbox" checked={showNearby} onChange={e=>setShowNearby(e.target.checked)}/> 선택 단지 주변 역·학교 표시</label>}<div className="map-box">
-    <div ref={container} className="district-map" aria-label="단지 지도"/>
+    if (bounds) props.current.onViewport({bounds, zoom: view.zoom, center: view.center});
+  }, [boundsKey]);
+
+  const place = (latitude, longitude) => {
+    const [x, y] = screenPoint(latitude, longitude, view, width, height);
+    return {left: x + "px", top: y + "px"};
+  };
+  const pins = bounds ? clusterMarkers(complexes.filter(c => insideBounds(c, bounds)), view.zoom, selectedId) : [];
+  const zoomBy = step => move({center: view.center, zoom: Math.max(6, Math.min(18, view.zoom + step))});
+
+  return <div ref={box} className="map-box">
+    <div ref={canvas} className="district-map" aria-label="단지 지도"/>
     {failure ? <div className="coordinate-map" aria-label="단지 좌표 지도">
-      <p>단지 위치도 · {failure}</p>
-      {capped(positioned.filter(c => Math.abs(c.longitude-lng) <= width/2 && Math.abs(c.latitude-lat) <= height/2), limit, selectedId).map(c => {
-        const label = priceLabel(c);
-        return <button key={c.complex_id} title={c.name} aria-label={c.name}
-        className={markerClass(label, selectedId === c.complex_id)}
-        style={{left: ((c.longitude - lng + width/2) / width * 100) + "%", top: ((lat + height/2 - c.latitude) / height * 100) + "%"}}
-        onClick={() => onSelect(c)}><span>{c.name}</span><b>{label.price}</b><small>{label.detail}</small></button>; })}
+      <p className="map-status">좌표 지도 · {failure}</p>
+      {pins.map(pin => pin.count
+        ? <button key={pin.complex_id} type="button" className="cluster-pin" style={place(pin.latitude, pin.longitude)}
+            aria-label={pin.count + "개 단지 확대"}
+            onClick={() => move({center: [pin.latitude, pin.longitude], zoom: Math.min(15, view.zoom + 2)})}>{pin.count}</button>
+        : <button key={pin.complex_id} type="button" className={markerClass(selectedId === pin.complex_id)}
+            style={place(pin.latitude, pin.longitude)} onClick={() => onSelect(pin)}>
+            {markerLines(pin).map(([Tag, text]) => <Tag key={Tag}>{text}</Tag>)}</button>)}
+      {bounds && facilityPlaces(facilities).map((item, i) =>
+        <span key={i} className="facility-marker" style={place(item[3], item[4])}>{facilityLabel(item)}</span>)}
+      <div className="map-zoom">
+        <button type="button" aria-label="지도 확대" onClick={() => zoomBy(1)}>+</button>
+        <button type="button" aria-label="지도 축소" onClick={() => zoomBy(-1)}>−</button>
+      </div>
     </div>
       : !maps && <p className="map-status">지도를 불러오는 중입니다.</p>}
-  </div></>;
+  </div>;
 }
-
-
 
 export default React.memo(DistrictMap);

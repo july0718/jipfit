@@ -87,3 +87,54 @@ export function districtCenter(district, complexes, bounds) {
   }
   return null;
 }
+
+// One entry per complex with its area-group rows; complex-level fields come from the first row.
+export function groupComplexes(rows) {
+  const index = new Map();
+  for (const row of rows || []) {
+    if (!index.has(row.complex_id)) index.set(row.complex_id, {...row, groups: []});
+    index.get(row.complex_id).groups.push(row);
+  }
+  return Array.from(index.values());
+}
+
+export function insideBounds({latitude, longitude}, [south, west, north, east]) {
+  return latitude >= south && latitude <= north && longitude >= west && longitude <= east;
+}
+
+// Web Mercator in screen pixels, used by the coordinate map that replaces an unavailable Naver map.
+const worldSize = zoom => 256 * 2 ** zoom;
+
+function project(latitude, longitude, zoom) {
+  const sin = Math.sin(latitude * Math.PI / 180);
+  return [(longitude + 180) / 360 * worldSize(zoom),
+    (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * worldSize(zoom)];
+}
+
+function unproject(x, y, zoom) {
+  return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / worldSize(zoom)))) * 180 / Math.PI,
+    x / worldSize(zoom) * 360 - 180];
+}
+
+export function screenPoint(latitude, longitude, {center, zoom}, width, height) {
+  const [x, y] = project(latitude, longitude, zoom);
+  const [cx, cy] = project(center[0], center[1], zoom);
+  return [x - cx + width / 2, y - cy + height / 2];
+}
+
+export function viewBounds({center, zoom}, width, height) {
+  const [x, y] = project(center[0], center[1], zoom);
+  const [north, west] = unproject(x - width / 2, y - height / 2, zoom);
+  const [south, east] = unproject(x + width / 2, y + height / 2, zoom);
+  return [south, west, north, east];
+}
+
+// The closest whole zoom level at which the bounds fit into the box.
+export function fitView([south, west, north, east], width, height) {
+  const [left, top] = project(north, west, 0);
+  const [right, bottom] = project(south, east, 0);
+  const scale = Math.min(width / Math.max(right - left, 1e-9), height / Math.max(bottom - top, 1e-9));
+  const zoom = Math.max(6, Math.min(18, Math.floor(Math.log2(scale))));
+  return {center: unproject((left + right) / 2, (top + bottom) / 2, 0), zoom};
+}
+

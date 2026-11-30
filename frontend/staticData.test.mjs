@@ -6,6 +6,11 @@ import {
   districtNames,
   districtCenter,
   eligibleForMap,
+  fitView,
+  groupComplexes,
+  insideBounds,
+  screenPoint,
+  viewBounds,
   hasValidCoordinates,
   isDemolitionConfirmed,
   isMapPositioned,
@@ -274,3 +279,26 @@ test("NULL coordinates and confirmed demolitions from the API stay off the map",
   assert.deepEqual(rows, [addrCleared, demolished]);
   assert.deepEqual(positionedComplexes(rows.map(r => ({...r, groups: [r]}))), []);
 });
+
+test("area-group rows become one entry per complex", () => {
+  const first = {...row("광진구"), name: "가"}, second = {...first, area_group: 85};
+  const other = {...first, complex_id: first.complex_id + " 신규"};
+  const grouped = groupComplexes([first, second, other]);
+  assert.deepEqual(grouped.map(c => [c.complex_id, c.groups.length]), [[first.complex_id, 2], [other.complex_id, 1]]);
+  assert.equal(grouped[0].groups[1], second);
+});
+
+test("the coordinate map fits bounds into the box and places points inside it", () => {
+  const bounds = [37.528, 127.062, 37.571, 127.11];
+  const view = fitView(bounds, 880, 800);
+  assert.equal(view.zoom, 14);
+  const shown = viewBounds(view, 880, 800);
+  assert.ok(shown[0] <= bounds[0] && shown[1] <= bounds[1] && shown[2] >= bounds[2] && shown[3] >= bounds[3]);
+  assert.equal(insideBounds({latitude: 37.55, longitude: 127.08}, shown), true);
+  assert.equal(insideBounds({latitude: 37.4, longitude: 127.08}, shown), false);
+  const [x, y] = screenPoint(view.center[0], view.center[1], view, 880, 800);
+  assert.ok(Math.abs(x - 440) < 1e-6 && Math.abs(y - 400) < 1e-6);
+  const [west, north] = screenPoint(shown[2], shown[1], view, 880, 800);
+  assert.ok(Math.abs(west) < 1e-6 && Math.abs(north) < 1e-6);
+});
+
