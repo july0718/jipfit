@@ -27,15 +27,43 @@ def available_mask(frame,y,available,cutoff):
     return np.isfinite(y)&(available<=cutoff.ordinal)&frame.month.lt(str(cutoff)).to_numpy()[:,None]
 
 
+ENGINES=('hgb','lightgbm','catboost','xgboost')
+ENGINE_PACKAGES={'lightgbm':'lightgbm','catboost':'catboost','xgboost':'xgboost'}
+
+
+def make_head(spec):
+    """One coefficient regressor. ``engine`` hgb (default, the production head) or lightgbm, catboost, xgboost
+    (lab image / requirements-lab.txt) with the same size: ``iterations`` trees of ``leaves`` leaves, learning
+    rate 0.05, L2 1, at least 30 rows per leaf, no early stopping, seed ``seed`` (42)."""
+    engine=spec.get('engine','hgb')
+    iterations=int(spec.get('iterations',150)); leaves=int(spec.get('leaves',7)); seed=int(spec.get('seed',42))
+    if engine=='hgb':
+        return HistGradientBoostingRegressor(max_iter=iterations,max_leaf_nodes=leaves,l2_regularization=1.,
+            learning_rate=.05,min_samples_leaf=30,early_stopping=False,random_state=seed)
+    if engine=='lightgbm':
+        import lightgbm
+        return lightgbm.LGBMRegressor(n_estimators=iterations,num_leaves=leaves,reg_lambda=1.,learning_rate=.05,
+            min_child_samples=30,random_state=seed,n_jobs=2,verbose=-1)
+    if engine=='catboost':
+        import catboost
+        # Symmetric trees: depth d has 2**d leaves; the default depth keeps about the HGB leaf count.
+        depth=int(spec.get('depth',max(1,int(np.ceil(np.log2(leaves))))))
+        return catboost.CatBoostRegressor(iterations=iterations,depth=depth,l2_leaf_reg=1.,learning_rate=.05,
+            random_seed=seed,thread_count=2,verbose=False,allow_writing_files=False)
+    if engine=='xgboost':
+        import xgboost
+        return xgboost.XGBRegressor(n_estimators=iterations,max_leaves=leaves,grow_policy='lossguide',
+            tree_method='hist',max_depth=0,reg_lambda=1.,learning_rate=.05,random_state=seed,n_jobs=2)
+    raise ValueError(f"Unknown engine {engine!r}; choose {', '.join(ENGINES)}")
+
+
 class JointCurve:
     def __init__(self,spec,features):
         self.spec=dict(spec)
         self.features=list(features)
 
     def _head(self):
-        return HistGradientBoostingRegressor(max_iter=self.spec.get('iterations',150),
-            max_leaf_nodes=self.spec.get('leaves',7),l2_regularization=1.,
-            learning_rate=.05,min_samples_leaf=30,early_stopping=False,random_state=42)
+        return make_head(self.spec)
 
     def fit(self,frame,y,available,cutoff):
         mask=available_mask(frame,y,available,cutoff)

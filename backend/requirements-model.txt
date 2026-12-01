@@ -2,11 +2,8 @@
 #   python -m venv .venv && .venv\Scripts\pip install -r requirements-model.txt
 # Python 3.14: CPU wheels of torch 2.15.0 exist for Windows and Linux (checked 2026-11-29), so the
 # 3.13 fallback of the design is not needed. These pins were checked for available wheels only.
--r requirements.txt
+# For the LSTM on an NVIDIA GPU use requirements-gpu.txt instead.
+-r requirements-lab.txt
 # CPU-only torch; without this index pip would install the much larger CUDA build on Linux.
 --extra-index-url https://download.pytorch.org/whl/cpu
-lightgbm==4.7.0
-xgboost==3.4.1
-catboost==1.2.10
 torch==2.15.0
-pyarrow==26.0.1

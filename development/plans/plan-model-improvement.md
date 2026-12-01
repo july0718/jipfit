@@ -240,17 +240,18 @@ W8 상세는 §6-1.
 
 추가로 회차별 12m MAE 막대그래프 1장(알고리즘별), 시드 범위를 오차 막대로 표시.
 
-### 백엔드 요청 (→ §8 B9~B11)
+### 백엔드 요청 (→ §8 B9~B11) — 12-01 구현 완료, 실행 명령은 `operations/model-promotion.md` 9절
 
 - **B9** `joint_curve`에 `engine` 옵션(`hgb` 기본, `lightgbm`·`catboost`·`xgboost`), `hierarchical_gbm._make_regressor`와 같은 방식. 아티팩트 `packages`에 해당 라이브러리 버전 기록.
 - **B10** `lstm` 레시피 뼈대(`input_kind = "sequence"`, 시드·조기 종료·장치 선택 spec), 호스트 CUDA 가상환경 설치 안내(`requirements-gpu.txt` 또는 문서), 호스트에서 `experiment`·`compare_models` 실행 확인.
-- **B11** 평균 앙상블 후보: 회차별 `predictions.parquet`(B3) 여러 개를 평균해 하나의 후보 보고서로 만드는 명령(`model_lab.ensemble` 또는 `summarize` 옵션).
+- **B11** 평균 앙상블 후보: `model_lab.ensemble --members A B C [--weights]`. 이미 학습된 후보 산출물을 다시 학습 없이 하나의 `ensemble` 산출물로 묶고(예측 = 가중 평균), 다른 실험과 똑같이 `compare_models`로 판정한다. 처음 안(`predictions.parquet` 평균)보다 같은 표본·같은 판정·`summarize`를 그대로 쓸 수 있어 이 방식으로 바꿨다.
+- 실행 환경: GBDT·앙상블은 `lab` 이미지(`docker compose run --rm lab ...`, `requirements-lab.txt`), LSTM은 GPU PC의 `.venv-gpu`(`requirements-gpu.txt`, torch 2.15.0+cu132).
 
 ### 순서
 
-1. B9 → A2·A3(·A4) 실행 (CPU, 각 수십 분)
-2. B11 → A6(GBDT만) 실행
-3. B10 → A5 실행 (GPU), A6에 A5 추가
+1. A2·A3(·A4) 실행 (`lab` 이미지, CPU)
+2. A6(GBDT만) 실행
+3. A5 실행 (GPU 가상환경, 시드 3개), A6에 A5 추가
 4. 비교표·그래프 작성 → 발표 자료
 
 ---
@@ -277,13 +278,13 @@ W8 상세는 §6-1.
 | B6 | "국면 나이" 피처(구 지수 24m 변화, 저점·고점 이후 개월 수, 가속도) 공급자 | W2 | 높음 |
 | B7 | 운영 이미지 재빌드(비교 도구 수정 반영), 시간 가중 `half_life`를 레시피 spec에서 바로 쓰기(이미 지원, 문서화) | W2 | 높음 |
 | B8 | 공시가격(브이월드) 수집과 면적군 매핑 | W7, W5 2단계 | 낮음(발표 이후) |
-| B9 | `joint_curve` `engine` 옵션(lightgbm·catboost·xgboost) | W8 | 중간(12-14까지) |
-| B10 | `lstm` 시퀀스 레시피 뼈대 + 호스트 GPU 가상환경 안내 | W8 | 중간(12-14까지) |
-| B11 | 평균 앙상블 후보 명령(`predictions.parquet` 평균 → 보고서) | W8 | 중간 |
+| B9 | `joint_curve` `engine` 옵션(lightgbm·catboost·xgboost) | W8 | 완료(12-01) |
+| B10 | `lstm` 시퀀스 레시피 + 호스트 GPU 가상환경 안내 | W8 | 완료(12-01) |
+| B11 | 평균 앙상블 후보 명령(`model_lab.ensemble`) | W8 | 완료(12-01) |
 
 ---
 
-진행 상황(12-01): B1 `32e9f28`, B2 `f21a4da`·`8b27a4b`(`--drop`), B3 `32e9f28`(`--save-predictions`, `decomposition.csv`), B4 `f21a4da`(`model_lab.regime_panel`), B5 일부 `6ad19e1`(`reb_stats` R-ONE 구별 지표 → `district_indicators` 공급자), B6 `6ad19e1`(`regime_age` 공급자), B7 완료(12-01 이미지 재빌드, `operations/model-promotion.md` 8절). B8~B11 미착수.
+진행 상황(12-01): B1 `32e9f28`, B2 `f21a4da`·`8b27a4b`(`--drop`), B3 `32e9f28`(`--save-predictions`, `decomposition.csv`), B4 `f21a4da`(`model_lab.regime_panel`), B5 일부 `6ad19e1`(`reb_stats` R-ONE 구별 지표 → `district_indicators` 공급자), B6 `6ad19e1`(`regime_age` 공급자), B7 완료(12-01 이미지 재빌드, `operations/model-promotion.md` 8절). B9~B11 완료(12-01, W8 도구). B8 미착수.
 
 ## 9. 결정이 필요한 사항
 

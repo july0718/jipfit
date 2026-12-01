@@ -1,7 +1,11 @@
 FROM python:3.14-slim
 WORKDIR /app
-COPY requirements.txt .
+COPY requirements.txt requirements-lab.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+# The lab image (compose service "lab") adds the boosting engines of the model experiments.
+ARG LAB=0
+RUN if [ "$LAB" = "1" ]; then apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir -r requirements-lab.txt; fi
 ENV OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 COPY indexed_reference.py backfill_history.py import_coordinates.py districts.py refresh.py automatic_metadata.py lifecycle_results.py lifecycle_inbox.py molit.py features.py fetch_macro.py macro_features.py ./
 COPY apply_lifecycle_baseline.py delete_complexes.py lifecycle_admin.py facilities.py station_openings.py planned_stations.py rent_trades.py macro_series.py redevelopment.py building_ledger.py reb_stats.py ./

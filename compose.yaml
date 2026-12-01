@@ -96,5 +96,17 @@ services:
       - ./verified-metadata:/metadata:ro
       - ./lifecycle-data:/lifecycle-data
       - ./lifecycle-data/reference:/lifecycle-data/reference:ro
+  # Model experiments only (W8): the backend image with LightGBM, CatBoost and XGBoost, the lab folder at /audit.
+  #   docker compose run --rm lab python -u -m model_lab.experiment --lab /audit ...
+  lab:
+    profiles: ["lab"]
+    build:
+      context: ./backend
+      args:
+        LAB: "1"
+    image: jipfit-lab
+    command: ["python", "-m", "model_lab.summarize", "--help"]
+    volumes:
+      - ${JIPFIT_MODEL_LAB:-../jipfit-model-lab}:/audit
 volumes:
   jipfit_pg:

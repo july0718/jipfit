@@ -1,0 +1,6 @@
+# Lab image (compose service "lab", Dockerfile build arg LAB=1) and the model PCs: the service requirements plus
+# the gradient boosting engines that joint_curve's spec "engine" can use. Not installed in the service image.
+-r requirements.txt
+lightgbm==4.7.0
+xgboost==3.4.1
+catboost==1.2.10

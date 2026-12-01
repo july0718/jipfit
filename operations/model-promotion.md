@@ -210,6 +210,52 @@ docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab
 docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab.regime_panel --panel /audit/panel-2026-11 --output /audit/regime-2026-11.parquet --extra /audit/extras/regime_age.csv /audit/extras/sentiment.csv
 ```
 
+### 9. 알고리즘 비교 (W8, `plan-model-improvement.md` §6-1)
+
+**GBDT 엔진(LightGBM·CatBoost·XGBoost)** 은 실험 전용 `lab` 이미지에서 돌립니다. 운영 이미지에는 이 라이브러리들이 없습니다. `lab` 서비스는 `../jipfit-model-lab`을 `/audit`에 자동으로 붙이므로 `-v`가 필요 없습니다(다른 폴더면 `.env`에 `JIPFIT_MODEL_LAB`). 처음 한 번 빌드합니다.
+
+```powershell
+docker compose --profile lab build lab
+```
+
+`--spec-set engine=...`로 `joint_curve`의 회귀기만 바꿉니다. 나머지(피처·`half_life`·`iterations`·`leaves`)는 W2_hl48과 같게 둡니다. CatBoost는 대칭 트리라 `leaves` 대신 `depth`(기본: leaves 7 → depth 3)를 씁니다.
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --name W8_lgbm --recipe joint_curve --base core-time --groups activity,macro --spec-set half_life=48 --spec-set engine=lightgbm
+```
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --name W8_cat --recipe joint_curve --base core-time --groups activity,macro --spec-set half_life=48 --spec-set engine=catboost
+```
+
+**평균 앙상블** 은 이미 학습된 후보들을 다시 학습하지 않고 묶어서 비교합니다. 예측은 후보 예측의 (가중)평균이고, 비교 행은 모든 후보가 값을 낸 행입니다. `summarize`에 다른 실험과 함께 나옵니다.
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.ensemble --lab /audit --name W8_avg_gbdt --members W2_hl48 W8_lgbm W8_cat
+```
+
+**LSTM** 은 GPU가 있는 PC의 가상환경에서 돌립니다(이미지에는 torch가 없음). 처음 한 번 `backend` 폴더에서 만듭니다(Python 3.14, CUDA 13.2를 지원하는 NVIDIA 드라이버).
+
+```powershell
+py -3.14 -m venv .venv-gpu
+```
+
+```powershell
+.venv-gpu\Scripts\pip install -r requirements-gpu.txt
+```
+
+```powershell
+.venv-gpu\Scripts\python -c "import torch; print(torch.cuda.is_available())"
+```
+
+실험은 `backend` 폴더에서 `--lab`에 실제 경로를 줍니다(`$lab = (Resolve-Path ..\..\jipfit-model-lab).Path`). 기준선·다른 후보 산출물은 같은 라이브러리 버전이 고정돼 있어 그대로 읽힙니다. 시드를 바꿔 세 번 돌립니다(`seed` 1·2·3). spec 키와 기본값은 `models/lstm.spec.json`에 있습니다.
+
+```powershell
+.venv-gpu\Scripts\python -u -m model_lab.experiment --lab $lab --name W8_lstm_s1 --recipe lstm --base core-time --groups activity,macro --spec-set seed=1
+```
+
+LSTM 산출물은 `torch 2.15.0+cu132`를 요구하므로 비교·요약·LSTM이 들어간 앙상블도 이 가상환경에서 실행합니다. 메모리 규칙(비교 동시 2개)은 같습니다.
+
 ## 승격
 
 모델 담당자의 PR에는 레시피 코드(`backend/models/`), spec, 회차별 산출물 5개와 service 산출물, `report.json`, `model_lab/holdout-ledger.csv`의 새 줄이 있어야 합니다. 경로는 `backend/` 기준입니다.

@@ -22,3 +22,6 @@ frontend/public/data/
 
 # R-ONE and subscription series collected by reb_stats.py (reproducible; load with --db)
 /backend/reb_extra.csv
+
+# Model PC virtual environments (requirements-model.txt / requirements-gpu.txt)
+/backend/.venv*/
