@@ -170,9 +170,11 @@
 | **W5** | 희소 면적군(거래 1~2건) | 승격 모델로 `--include-sparse` 평가. 개방 기준(제안): 희소 행 12m MAE ≤ 정상 행 MAE × 1.5, Bias 방향이 정상 행과 같음 | 개방 여부 판단 | W3 |
 | **W6** | 예측구간 | 회차별 잔차로 기간별 분할 컨포멀(split conformal). 국면 전환기 포함률을 따로 보고. 목표: 회차별 80% 구간 포함률 70~90% | 구간 산출물(`quantiles`) | W3 |
 | **W7** | 중·장기(24~60m) | 2차 판정(flat·drift·spline 대비 우위, 연환산 \|Bias\| ≤ 2.5%p/년). 공급(착공 시차), 전세 괴리, 공시가격 상승률을 여기서 다시 평가 | 7기간 후보 | W4 |
-| **W8** | 알고리즘 비교(강의 대응) | E10 피처로 LightGBM·CatBoost 비교, `sequences.npz`로 LSTM(GPU), 같은 회차·표본 | 비교표(승격과 별개) | W2 |
+| **W8** | 알고리즘 비교(강의 대응) | W2_hl48 피처로 HGB·LightGBM·CatBoost(·XGBoost), `sequences.npz`로 LSTM(GPU), 평균 앙상블. 같은 회차·표본·판정. 상세 §6-1 | 비교표(승격과 별개) | W2, B9~B11 |
 
 진행 상황(12-01): W1 완료, W2 ①~④ 완료(최종 W2_hl48), W2 ⑤ 남음. 다음은 W3 승격.
+
+W8 상세는 §6-1.
 
 일정 제안(기말고사와 12-22 발표 고려):
 
@@ -182,6 +184,74 @@
 | 12-08 ~ 12-14 | W3 승격, W5, W6 |
 | 12-15 ~ 12-19 | W4, W8(발표용 비교표). W7은 발표 이후로 넘길 수 있음 |
 | 12-22 | 발표: 현행 vs 승격 모델, M0 분해, 실험표 |
+
+---
+
+## 6-1. W8 알고리즘 비교 (상세)
+
+### 목적과 위치
+
+- 모델 개선 과제 docx 2·3항(LightGBM·CatBoost·LSTM, GPU)에 대응하고, 현행 알고리즘(HGB 기반 `joint_curve`)이 적절한 선택인지 같은 조건에서 확인한다.
+- **승격과 별개다.** W3 승격은 W2_hl48로 진행하고, W8은 발표용 비교표를 만든다. 다른 알고리즘이 판정(§5)을 통과하고 W2_hl48보다 뚜렷이 좋으면, 그때 별도 승격 후보로 다시 검토한다.
+- 피처·설정을 먼저 W2에서 고정한 이유: 입력이 같아야 알고리즘 차이만 볼 수 있다.
+
+### 비교 대상
+
+| ID | 알고리즘 | 입력 | 설정 | 비고 |
+|---|---|---|---|---|
+| A0 | HGB `joint_curve`(현행 운영) | 현행 피처 18개 | 운영 spec | 기준 |
+| A1 | HGB `joint_curve` | W2_hl48 피처(core-time + activity + macro) | `half_life` 48, `iterations` 150, `leaves` 7 | 승격 후보 |
+| A2 | LightGBM `joint_curve` | A1과 같음 | 엔진만 교체, 탐색 ≤ 4개 | `hierarchical_gbm`에는 이미 `engine` 옵션 있음 |
+| A3 | CatBoost `joint_curve` | A1과 같음 | 엔진만 교체, 탐색 ≤ 4개 | |
+| A4 | XGBoost `joint_curve` | A1과 같음 | 엔진만 교체, 탐색 ≤ 2개 | 선택(시간이 남으면) |
+| A5 | LSTM | `sequences.npz`(18개월 × 5채널) + A1 표 피처 | 아래 LSTM 절 | GPU |
+| A6 | 평균 앙상블 | A1·A2·A3(+A5) 예측 평균 | 가중치 없음(단순 평균) | 스태킹은 W4에서 |
+
+채널 5개: `rel_log_ppm`, `trade_count`, `has_trade`, `policy_rate`, `district_index_change_1m`(`sequence_inputs.CHANNELS`).
+
+### 공통 조건 (공정 비교)
+
+1. 같은 패널(`panel-2026-11`), 같은 회차(F2021~F2025), 같은 표본(`compare_models`가 모든 모델이 값을 낸 행만 비교), 같은 판정(§5).
+2. 같은 정답: 기준월 m 대비 m+h 전후 3개월 ㎡당 중앙가의 로그 변화(3·6·12m). 같은 시간 가중(`half_life` 48)을 표본 가중치로 쓴다.
+3. **탐색은 선정 회차로만, 횟수는 미리 정한다.** 알고리즘마다 설정 후보(위 표의 개수 이내)를 ledger에 먼저 적고 그 안에서 고른다. F2025는 판정에만 쓴다(§7-2).
+4. 조기 종료가 필요한 모델(LightGBM·CatBoost·LSTM)은 **각 회차의 학습 기간 안 마지막 12개월**을 검증용으로 떼어 쓴다. 평가 기간을 보고 멈추지 않는다.
+5. 무작위성이 있는 모델은 시드 3개로 돌려 평균과 범위를 함께 보고한다.
+
+### LSTM
+
+- 입력: 시퀀스(18 × 5, 결측 마스크 포함)를 LSTM 1~2층(은닉 32~64)에 넣고, 마지막 상태에 A1 표 피처를 이어 붙인 뒤 MLP로 3·6·12m를 한꺼번에 출력한다.
+- 손실: Huber 또는 MAE, 표본 가중치는 `half_life` 48. `joint_curve`처럼 곡선(속도·곡률) 제약을 걸지 않으므로, 3·6·12m 예측이 서로 어긋나는 비율을 함께 보고한다.
+- 실행: 운영 이미지와 `requirements-model.txt`의 torch는 CPU용이다. GPU(RTX 3060)는 **호스트의 별도 가상환경(CUDA용 torch)**에서 `model_lab.train_candidate`를 직접 실행한다. 레시피 틀은 이미 시퀀스 입력을 지원한다(`input_kind = "sequence"`이면 `fit(..., sequence=batch)`).
+- 한계: torch가 운영 이미지에 없으므로 LSTM은 **비교 전용**이다. 승격하려면 이미지·Python 버전 결정이 따로 필요하다(`plan-model-lab.md` 환경 절).
+- 시간 상한: 발표 전에는 설정 2개 × 시드 3개까지만 돌린다. 결과가 나쁘더라도 표에 그대로 싣는다.
+
+### 산출물 (발표용 비교표)
+
+| 열 | 내용 |
+|---|---|
+| 알고리즘 | A0~A6 |
+| 선정 합산 MAE 3/6/12m | %p, A0 대비 변화 |
+| 12m 회차별 \|Bias\| 평균 | 국면 오차 지표 |
+| 최악 회차 악화 | 회차별 MAE 최대 악화 |
+| F2025 MAE 3/6/12m | 회귀 확인 |
+| 판정 | §5 기준 |
+| 학습 시간 / 예측 시간 | 5회차 합계, CPU·GPU 구분 |
+| 운영 반영 | 가능(이미지 그대로) / 의존성 추가 필요 / 비교 전용 |
+
+추가로 회차별 12m MAE 막대그래프 1장(알고리즘별), 시드 범위를 오차 막대로 표시.
+
+### 백엔드 요청 (→ §8 B9~B11)
+
+- **B9** `joint_curve`에 `engine` 옵션(`hgb` 기본, `lightgbm`·`catboost`·`xgboost`), `hierarchical_gbm._make_regressor`와 같은 방식. 아티팩트 `packages`에 해당 라이브러리 버전 기록.
+- **B10** `lstm` 레시피 뼈대(`input_kind = "sequence"`, 시드·조기 종료·장치 선택 spec), 호스트 CUDA 가상환경 설치 안내(`requirements-gpu.txt` 또는 문서), 호스트에서 `experiment`·`compare_models` 실행 확인.
+- **B11** 평균 앙상블 후보: 회차별 `predictions.parquet`(B3) 여러 개를 평균해 하나의 후보 보고서로 만드는 명령(`model_lab.ensemble` 또는 `summarize` 옵션).
+
+### 순서
+
+1. B9 → A2·A3(·A4) 실행 (CPU, 각 수십 분)
+2. B11 → A6(GBDT만) 실행
+3. B10 → A5 실행 (GPU), A6에 A5 추가
+4. 비교표·그래프 작성 → 발표 자료
 
 ---
 
@@ -207,14 +277,17 @@
 | B6 | "국면 나이" 피처(구 지수 24m 변화, 저점·고점 이후 개월 수, 가속도) 공급자 | W2 | 높음 |
 | B7 | 운영 이미지 재빌드(비교 도구 수정 반영), 시간 가중 `half_life`를 레시피 spec에서 바로 쓰기(이미 지원, 문서화) | W2 | 높음 |
 | B8 | 공시가격(브이월드) 수집과 면적군 매핑 | W7, W5 2단계 | 낮음(발표 이후) |
+| B9 | `joint_curve` `engine` 옵션(lightgbm·catboost·xgboost) | W8 | 중간(12-14까지) |
+| B10 | `lstm` 시퀀스 레시피 뼈대 + 호스트 GPU 가상환경 안내 | W8 | 중간(12-14까지) |
+| B11 | 평균 앙상블 후보 명령(`predictions.parquet` 평균 → 보고서) | W8 | 중간 |
 
 ---
 
-진행 상황(12-01): B1 `32e9f28`, B2 `f21a4da`·`8b27a4b`(`--drop`), B3 `32e9f28`(`--save-predictions`, `decomposition.csv`), B4 `f21a4da`(`model_lab.regime_panel`), B5 일부 `6ad19e1`(`reb_stats` R-ONE 구별 지표 → `district_indicators` 공급자), B6 `6ad19e1`(`regime_age` 공급자), B7 완료(12-01 이미지 재빌드, `operations/model-promotion.md` 8절). B8 미착수.
+진행 상황(12-01): B1 `32e9f28`, B2 `f21a4da`·`8b27a4b`(`--drop`), B3 `32e9f28`(`--save-predictions`, `decomposition.csv`), B4 `f21a4da`(`model_lab.regime_panel`), B5 일부 `6ad19e1`(`reb_stats` R-ONE 구별 지표 → `district_indicators` 공급자), B6 `6ad19e1`(`regime_age` 공급자), B7 완료(12-01 이미지 재빌드, `operations/model-promotion.md` 8절). B8~B11 미착수.
 
 ## 9. 결정이 필요한 사항
 
 1. ~~§5 판정 기준 변경~~ — 결정됨(회차별 \|Bias\| 평균 채택, F2025 MAE 기준 유지)
 2. ~~W2가 끝나도 F2025 회귀가 남으면~~ — 해당 없음(W2_hl48이 회귀 기준 통과). 원래 문항: W2가 끝나도 F2025 회귀가 남으면 어떻게 할지: (가) 승격 보류 (나) 회귀 기준을 12m Bias 기준으로 바꾸고 승격 (다) E10과 현행 모델 중 국면에 따라 고르는 방식은 하지 않음(근거 부족)
 3. W5 희소 면적군 개방 기준 수치
-4. W8 LSTM을 발표 전에 할지
+4. W8 LSTM을 발표 전에 할지 — 제안: GBDT 3종 + 평균 앙상블은 필수, LSTM은 설정 2개 × 시드 3개로 시간을 제한해 발표 전에 실행(§6-1)
