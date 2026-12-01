@@ -123,14 +123,16 @@ class ReadingTests(unittest.TestCase):
                 self.assertNotIn(KEY, str(raised.exception))
 
     def test_collection_is_refused_on_the_first_and_without_a_key(self):
-        class First(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return datetime(2026, 12, 1, 9, 0, tzinfo=tz)
+        def on_day(day):
+            class Fixed(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return datetime(2026, 12, day, 9, 0, tzinfo=tz)
+            return patch.object(self.module, "datetime", Fixed)
 
-        for patches, pattern in ((patch.object(self.module, "datetime", First), "on the 1st"),
-                                 (patch.dict(os.environ, {"MOLIT_SERVICE_KEY": ""}), "MOLIT_SERVICE_KEY")):
-            with self.subTest(pattern=pattern), patches, \
+        # Fixed dates: on the 1st the date refusal comes before the key check, whatever day the tests run.
+        for day, key, pattern in ((1, KEY, "on the 1st"), (2, "", "MOLIT_SERVICE_KEY")):
+            with self.subTest(pattern=pattern), on_day(day), patch.dict(os.environ, {"MOLIT_SERVICE_KEY": key}), \
                  patch.object(self.module.psycopg, "connect", side_effect=AssertionError("connected")), \
                  redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit):
                 self.module.main(["collect"])

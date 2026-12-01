@@ -8,7 +8,9 @@ import sys
 import unittest
 
 # Needs the separate verifier repository and the operating PC's baseline cache and dump.
-ALLOWED = ("JIPFIT_LIFECYCLE_PARITY_SRC",)
+ALLOWED = ("JIPFIT_LIFECYCLE_PARITY_SRC",
+           # The LSTM recipe needs torch, which only requirements-model.txt / requirements-gpu.txt install.
+           "torch is required")
 
 result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover(".", pattern="test_*.py"))
 unexpected = [f"{test.id()}: {reason}" for test, reason in result.skipped
