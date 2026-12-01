@@ -1,6 +1,10 @@
+import json
 from math import expm1, isfinite
 
-from inference import HORIZONS, load_model, predict_growth
+from feature_registry import CORE_NAMES
+from inference import load_model, predict_growth
+from model_contract import artifact_horizons
+from unit_types import group_pyeongs, pyeong, supply_statuses
 
 
 def load_home_rows(db, *, district=None, include_sort=True, model=None):
@@ -10,6 +14,7 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         SELECT c.complex_id, {metadata}
                a.area_group, a.representative_area,
                (m.complex_id IS NOT NULL) AS predictable,
+               CASE WHEN m.complex_id IS NOT NULL THEN COALESCE(m.confidence_tier, 'high') ELSE NULL END AS confidence_tier,
                COALESCE(ls.existence = 'demolished', FALSE) AS demolition_confirmed
         FROM complexes c JOIN area_groups a USING (complex_id)
         LEFT JOIN complex_lifecycle_state ls USING (complex_id)
@@ -29,31 +34,63 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         WHERE NOT is_cancelled AND (%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)
         GROUP BY complex_id
     """, scope)}
-    last_prices = {(r["complex_id"], r["area_group"]): r["price_manwon"] for r in db.execute("""
-        SELECT DISTINCT ON (complex_id, area_group) complex_id, area_group, price_manwon
-        FROM trades
-        WHERE NOT is_cancelled AND (%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)
-        ORDER BY complex_id, area_group, contract_date DESC, trade_id DESC
+    # The latest valid trade of each area group: its price, contract date and recorded exclusive area all
+    # describe the same trade, so a marker never pairs one trade's price with another's date or area.
+    last_trades = {(r["complex_id"], r["area_group"]): r for r in db.execute("""
+        SELECT DISTINCT ON (t.complex_id, t.area_group) t.complex_id, t.area_group, t.price_manwon,
+               t.contract_date, t.area, u.supply_area
+        FROM trades t
+        LEFT JOIN complex_unit_types u ON u.complex_id = t.complex_id AND u.exclusive_area = round(t.area, 2)
+        WHERE NOT t.is_cancelled AND (%s::text IS NULL OR split_part(t.complex_id, ' ', 2) = %s)
+        ORDER BY t.complex_id, t.area_group, t.contract_date DESC, t.trade_id DESC
     """, scope)}
+    district_filter = "(%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)"
+    group_pyeong = group_pyeongs(db, district_filter, scope)
+    statuses = supply_statuses(db, district_filter, scope)
+    # The stored sequences and extra features are large: a column the model does not read is blanked in the
+    # database (a no-op while it does not exist yet).
+    features = getattr(model, "features", None)
+    blanked = []
+    if model is not None and getattr(model, "input_kind", None) != "sequence":
+        blanked.append("sequence")
+    if features is not None and set(features) <= CORE_NAMES:
+        blanked.append("extra")
+    blanked = json.dumps(dict.fromkeys(blanked))
     inputs = db.execute("""
-        SELECT DISTINCT ON (complex_id) m.* FROM model_inputs m
-        JOIN district_input_months d ON d.district=split_part(m.complex_id,' ',2) AND m.month=d.month
+        SELECT m.* FROM model_inputs i
+        JOIN district_input_months d ON d.district=split_part(i.complex_id,' ',2) AND i.month=d.month
+        CROSS JOIN LATERAL jsonb_populate_record(i, %s::jsonb) m
         WHERE (%s::text IS NULL OR d.district = %s)
-        ORDER BY complex_id, area_group
-    """, scope).fetchall()
+        ORDER BY m.complex_id, m.area_group
+    """, (blanked, *scope)).fetchall()
+    # Expected change (%) per area group and horizon, from the same input month as /api/predict.
     returns = {}
     if inputs:
-        for row, rates in zip(inputs, predict_growth(model if model is not None else load_model(), inputs), strict=True):
-            returns[row["complex_id"]] = {
-                horizon: 100 * expm1(float(rate)) for horizon, rate in zip(HORIZONS, rates, strict=True)
+        active_model = model if model is not None else load_model()
+        horizons = artifact_horizons(active_model)
+        for row, rates in zip(inputs, predict_growth(active_model, inputs), strict=True):
+            returns[row["complex_id"], row["area_group"]] = {
+                horizon: 100 * expm1(float(rate)) for horizon, rate in zip(horizons, rates, strict=True)
                 if isfinite(float(rate))
             }
+    # sort_returns keeps its old meaning for existing clients: the smallest area group that has inputs.
+    sort_returns = {}
+    for (cid, _), value in sorted(returns.items()):
+        sort_returns.setdefault(cid, value)
     for row in rows:
         cid = row["complex_id"]
         key = cid, row["area_group"]
-        price = last_prices.get(key)
-        row["marker_price_manwon"] = price if price is not None and isfinite(float(price)) else None
+        last = last_trades.get(key) or {}
+        price = last.get("price_manwon")
+        priced = price is not None and isfinite(float(price))
+        row["marker_price_manwon"] = price if priced else None
+        row["last_contract_date"] = last.get("contract_date") if priced else None
+        row["last_area"] = last.get("area") if priced else None
+        row["last_supply_area"] = last.get("supply_area") if priced else None
+        row["last_pyeong"] = pyeong(row["last_supply_area"])
+        row["pyeong_min"], row["pyeong_max"] = group_pyeong.get(key, (None, None))
+        row["supply_status"] = statuses.get(cid)
         stat = stats.get(cid, {})
         row.update(trade_count=stat.get("trade_count", 0), last_trade=stat.get("last_trade"),
-                   sort_returns=returns.get(cid, {}))
+                   returns=returns.get(key, {}), sort_returns=sort_returns.get(cid, {}))
     return rows

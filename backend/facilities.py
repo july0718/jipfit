@@ -33,7 +33,7 @@ CATALOGS = {
     "schools": ("facility_schools", ("seq", "name", "level", "address", "latitude", "longitude")),
 }
 ANCHORS = ("facility_school_anchors", ("name", "level", "address", "latitude", "longitude"))
-KEYS = {"stations": "TDATA_SUBWAY_API_KEY", "schools": "NEIS_API_KEY"}  # Apartments need no key.
+KEYS = {"apartments": "SEOUL_DATA_API_KEY", "stations": "TDATA_SUBWAY_API_KEY", "schools": "NEIS_API_KEY"}
 LEVELS = ("초등학교", "중학교", "고등학교")
 # Same-name station rows this close are one transfer station (서울역's platforms span 510 m); 신촌's
 # 2호선 and 경의중앙선 stations, 715 m apart, have no transfer and stay separate.
@@ -147,28 +147,72 @@ def _coordinates(lat, lon):
 
 
 def _count(value):
-    value = str(value or "").strip().replace(",", "")
-    return int(value) if value.isdecimal() else None
-
-
-def fetch_apartments():
-    """(source label, rows) of the Seoul apartment complex file, officetels excluded."""
-    fields = {"srvType": "S", "infId": "OA-15818", "serviceKind": "0", "pageNo": "1", "ssUserId": "SAMPLE_VIEW",
-              "gridTotalCnt": "", "strWhere": "", "strOrderby": "SN ASC", "filterCol": "필터선택", "txtFilter": ""}
-    raw = _request("https://datafile.seoul.go.kr/bigfile/iot/sheet/csv/download.do", fields,
-                   "https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do")
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) and value >= 0 and value.is_integer() else None
+    text = str(value).strip().replace(",", "")
+    if not text:
+        return None
+    if text.isdecimal():
+        return int(text)
     try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("cp949")
+        parsed = float(text)
+    except ValueError:
+        return None
+    return int(parsed) if math.isfinite(parsed) and parsed >= 0 and parsed.is_integer() else None
+
+
+def _first_text(record, *keys):
+    for name in keys:
+        value = record.get(name)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def fetch_apartments(key):
+    """(source label, rows) of the Seoul apartment complex catalog via OpenAptInfo JSON API."""
+    from urllib.parse import quote
+
+    encoded_key = quote(key, safe="")
     rows = []
-    for r in csv.DictReader(io.StringIO(text)):
-        xy = _coordinates(r["좌표Y"], r["좌표X"])
-        if (xy and r["주소(시군구)"] and r["주소(읍면동)"] and r["k-아파트명"]
-                and "오피스텔" not in r["k-단지분류(아파트,주상복합등등)"]):
-            rows.append([r["주소(시군구)"], r["주소(읍면동)"], r["k-아파트명"], *xy,
-                         _count(r["k-전체세대수"]), _count(r["주차대수"])])
-    return "서울시 공동주택 아파트 정보 OA-15818", rows
+    start = 1
+    page_size = 1000
+    total = None
+    while True:
+        end = start + page_size - 1
+        url = f"http://openapi.seoul.go.kr:8088/{encoded_key}/json/OpenAptInfo/{start}/{end}/"
+        data = json.loads(_request(url))
+        body = data.get("OpenAptInfo")
+        if not isinstance(body, dict) or "row" not in body:
+            raise ValueError("unexpected OpenAptInfo response")
+        if total is None:
+            total = int(body.get("list_total_count") or 0)
+        records = body.get("row") or []
+        for r in records:
+            xy = _coordinates(
+                r.get("YCRD") if r.get("YCRD") not in (None, "") else r.get("WGS84_Y", r.get("LAT")),
+                r.get("XCRD") if r.get("XCRD") not in (None, "") else r.get("WGS84_X", r.get("LOT")),
+            )
+            gu = _first_text(r, "SGG_ADDR", "GU_NM", "LCTN_SIGUNGU_NM")
+            dong = _first_text(r, "EMD_ADDR", "DONG_NM", "LCTN_EMD_NM")
+            name = _first_text(r, "APT_NM", "K_APT_NM")
+            kind = _first_text(r, "CMPX_CLSF", "BLDG_TY")
+            if xy and gu and dong and name and "오피스텔" not in kind:
+                households = _count(r.get("TNOHSH") if r.get("TNOHSH") not in (None, "")
+                                    else r.get("DAESU", r.get("TOT_HSHLD_CNT")))
+                parking = _count(r.get("PRK_CNTOM") if r.get("PRK_CNTOM") not in (None, "")
+                                 else r.get("PARK_CNT", r.get("TOT_PKNG_CNT")))
+                rows.append([gu, dong, name, *xy, households, parking])
+        if not records or start + len(records) - 1 >= total:
+            break
+        start += len(records)
+        if start > 50000:
+            raise ValueError("OpenAptInfo pagination stalled")
+    return "서울시 공동주택 아파트 정보 OpenAptInfo", rows
 
 
 def transfer_lines(rows):
@@ -197,7 +241,41 @@ def transfer_lines(rows):
     return [[name, "·".join(sorted(lines[root(i)])), y, x] for i, (name, _, y, x) in enumerate(rows)]
 
 
-def fetch_stations(key):
+def _supplemental_stations():
+    """Supplemental private/regional stations absent from Seoul T-Data."""
+    path = SEED / "supplemental_stations.json"
+    if not path.exists():
+        return []
+    document = json.loads(path.read_text(encoding="utf-8"))
+    return document.get("rows", [])
+
+
+def merge_supplemental_stations(rows_map, supplemental):
+    """Merge supplemental stations into {(name, lat, lon): set(lines)} without dropping existing platforms."""
+    merged = {key: set(lines) for key, lines in rows_map.items()}
+    for item in supplemental:
+        name = item.get("name")
+        line = item.get("line")
+        xy = _coordinates(item.get("latitude"), item.get("longitude"))
+        if not (name and line and xy):
+            continue
+        # If an existing same-name platform is within TRANSFER_METRES, add the line to that platform
+        # rather than introducing a duplicate coordinate row; otherwise add the new station platform.
+        nearest_key = None
+        nearest_dist = math.inf
+        for key in merged:
+            if key[0] == name:
+                dist = distance(xy[0], xy[1], key[1], key[2])
+                if dist <= TRANSFER_METRES and dist < nearest_dist:
+                    nearest_key, nearest_dist = key, dist
+        if nearest_key is not None:
+            merged[nearest_key].add(line)
+        else:
+            merged.setdefault((name, xy[0], xy[1]), set()).add(line)
+    return merged
+
+
+def fetch_stations(key, *, supplemental=None):
     """(source label, rows) of the subway station coordinates, lines merged per transfer station."""
     url = "https://t-data.seoul.go.kr/apig/apiman-gateway/tapi/TaimsKsccDvSubwayStationGeom/1.0?"
     rows = {}
@@ -216,6 +294,9 @@ def fetch_stations(key):
         if len(rows) == before or start > 10000:
             raise ValueError("station pagination stalled")
         start += len(data)
+    extra = _supplemental_stations() if supplemental is None else supplemental
+    if extra:
+        rows = merge_supplemental_stations(rows, extra)
     return ("서울 교통빅데이터플랫폼 지하철역 좌표정보",
             transfer_lines([[name, lines, y, x] for (name, y, x), lines in rows.items()]))
 
@@ -364,7 +445,7 @@ def refresh_sources(today, *, dry_run=False):
                 continue
             # The download runs outside any transaction.
             if source == "apartments":
-                label, rows = fetch_apartments()
+                label, rows = fetch_apartments(key)
             elif source == "stations":
                 label, rows = fetch_stations(key)
             else:

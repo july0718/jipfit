@@ -1,0 +1,8 @@
+{
+  "id": "spline_curve_7h",
+  "horizons": [3, 6, 12, 24, 36, 48, 60],
+  "knots": [0, 6, 12, 24, 36, 60],
+  "ridge": 10.0,
+  "smoothness": 25.0,
+  "half_life": 0
+}

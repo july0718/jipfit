@@ -24,14 +24,13 @@ from urllib.request import Request, urlopen
 import psycopg
 from psycopg.types.json import Jsonb
 
-from districts import DISTRICTS
+from districts import DISTRICTS, KAPT_LOCK_BASE, lock_district_writes
 from lifecycle_results import apply_lifecycle_results, empty_lifecycle_provider
 from refresh_metadata import ROOT, update_complex
 
 NAVER_URL = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode"
 MOLIT_URL = "https://apis.data.go.kr/1613000"
 KST = timezone(timedelta(hours=9))
-KAPT_LOCK_BASE = 2_000_000
 
 
 def next_kapt_morning(now_kst=None):
@@ -1110,7 +1109,7 @@ def refresh_lifecycle_district(today, district, provider=empty_lifecycle_provide
     if provider is empty_lifecycle_provider:
         return {"applied": 0, "noop": 0, "pending": 0, "quarantined": 0}
     with psycopg.connect(connect_timeout=8) as db:
-        db.execute("SELECT pg_advisory_xact_lock(%s)", (KAPT_LOCK_BASE + int(district),))
+        lock_district_writes(db, [district])  # Like the bundle apply: it writes lifecycle judgments.
         completed = db.execute("""
             SELECT 1 FROM monthly_refresh_stages
             WHERE month=%s AND district=%s AND stage='lifecycle' AND status='completed'

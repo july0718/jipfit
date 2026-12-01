@@ -28,6 +28,12 @@ services:
       PGDATABASE: jipfit
       PGUSER: jipfit
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-1}
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -65,21 +71,42 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       MOLIT_SERVICE_KEY: ${MOLIT_SERVICE_KEY:-}
       KAPT_SERVICE_KEY: ${KAPT_SERVICE_KEY:-}
+      REB_API_KEY: ${REB_API_KEY:-}
       NAVER_MAPS_API_KEY_ID: ${NAVER_MAPS_API_KEY_ID:-}
       NAVER_MAPS_API_KEY: ${NAVER_MAPS_API_KEY:-}
       NEIS_API_KEY: ${NEIS_API_KEY:-}
       TDATA_SUBWAY_API_KEY: ${TDATA_SUBWAY_API_KEY:-}
+      ECOS_API_KEY: ${ECOS_API_KEY:-}
+      KOSIS_API_KEY: ${KOSIS_API_KEY:-}
+      SEOUL_DATA_API_KEY: ${SEOUL_DATA_API_KEY:-}
       JIPFIT_LIFECYCLE_DIR: /lifecycle-data/batches
       JIPFIT_LIFECYCLE_DATA: /lifecycle-data
       JIPFIT_LIFECYCLE_AUTO: ${JIPFIT_LIFECYCLE_AUTO:-0}
+      JIPFIT_SUPPLY_AUTO: ${JIPFIT_SUPPLY_AUTO:-1}
+      JIPFIT_SUPPLY_MINUTES: ${JIPFIT_SUPPLY_MINUTES:-20}
       JIPFIT_LIFECYCLE_MAX_AUTO: ${JIPFIT_LIFECYCLE_MAX_AUTO:-20}
       JIPFIT_LIFECYCLE_COLLECT_MINUTES: ${JIPFIT_LIFECYCLE_COLLECT_MINUTES:-90}
       JIPFIT_LIFECYCLE_READ_ONCE: ${JIPFIT_LIFECYCLE_READ_ONCE:-1}
       JIPFIT_LIFECYCLE_RATE: ${JIPFIT_LIFECYCLE_RATE:-2}
       JIPFIT_LIFECYCLE_RATE_MIN: ${JIPFIT_LIFECYCLE_RATE_MIN:-1}
+      JIPFIT_SUPPLY_RATE: ${JIPFIT_SUPPLY_RATE:-16}
+      JIPFIT_SUPPLY_WORKERS: ${JIPFIT_SUPPLY_WORKERS:-8}
+      JIPFIT_SEOUL_REDEV_SERVICE: ${JIPFIT_SEOUL_REDEV_SERVICE:-TbSeoulRedevStatus}
     volumes:
       - ./verified-metadata:/metadata:ro
       - ./lifecycle-data:/lifecycle-data
       - ./lifecycle-data/reference:/lifecycle-data/reference:ro
+  # Model experiments only (W8): the backend image with LightGBM, CatBoost and XGBoost, the lab folder at /audit.
+  #   docker compose run --rm lab python -u -m model_lab.experiment --lab /audit ...
+  lab:
+    profiles: ["lab"]
+    build:
+      context: ./backend
+      args:
+        LAB: "1"
+    image: jipfit-lab
+    command: ["python", "-m", "model_lab.summarize", "--help"]
+    volumes:
+      - ${JIPFIT_MODEL_LAB:-../jipfit-model-lab}:/audit
 volumes:
   jipfit_pg:

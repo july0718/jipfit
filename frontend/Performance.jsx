@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 
-import { DEFAULT_SORT, HORIZONS, districtRows, formatCount, formatPercent, formatPp, hasLiveResults, liveStatus,
-  nextSort, readReport, sortRows, summaryRows, trendChart, trendTable } from "./performance.mjs";
+import { DEFAULT_SORT, HORIZONS, activeHorizons, districtRows, formatCount, formatPercent, formatPp,
+  hasLiveResults, liveStatus, nextSort, readReport, sortRows, summaryRows, trendChart, trendTable } from "./performance.mjs";
 
-const COLORS = {3: "#087e74", 6: "#994b19", 12: "#5952a4"};
+const COLORS = {3: "#087e74", 6: "#994b19", 12: "#5952a4", 24: "#1f6fb2", 36: "#2d8659", 48: "#8c4a9c", 60: "#b03a2e"};
 const METRICS = [
   ["scored", "채점 표본", formatCount],
   ["mae_pp", "MAE", formatPp],
@@ -16,12 +16,14 @@ const Scroll = ({ label, children }) =>
   <div className="performance-scroll" role="region" aria-label={label} tabIndex="0">{children}</div>;
 
 function MetricTable({ caption, rows, showModel = false }) {
+  const hasDrift = rows.some(row => row.drift_mae_pp != null);
+  const columns = hasDrift ? [...SUMMARY, ["drift_mae_pp", "비교: 명목 추세 MAE", formatPp]] : SUMMARY;
   return <Scroll label={caption}><table><caption>{caption}</caption>
-    <thead><tr><th>기간</th>{showModel && <th>모델</th>}{SUMMARY.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
+    <thead><tr><th>기간</th>{showModel && <th>모델</th>}{columns.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
     <tbody>{rows.map(row => <tr key={row.horizon + (row.model_sha256 || "")}>
-      <th scope="row">{row.horizon}개월</th>
+      <th scope="row">{row.horizon >= 12 && row.horizon % 12 === 0 ? (row.horizon / 12) + "년" : row.horizon + "개월"}</th>
       {showModel && <td><code>{row.model_sha256.slice(0, 8)}</code></td>}
-      {SUMMARY.map(([key, , format]) => <td key={key}>{format(row[key])}</td>)}
+      {columns.map(([key, , format]) => <td key={key}>{format(row[key])}</td>)}
     </tr>)}</tbody></table></Scroll>;
 }
 
@@ -59,6 +61,7 @@ function Trend({ trend }) {
 }
 
 function Districts({ rows }) {
+  const horizons = activeHorizons(rows);
   const [horizon, setHorizon] = useState(3);
   const [sort, setSort] = useState(DEFAULT_SORT);
   const header = (key, label) =>
@@ -67,7 +70,7 @@ function Districts({ rows }) {
         {label}{sort.key === key && <span aria-hidden="true">{sort.ascending ? " ▲" : " ▼"}</span>}</button></th>;
   return <>
     <label>예측 기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
-      {HORIZONS.map(h => <option key={h} value={h}>{h}개월</option>)}</select></label>
+      {horizons.map(h => <option key={h} value={h}>{h >= 12 && h % 12 === 0 ? (h / 12) + "년" : h + "개월"}</option>)}</select></label>
     <Scroll label="구별 과거 검증 표"><table>
       <thead><tr>{header("name", "구")}{METRICS.map(([key, label]) => header(key, key === "scored" ? "표본" : label))}</tr></thead>
       <tbody>{sortRows(districtRows(rows, horizon), sort).map(row => <tr key={row.district}>

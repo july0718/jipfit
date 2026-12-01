@@ -1,0 +1,66 @@
+import React from "react";
+import { dongOf, formatChange, formatEok, horizonLabel, markerPyeongLabel } from "./display.mjs";
+
+const SORTS = [["count", "거래 많은 순"], ["recent", "최근 거래순"], ["return", "예상 변화율순"]];
+
+// `items` are complexes on the map that pass the conditions, each with the area group its marker shows.
+export function sortComplexes(items, sort, horizon) {
+  return [...items].sort((a, b) => {
+    if (sort === "recent") {
+      const order = (b.marker.last_contract_date || "").localeCompare(a.marker.last_contract_date || "");
+      if (order) return order;
+    }
+    if (sort === "return") {
+      const left = a.marker.returns?.[horizon] ?? -Infinity;
+      const right = b.marker.returns?.[horizon] ?? -Infinity;
+      if (left !== right) return right > left ? 1 : -1;
+    }
+    return (b.trade_count || 0) - (a.trade_count || 0) || a.complex_id.localeCompare(b.complex_id, "ko");
+  });
+}
+
+function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, sort, setSort, horizon, horizons,
+  setHorizon, showBadges, setShowBadges, selectedId, onSelect, onHover }) {
+  return <section className="complex-list" aria-label="단지 목록">
+    <div className="list-head">
+      <div className="list-head-row">
+        <h2>{zoomedOut ? "단지 목록" : "지도 범위 " + items.length.toLocaleString("ko-KR") + "개 단지"}</h2>
+        {!zoomedOut && loading && items.length > 0 &&
+          <span className="list-progress" role="status">불러오는 중…</span>}
+      </div>
+      <div className="list-controls">
+        <label>정렬<select value={sort} onChange={e => setSort(e.target.value)}>
+          {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        {(sort === "return" || showBadges) && horizons.length > 0 &&
+          <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
+            {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
+        <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
+          onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
+      </div>
+    </div>
+    {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
+    {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>
+      {loading && !items.length && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
+      {!loading && !error && !items.length &&
+        <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
+      <ul>{items.slice(0, shown).map(c => <li key={c.complex_id}>
+        <button type="button" className="home" aria-pressed={selectedId === c.complex_id}
+          onClick={() => onSelect(c)} onMouseEnter={() => onHover(c.complex_id)} onMouseLeave={() => onHover(null)}
+          onFocus={() => onHover(c.complex_id)} onBlur={() => onHover(null)}>
+          <b>{c.name}</b>
+          <span className="home-place">{dongOf(c.complex_id)} · {c.built > 0 ? c.built + "년" : "준공연도 미상"}</span>
+          <span className="home-price"><strong>{formatEok(c.marker.marker_price_manwon)}</strong> · {markerPyeongLabel(c.marker)}
+            {c.marker.last_contract_date && " · " + c.marker.last_contract_date}</span>
+          <span className="home-meta">거래 {(c.trade_count ?? 0).toLocaleString("ko-KR")}건
+            {sort === "return" && <> · {c.marker.returns?.[horizon] == null ? "예측 없음"
+              : horizonLabel(horizon) + " " + formatChange(c.marker.returns[horizon])}</>}</span>
+          {c.marker.confidence_tier === "medium" && <span className="confidence-badge">최근 거래 적음 · 참고용</span>}
+        </button>
+      </li>)}</ul>
+      {items.length > shown && <button type="button" className="list-more" onClick={onMore}>
+        더 보기 ({shown}/{items.length})</button>}
+    </>}
+  </section>;
+}
+
+export default React.memo(ComplexList);

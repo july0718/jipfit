@@ -1569,14 +1569,17 @@ class RefreshPipelineTests(unittest.TestCase):
         self.assertEqual(failed, ["Naver Geocoding"])
         self.assertEqual(fake_db2.recorded, [])
 
-    def test_select_monthly_post_picks_latest_when_multiple_exist(self):
-        rows = [
-            {"listSubCd": "STATDATA03", "seq": 100, "userDttm": "2026-10-15"},
-            {"listSubCd": "STATDATA01", "seq": 200, "userDttm": "2026-11-20"},
-            {"listSubCd": "STATDATA03", "seq": 105, "userDttm": "2026-11-15"},
-        ]
-        chosen = fetch_macro.select_monthly_post(rows)
-        self.assertEqual(chosen["seq"], 105)
+    def test_chain_kosis_indexes_rebases_legacy_series_onto_current(self):
+        from districts import DISTRICTS
+
+        months_legacy = [f"{y:04d}-{m:02d}" for y in range(2011, 2021) for m in range(1, 13)] + ["2021-06"]
+        months_current = ["2021-06", "2021-07", "2026-06"]
+        legacy = {code: {ym: (100.0 if ym == "2021-06" else 50.0) for ym in months_legacy} for code in DISTRICTS}
+        current = {code: {"2021-06": 80.0, "2021-07": 81.0, "2026-06": 100.0} for code in DISTRICTS}
+        chained = fetch_macro.chain_kosis_indexes(legacy, current)
+        self.assertAlmostEqual(chained["11215"]["2011-01"], 40.0)
+        self.assertAlmostEqual(chained["11215"]["2021-06"], 80.0)
+        self.assertAlmostEqual(chained["11215"]["2026-06"], 100.0)
 
     def test_refresh_metadata_validate_checks_address_spaces_and_prefix(self):
         base = {
@@ -1609,6 +1612,32 @@ class RefreshPipelineTests(unittest.TestCase):
         query, _ = db.calls[0]
         self.assertIn("c.address", query)
         self.assertIn("c.built", query)
+
+    def test_load_home_rows_returns_each_area_groups_own_forecast(self):
+        import math
+        from unittest import mock
+        import complex_list
+
+        cid = "서울특별시 광진구 구의동|1|가"
+        db = ScriptedDB([
+            ("SELECT c.complex_id,", [
+                {"complex_id": cid, "name": "가", "address": "서울특별시 광진구 구의동 1", "built": 2000,
+                 "latitude": 37.5, "longitude": 127.0, "area_group": g, "representative_area": g - 0.5,
+                 "predictable": True, "demolition_confirmed": False} for g in (60, 85)]),
+            ("SELECT complex_id, count(*)", []),
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
+            ("SELECT m.* FROM model_inputs", [{"complex_id": cid, "area_group": 60}, {"complex_id": cid, "area_group": 85}]),
+        ])
+        rates = [[math.log(1.01), math.log(1.02), math.log(1.03)], [math.log(0.99), math.log(0.98), math.log(0.97)]]
+        with mock.patch.object(complex_list, "predict_growth", return_value=rates):
+            rows = complex_list.load_home_rows(db, district="광진구", include_sort=True, model=object())
+        by_group = {row["area_group"]: row for row in rows}
+        self.assertAlmostEqual(by_group[60]["returns"][6], 2.0)
+        self.assertAlmostEqual(by_group[85]["returns"][6], -2.0)
+        # sort_returns still means the smallest area group with inputs, for existing clients.
+        self.assertEqual(by_group[85]["sort_returns"], by_group[60]["returns"])
+        self.assertIsNone(by_group[85]["marker_price_manwon"])
+        self.assertIsNone(by_group[85]["last_contract_date"])
 
 
 class ScriptedDB:
@@ -2609,6 +2638,11 @@ class SqlPlaceholderTest(unittest.TestCase):
         "main.py",
         "refresh.py",
         "refresh_metadata.py",
+        "station_openings.py",
+        "rent_trades.py",
+        "feature_providers/jeonse.py",
+        "feature_providers/market_activity.py",
+        "feature_providers/stations.py",
     )
 
     def test_checker_rejects_bare_percent(self):
@@ -3484,14 +3518,19 @@ class RefreshDesignAcceptanceTests(unittest.TestCase):
                 },
             ]),
             ("SELECT complex_id, count(*)", [{"complex_id": cid_a, "trade_count": 12, "last_trade": date(2026, 10, 10)}]),
-            ("SELECT DISTINCT ON (complex_id, area_group)", [{"complex_id": cid_a, "area_group": 85, "price_manwon": 120000}]),
-            ("SELECT DISTINCT ON (complex_id) m.*", []),
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", [{"complex_id": cid_a, "area_group": 85, "price_manwon": 120000,
+                                                             "contract_date": date(2026, 10, 10), "area": 84.97}]),
+            ("SELECT m.* FROM model_inputs", []),
         ])
         rows_full = complex_list.load_home_rows(home_db, district="광진구", include_sort=True)
         self.assertEqual(rows_full[0]["demolition_confirmed"], True)
         # Historical marker_price_manwon and trade_count are preserved for list & detail views!
         self.assertEqual(rows_full[0]["marker_price_manwon"], 120000)
         self.assertEqual(rows_full[0]["trade_count"], 12)
+        # The marker's price, date and area come from one trade of the same area group.
+        self.assertEqual(rows_full[0]["last_contract_date"], date(2026, 10, 10))
+        self.assertEqual(rows_full[0]["last_area"], 84.97)
+        self.assertEqual(rows_full[0]["returns"], {})
         self.assertIn("LEFT JOIN complex_lifecycle_state ls USING (complex_id)", home_db.calls[0][0])
 
     def test_acceptance_7_partial_503_resume_31day_month_boundary_and_retry_limits(self):

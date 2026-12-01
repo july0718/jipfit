@@ -92,10 +92,12 @@ class ForecastManyTests(unittest.TestCase):
                              {"complex_id": GANGNAM, "area_group": 60, "representative_area": 59.5,
                               "as_of": "2026-11"})
             self.assertEqual(result["reference_price_manwon"], math.exp(current) * 59.5)
-            self.assertEqual(result["forecasts"], [
-                {"months": months, "price_manwon": math.exp(anchor + rate) * 59.5,
-                 "return_percent": 100 * math.expm1(anchor - current + rate)}
-                for months, anchor, rate in zip((3, 6, 12), anchors, growth)])
+            self.assertEqual(
+                [{k: item[k] for k in ("months", "price_manwon", "return_percent")} for item in result["forecasts"]],
+                [
+                    {"months": months, "price_manwon": math.exp(anchor + rate) * 59.5,
+                     "return_percent": 100 * math.expm1(anchor - current + rate)}
+                    for months, anchor, rate in zip((3, 6, 12), anchors, growth)])
 
     @unittest.skipUnless(installed("sklearn"), "scikit-learn is required")
     def test_the_production_model_gives_the_same_rows_in_one_call(self):
@@ -261,7 +263,7 @@ class HoldoutEvaluationTests(unittest.TestCase):
         pd.testing.assert_series_equal(merged.mae_pp, merged.mae_pp_long, check_names=False)
 
     def test_an_uncovered_test_month_stops_with_the_last_covered_month(self):
-        with self.assertRaisesRegex(ValueError, r"covered through 2026-\d\d; requested through 2027-12"):
+        with self.assertRaisesRegex(ValueError, r"covered through 202[67]-\d\d; requested through 2027-12"):
             run_holdout(self.module, self.temp.name, "uncovered", "--test-end", "2027-12")
         self.assertFalse((Path(self.temp.name) / "uncovered").exists())
 
@@ -832,19 +834,21 @@ class PackagingTests(unittest.TestCase):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         copied = " ".join(line for line in dockerfile.splitlines() if line.startswith("COPY "))
         for name in ("forecast_tracking.py", "import_backtest.py", "performance_report.py",
-                     "db/forecast_performance.sql", "evaluate_seoul_holdout.py", "train_seoul.py"):
+                     "db/forecast_performance.sql", "db/long_horizon.sql", "evaluate_seoul_holdout.py", "train_seoul.py"):
             self.assertIn(name, copied.split())
 
     def test_the_api_and_the_updater_prepare_the_tables(self):
         for module in ("main.py", "refresh.py"):
             self.assertIn("db/forecast_performance.sql", (ROOT / module).read_text(encoding="utf-8"), module)
+            self.assertIn("db/long_horizon.sql", (ROOT / module).read_text(encoding="utf-8"), module)
         sql = (ROOT / "db/forecast_performance.sql").read_text(encoding="utf-8")
-        tables = ("forecast_backtest_runs", "forecast_backtest_metrics", "forecast_snapshots", "forecast_outcomes")
+        tables = ("forecast_backtest_runs", "forecast_backtest_metrics", "forecast_snapshots",
+                  "forecast_snapshot_horizons", "forecast_outcomes")
         for table in tables:
             self.assertIn(f"CREATE TABLE IF NOT EXISTS {table} (", sql)
         # No reference to a table another file creates.
         import re
-        self.assertEqual(set(re.findall(r"REFERENCES (\w+)", sql)), {"forecast_backtest_runs"})
+        self.assertEqual(set(re.findall(r"REFERENCES (\w+)", sql)), {"forecast_backtest_runs", "forecast_snapshots"})
 
     def test_the_api_and_the_updater_share_the_reference_flag(self):
         compose = (ROOT.parent / "compose.yaml").read_text(encoding="utf-8")

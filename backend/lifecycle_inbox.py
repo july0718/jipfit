@@ -16,8 +16,7 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-from automatic_metadata import KAPT_LOCK_BASE
-from districts import DISTRICTS
+from districts import DISTRICTS, lock_district_writes
 from lifecycle_check import store
 from lifecycle_results import (
     DISTRICT_CODES, LifecycleResult, apply_lifecycle_results, effective_date_conflicts, sync_derived,
@@ -136,8 +135,9 @@ def apply_bundle(db, results, today):
             summary["skipped"] += 1
     for code in sorted(by_district):
         with db.transaction():
-            # The same lock as the monthly metadata stages of this district.
-            db.execute("SELECT pg_advisory_xact_lock(%s)", (KAPT_LOCK_BASE + int(code),))
+            # The daily refresh's trade lock too: the conflict check below must see every stored trade,
+            # and its republish request must not land between a publish and the clearing of the queue.
+            lock_district_writes(db, [code])
             allowed = {row[0] for row in db.execute("""
                 SELECT complex_id FROM complexes WHERE split_part(complex_id, ' ', 2) = %s
             """, (DISTRICTS[code],)).fetchall()}

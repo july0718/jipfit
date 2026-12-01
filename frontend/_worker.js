@@ -1,6 +1,10 @@
+// /api/health is left out on purpose: only the Docker healthchecks on the operating PC use it.
 const methods = {
   "/api/facilities": "GET", "/api/complex": "GET", "/api/trades": "GET", "/api/complexes": "GET", "/api/districts": "GET", "/api/predict": "GET", "/api/performance": "GET", "/api/account": "GET",
   "/api/account/register": "POST", "/api/account/login": "POST",
+  "/api/account/check-username": "POST", "/api/account/send-register-code": "POST",
+  "/api/account/find-username": "POST", "/api/account/send-reset-code": "POST",
+  "/api/account/reset-password": "POST", "/api/account/change-password": "POST",
   "/api/account/comparison": "POST", "/api/account/note": "POST", "/api/account/seen": "POST",
   "/api/account/logout": "POST", "/api/account/favorite": "POST"
 };

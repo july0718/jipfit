@@ -6,7 +6,7 @@
 |---|---|---|
 | 현재 서비스 실행 | Service | `backend/`, `frontend/`, `compose.yaml`, `compose.pages.yaml` |
 | 서버 설치·재빌드 | Deployment | `backend/Dockerfile`, `frontend/Dockerfile`, `backend/requirements.txt`, `backend/db/`, `backend/facilities_seed/`, `.github/workflows/deploy-pages.yml` |
-| 운영·복구 (수동) | Operations | `operations/` (`backup.ps1`, `check-pages.ps1`, `verify_public.py`, [운영 안내](operations/operations-overview.md), [백업·복원](operations/backup.md), [월간 판정](operations/lifecycle-monthly.md), [예측 성능](operations/forecast-performance.md)), `backend/lifecycle_admin.py`, `lifecycle-data/`, `verified-metadata/` |
+| 운영·복구 (수동) | Operations | `operations/` (`backup.ps1`, `check-pages.ps1`, `verify_public.py`, [운영 안내](operations/operations-overview.md), [백업·복원](operations/backup.md), [월간 판정](operations/lifecycle-monthly.md), [예측 성능](operations/forecast-performance.md), [모델 승격](operations/model-promotion.md)), `backend/lifecycle_admin.py`, `lifecycle-data/`, `verified-metadata/` |
 | 개발·검증 (수동) | Development | `development/` (`tools/`, `plans/`, [모델 평가](development/MODEL_EVALUATION.md), [JSON 1~3단계](development/json-stage1-3.md), [JSON 4~6단계](development/json-stage4-6.md), [19번 참고범위](development/feature19-forecast-reference.md)), `backend/train_seoul.py`, `backend/evaluate_*.py`, `backend/test_*.py`, `frontend/*.test.mjs` |
 | 선택·대안 기능 | Alternatives | `deployment/alternatives/caddy/`, 선택적 로컬 JSON 검사·내보내기 도구(44·74번) |
 
@@ -117,11 +117,11 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 | 배포기 | 29 | Docker 통합·배포 | 운영 PC의 PostgreSQL·FastAPI·Nginx·갱신기를 Compose로 구성하고, 공개 Pages Worker는 터널을 통해 FastAPI로 연결합니다. | `compose.yaml`과 각 `Dockerfile`이 구성과 빌드를 정의하고, `docker compose up -d --build`로 운영 PC에 반영합니다. 요청 전달은 78번입니다. | **구현** |
 | 배포기 | 68 | Quick Tunnel 주소 변경 복구 | 운영자가 새 주소를 확인해 Pages의 `API_ORIGIN`을 갱신하고 재배포한 뒤 공개 응답을 검증합니다. | `operations/check-pages.ps1`로 공개 연결을 점검하고, `operations/verify_public.py`의 `verify()`로 재배포 결과를 로컬과 대조합니다. | **수동 운영 절차** |
 | 배포기 | 69 | Caddy 게이트웨이 대안 구성 | 운영 PC에서 Caddy 게이트웨이를 통해 서비스를 공개할 수 있는 대안 Compose 구성입니다. | `deployment/alternatives/caddy/compose.deploy.yaml`과 같은 폴더의 `Caddyfile`이 대안 게이트웨이를 구성합니다. | **대안 구성 · 현재 미사용** |
-| 예측기 | 28 | 검증된 모델 교체 관리 | 후보 학습·홀드아웃 평가·API 검증 도구가 있습니다. 후보는 별도 파일로 저장하고, 운영 모델을 로드할 때 25개 구 범위를 검증합니다. 자동 승격·운영 롤백 절차는 보류 상태입니다. | `train_seoul.py`의 `main()`이 후보를 저장하고, `evaluate_seoul_holdout.py`의 `main()`과 `validate_api.py`의 `validate()`가 평가·대조합니다. | **부분 구현 · 운영 절차 보류** |
+| 예측기 | 28 | 검증된 모델 교체 관리 | 후보 학습·비교·홀드아웃 평가·API 검수 도구와 승격·롤백 도구가 있습니다. 후보는 별도 파일로 저장하고, 운영 모델을 로드할 때 25개 구 범위와 라이브러리 버전을 검증합니다. 승격·롤백은 운영자가 [모델 승격 안내](operations/model-promotion.md)에 따라 실행합니다. | `model_lab/train_candidate.py`·`compare_models.py`가 후보를 만들고 비교하며, `evaluate_seoul_holdout.py`와 `model_lab/check_golden.py`가 평가·대조합니다. `model_lab/promote_model.py`의 `promote()`·`rollback()`이 운영 모델을 바꿉니다. | **도구 구현 · 수동 실행** |
 | 예측기 | 27 | 후보 모델 비교 검증 | 서울 통합·광진구 전이·가격 유지 등 비교 모델을 홀드아웃 표본에서 평가합니다. 운영 승격 관리는 28번을 참조하세요. | `evaluate_districts_holdout.py`의 `evaluate()`·`evaluate_seoul()`이 비교 평가를 진행하고, `score()`가 지표를 계산합니다. | **구현** |
 | 예측기 | 26 | 예측 오차 진단 | 과거 평가 자료에서 기간별 MAE·편향을 보고, 서울 홀드아웃의 구·월별 오차·방향 적중률·평가 범위를 분석합니다. 운영 예측 추적은 53번을 참조하세요. | `model_diagnostics.py`의 `summarize()`가 오차를 계산하고, `evaluate_seoul_holdout.py`의 `aggregate()`가 기간·지역별 지표를 집계합니다. | **구현** |
 | 예측기 | 48 | 서울 통합 HGB 홀드아웃 검증 | 2025-04 학습 검증 모델의 2025-04~09 홀드아웃에서 오차를 집계하고, 3·6·12개월 오차의 10·90백분위를 참고용 JSON으로 제공합니다. | `evaluate_seoul_holdout.py`의 `main()`이 평가하고, `seoul_reference.py`의 `build_reference()`·`write_reference()`가 참고 범위를 계산해 저장합니다. | **검증 집계 포함** |
-| 예측기 | 77 | 광진구 과거 오차 참고자료 생성 | 과거 광진구 평가의 오차 분포를 요약해 정적 JSON을 생성합니다. 48번 서울 HGB 홀드아웃과 평가 대상이 다릅니다. | `reference_band.py`의 `historical_reference()`가 분포를 요약하고, `development/tools/export_historical_reference.py`의 `export_reference()`가 JSON을 생성합니다. | **과거 평가용 도구 구현** |
+| 예측기 | 77 | 광진구 과거 오차 참고자료 생성 | 과거 광진구 평가의 오차 분포를 요약해 정적 JSON을 생성합니다. 48번 서울 HGB 홀드아웃과 평가 대상이 다릅니다. 현재 화면은 이 파일을 읽지 않고, CI가 재현 여부만 확인합니다. | `development/tools/export_historical_reference.py`의 `export_reference()`가 `backend/audit.csv.gz`의 분포를 요약해 JSON을 생성합니다. | **과거 평가용 도구 구현** |
 | 운영 도구 | 70 | 생애주기 기준선·기준 자료 준비 | 기존 판정을 반영하기 전에 영향을 확인하고, 월간 판정에서 사용할 기준 자료와 초기 지문을 준비합니다. | `apply_lifecycle_baseline.py`의 `dry_run()`·`run_apply()`가 기준선 반영을 점검·적용하고, `lifecycle_admin.py`의 `import_reference()`·`seed_fingerprints()`가 비교 자료를 준비합니다. | **수동 도구 구현** |
 | 운영 도구 | 79 | 과거 거래·기존 좌표 수동 적재 | 과거 거래를 구·월 단위로 적재하고 완료 지점부터 재개합니다. 별도 도구로 기존 좌표 파일을 DB에 반영합니다. | `backfill_history.py`의 `backfill()`이 과거 거래를 재개 가능한 방식으로 적재하고, `import_coordinates.py`의 `apply()`가 좌표를 가져옵니다. | **수동 도구 구현** |
 | 운영 도구 | 80 | 과거 예측 검증 결과 가져오기 | 평가 모델·범위·산출물을 확인한 뒤 과거 지표를 DB에 적재합니다. 적재 결과는 52번에서 조회합니다. | `import_backtest.py`의 `run()`이 산출물·모델·범위를 검증하고, `import_run()`이 평가 지표를 적재합니다. | **로컬 구현 · GitHub 반영 전** |
@@ -138,11 +138,15 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 
 **예측 성능 화면:** 머리글의 "예측 성능"은 2025-04 학습 모델의 과거 검증과 운영 예측의 실시간 추적을 집계로 보여 줍니다. 평가·가져오기 방법은 [예측 성능 화면 운영 안내](operations/forecast-performance.md)를 따릅니다.
 
+**모델 후보 학습:** DB 없이 내보낸 패널로 학습합니다(`backend/` 기준). `python -m model_lab.export_panel`로 패널을 만들고, `python -m model_lab.train_candidate --folds all`로 평가 회차(F2021~F2025)별 후보를 저장한 뒤 `python -m model_lab.compare_models`로 판정합니다. `train_seoul.py`는 DB에서 직접 학습하는 기존 도구로 그대로 두며, 이후 정리 대상입니다. 모델 담당자 환경은 `backend/requirements-model.txt`입니다.
+
+**실험용 추가 데이터:** 현행 모델은 쓰지 않습니다. 시장 활동(`feature_providers/market_activity.py`)은 저장된 매매에서 계산합니다. 주담대 금리(`fetch_macro.py --source ecos`), 전월세 실거래(`rent_trades.py`), 역 개통일(`station_openings.py`)은 수동 수집이며, 절차는 [모델 승격 안내의 최초 준비](operations/model-promotion.md)를 따릅니다.
+
 **19번 참고범위 주의:** 서울 통합 HGB **2025년 4월 학습 검증 모델**의 2025년 4~9월 홀드아웃 잔차를 활용한 참고 음영입니다. 최신 운영 모델의 신뢰구간 또는 80% 포함확률을 보장하지 않습니다. 집계 JSON: `frontend/public/metadata/seoul-forecast-reference.json`.
 
 **지도 표시 기준:** 좌표와 유효한 실거래 표시가격이 있는 단지를 표시합니다. 과거 실거래 내역은 보존합니다.
 
-**남은 운영 확인:** 28번 모델 승격·롤백 절차, 시설·생애주기 설정을 확인합니다. 51~53번은 로컬 개발 브랜치의 코드 반영 후 운영 환경에서 확인합니다. 상세 근거는 `development/feature19-forecast-reference.md`, `development/json-stage4-6.md`, `backend/facilities_seed/README.md` 참고.
+**남은 운영 확인:** 모델 도구의 [최초 준비](operations/model-promotion.md), 시설·생애주기 설정을 확인합니다. 51~53번은 로컬 개발 브랜치의 코드 반영 후 운영 환경에서 확인합니다. 상세 근거는 `development/feature19-forecast-reference.md`, `development/json-stage4-6.md`, `backend/facilities_seed/README.md` 참고.
 
 ## 로드맵 5단계 · 공개 서비스 통합 검증
 
@@ -151,9 +155,11 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 ```powershell
 docker compose up -d --build --wait api web
 docker compose exec api python verify_service.py http://web
-docker compose exec api python verify_service.py https://jipfit-48v.pages.dev
+python operations/verify_public.py
 docker compose logs --tail 30 updater
 ```
+
+공개 주소는 Windows의 `verify_public.py`로 대조합니다. 컨테이너 안의 Python 요청은 Cloudflare가 403(1010)으로 막기 때문에 `verify_service.py`를 pages.dev에 직접 쓰지 않습니다.
 
 검사기는 화면 파일·비로그인 응답·지도 좌표·전체 면적군 수, 예측 가능/불가 면적군 각각의 거래 이력, 3·6·12개월 API 전망, DB의 최근 수집 성공 시각과 상세 API 시각의 일치를 확인합니다. 수집을 실행하지 않은 신규 DB에서는 시각 대조를 완료할 수 없습니다. 운영 로그에서 가장 최근 예정된 한국시간 06시 작업이 성공했는지도 확인합니다.
 
@@ -236,7 +242,7 @@ backend/db/gwangjin은 기존 광진구 자료에서 추출한 단지·면적군
 docker compose --profile updates up -d --build --wait web updater
 docker compose exec api python validate.py
 docker compose logs --tail 30 updater
-docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM refresh_runs ORDER BY day DESC LIMIT 5;"
+docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM district_refresh_runs ORDER BY day DESC, district LIMIT 25;"
 ```
 
 갱신 서비스는 최초 기동 시 당일 작업을 시도하고 이후 매일 한국시간 06시에 실행합니다. 컨테이너가 실행 중이어야 합니다.
@@ -250,7 +256,7 @@ docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM refresh_runs O
   - 월간 기본정보 후보 승인: `SELECT * FROM complex_metadata_candidates WHERE status IN ('pending', 'held');`로 주소·준공연도 변경 후보를 확인한 뒤, `verified-metadata/YYYY-MM.json` 또는 `verified-metadata/new-*.json`에 `complex_id`, `expected_address`(필요 시 `expected_name`, `expected_built`), `evidence`, `changes`, 후보를 승인할 때 `expected_name`, `expected_built`, `candidate_id` 또는 `candidate_ids`와 필드별 `field_evidence`를 담아 배치합니다. 주소만 정정되면 기존 좌표가 즉시 비워지고 `complex_geocode_pending`을 통해 새 주소 좌표가 보완되며, 검증 좌표쌍(`latitude`, `longitude`)을 함께 넣으면 재조회 없이 즉시 반영됩니다. 준공연도 변경이나 예측 입력 창(`M-19 … M-2`) 내 거래 소속 이동은 건수 변화가 0건이어도 `refresh_publish_pending`을 통해 구별 모델 입력 재계산으로 이어집니다.
 - **멸실·재건축 판정**: 판정 코드는 `backend/lifecycle_check/`에 있고 기본값(`JIPFIT_LIFECYCLE_AUTO=0`)에서는 실행하지 않습니다. 판정 보류(`pending`)는 기존 상태와 가격 마커 표시 자격을 그대로 유지하며, 근거·기준일·버전을 갖춘 멸실 확정(`demolished`) 단지만 과거 거래·상세·관심단지를 보존한 채 지도 가격 마커에서 제외합니다. 운영자는 보류 단지만 처리합니다. 처음 켜는 절차, 보류 처리, 되돌리기는 [월간 판정 운영 안내](operations/lifecycle-monthly.md)를 따릅니다. 월간 `lifecycle_provider`는 같은 판정을 두 번 반영하지 않도록 빈 제공자(`empty_lifecycle_provider`)로 둡니다. 판정 한 번은 같은 캐시 파일을 디스크에서 한 번만 읽습니다. 문제 해결용으로 `.env`에 `JIPFIT_LIFECYCLE_READ_ONCE=0`을 넣고 updater를 다시 올리면 이를 끕니다(기본값 `1`). 수집은 API별로 초당 `JIPFIT_LIFECYCLE_RATE`회(기본 `2`) 이하로 호출하고, HTTP 429를 받으면 `JIPFIT_LIFECYCLE_RATE_MIN`(기본 `1`)까지 스스로 낮춥니다.
 
-공개된 금리·광진구 매매가격지수를 확인한 뒤 모델 입력을 다시 계산합니다. 모델의 거래 시차는 2개월입니다. 예를 들어 11월 기준 예측에는 9월 계약까지 사용합니다. 수집·지표 확인·입력 저장을 모두 마친 날만 refresh_runs에 기록합니다. 앱은 가장 최근 공개 월에 입력이 있는 면적군을 예측합니다.
+공개된 금리와 각 구의 한국부동산원 매매가격지수(입력 열 이름은 `gwangjin_apt_index_*` 그대로)를 확인한 뒤 모델 입력을 다시 계산합니다. 모델의 거래 시차는 2개월입니다. 예를 들어 11월 기준 예측에는 9월 계약까지 사용합니다. 수집·지표 확인·입력 저장을 모두 마친 날만 구별로 `district_refresh_runs`에 기록하고, 단지 상세의 "거래 동기화" 시각도 이 표에서 읽습니다(`refresh_runs`는 광진구 기록을 함께 남기는 옛 표입니다). 앱은 가장 최근 공개 월에 입력이 있는 면적군을 예측합니다.
 
 validate.py는 동봉한 기준 자료의 입력과 예측값을 재현한 뒤 기존 시계열 평가 표본의 수익률 오차를 퍼센트포인트(pp)로 집계합니다. 이 결과는 과거 표본 평가입니다.
 
@@ -309,3 +315,7 @@ docker compose --profile updates run --rm --no-deps -v "${auditDir}:/audit" upda
 검증 기준월은 2025년 4~9월이다. 2025년 4월 시점에 관측 가능한 목표값으로 학습한 뒤 같은 단지·면적군·기준월에서 광진구 학습 모델, 두 구 통합 모델, 성동구 전용 모델, 가격 유지 기준을 비교한다. 실거래 공시 시차는 2개월로 가정한다. 성동구 지수는 지역별 매매가격지수 원자료의 성동구 열을 사용하고 공개 시점은 같은 통계의 광진구 일정과 맞췄다. 과거 거래는 현재 확보한 이력으로 재구성하므로 당시의 신고·정정 상태까지 재현하지는 않는다.
 
 결과 폴더의 `district_scores.csv`에 구·기간별 평가 표본 수, 상승률 MAE와 평균 편향(%p)이 기록된다. `district_coverage.csv`에는 수집 기간 내 확인된 단지·면적군 중 기준월별 예측 입력을 만들 수 있는 비율이 기록된다. 출력된 후보는 여섯 기준월에 대한 잠정 결론이며 운영 모델을 교체하려면 별도 기간에서도 확인해야 한다.
+
+### 6-4 중·장기(최대 5년) 확장 및 Step 6 수동 일괄 적재
+
+공식 Open API(ECOS·KOSIS·서울 열린데이터광장·국토부 건축물대장) 일원화 및 7개 예측기간(`3, 6, 12, 24, 36, 48, 60`개월) 확장에 대한 상세 설계는 [중·장기 확장 설계서](development/plans/plan-long-horizon.md)에, Step 6 수동 일괄 적재·패널 추출·골든 생성 실행 명령 순서는 [모델 승격·롤백 운영 안내](operations/model-promotion.md#중·장기최대-5년-확장-step-6-수동-일괄-적재·패널-추출-순서)에 정리되어 있습니다.

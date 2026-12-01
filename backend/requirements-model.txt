@@ -1,0 +1,9 @@
+# Environment of a model developer's PC (not installed in the service image).
+#   python -m venv .venv && .venv\Scripts\pip install -r requirements-model.txt
+# Python 3.14: CPU wheels of torch 2.15.0 exist for Windows and Linux (checked 2026-11-29), so the
+# 3.13 fallback of the design is not needed. These pins were checked for available wheels only.
+# For the LSTM on an NVIDIA GPU use requirements-gpu.txt instead.
+-r requirements-lab.txt
+# CPU-only torch; without this index pip would install the much larger CUDA build on Linux.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0

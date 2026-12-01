@@ -2,15 +2,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./_worker.js";
 import {
+  boundsOf,
   clusterMarkers,
+  districtAt,
+  groupDongs,
+  mapPins,
+  stabilizeList,
   districtNames,
   districtCenter,
   eligibleForMap,
+  fitView,
+  groupComplexes,
+  insideBounds,
+  screenPoint,
+  viewBounds,
   hasValidCoordinates,
   isDemolitionConfirmed,
   isMapPositioned,
   positionedComplexes,
-  pricedGroup,
 } from "./mapData.js";
 
 const districts = [
@@ -104,6 +113,7 @@ test("viewport and zoom cluster behavior stay the same", () => {
   const points = [0, 1, 2].map(i => ({complex_id: String(i), latitude: 37.55, longitude: 127.1}));
   assert.deepEqual(clusterMarkers(points, 11, "0").map(p => p.count || 1), [1, 2]);
   assert.deepEqual(clusterMarkers(points, 15), points);
+  assert.deepEqual(clusterMarkers(points, 11, "0")[1].ids, ["1", "2"]);
   assert.deepEqual(districtNames(districts, [37.52, 127.06, 37.56, 127.09]), ["광진구"]);
 });
 
@@ -274,4 +284,60 @@ test("NULL coordinates and confirmed demolitions from the API stay off the map",
   const rows = await readHomes(["광진구"]);
   assert.deepEqual(rows, [addrCleared, demolished]);
   assert.deepEqual(positionedComplexes(rows.map(r => ({...r, groups: [r]}))), []);
+});
+
+test("area-group rows become one entry per complex", () => {
+  const first = {...row("광진구"), name: "가"}, second = {...first, area_group: 85};
+  const other = {...first, complex_id: first.complex_id + " 신규"};
+  const grouped = groupComplexes([first, second, other]);
+  assert.deepEqual(grouped.map(c => [c.complex_id, c.groups.length]), [[first.complex_id, 2], [other.complex_id, 1]]);
+  assert.equal(grouped[0].groups[1], second);
+});
+
+test("the coordinate map fits bounds into the box and places points inside it", () => {
+  const bounds = [37.528, 127.062, 37.571, 127.11];
+  const view = fitView(bounds, 880, 800);
+  assert.equal(view.zoom, 14);
+  const shown = viewBounds(view, 880, 800);
+  assert.ok(shown[0] <= bounds[0] && shown[1] <= bounds[1] && shown[2] >= bounds[2] && shown[3] >= bounds[3]);
+  assert.equal(insideBounds({latitude: 37.55, longitude: 127.08}, shown), true);
+  assert.equal(insideBounds({latitude: 37.4, longitude: 127.08}, shown), false);
+  const [x, y] = screenPoint(view.center[0], view.center[1], view, 880, 800);
+  assert.ok(Math.abs(x - 440) < 1e-6 && Math.abs(y - 400) < 1e-6);
+  const [west, north] = screenPoint(shown[2], shown[1], view, 880, 800);
+  assert.ok(Math.abs(west) < 1e-6 && Math.abs(north) < 1e-6);
+});
+
+test("the map center names the nearest district box that holds it", () => {
+  const boxes = [{name: "광진구", bounds: [37.52, 127.06, 37.58, 127.12]},
+    {name: "넓은구", bounds: [37.5, 126.9, 37.6, 127.15]}];
+  assert.equal(districtAt(boxes, 37.55, 127.09), "광진구");
+  assert.equal(districtAt(boxes, 37.55, 126.95), "넓은구");
+  assert.equal(districtAt(boxes, 37.2, 127.0), null);
+});
+
+test("dongs group the complexes of a district and span their coordinates", () => {
+  const at = (dong, latitude, longitude) =>
+    ({complex_id: "서울특별시 중구 " + dong + "|1|단지", latitude, longitude});
+  const dongs = groupDongs([at("황학동", 37.57, 127.02), at("신당동", 37.55, 127.01), at("신당동", 37.56, 127.0)]);
+  assert.deepEqual(dongs.map(d => [d.dong, d.complexes.length]), [["신당동", 2], ["황학동", 1]]);
+  assert.deepEqual(boundsOf(dongs[0].complexes), [37.55, 127.0, 37.56, 127.01]);
+  assert.equal(boundsOf([]), null);
+});
+
+test("from afar the map shows districts by name instead of complexes", () => {
+  const points = [{complex_id: "a", latitude: 37.55, longitude: 127.1}];
+  const far = mapPins(points, [...districts, {name: "좌표 없음"}], 11);
+  assert.deepEqual(far.map(p => p.district.name), ["광진구", "강서구"]);
+  assert.ok(Math.abs(far[0].latitude - 37.55) < 1e-9 && Math.abs(far[0].longitude - 127.09) < 1e-9);
+  assert.deepEqual(mapPins(points, districts, 12), points);
+});
+
+test("while districts are still loading, existing rows keep their order and new rows append behind", () => {
+  const byCount = list => [...list].sort((a, b) => b.count - a.count);
+  const items = [{complex_id: "prime", count: 50}, {complex_id: "eunma", count: 500}, {complex_id: "new2", count: 100}];
+  const loading = stabilizeList(items, ["prime"], byCount, true);
+  assert.deepEqual(loading.map(i => i.complex_id), ["prime", "eunma", "new2"]);
+  const done = stabilizeList(items, ["prime"], byCount, false);
+  assert.deepEqual(done.map(i => i.complex_id), ["eunma", "new2", "prime"]);
 });

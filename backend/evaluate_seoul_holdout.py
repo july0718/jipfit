@@ -12,9 +12,13 @@ import psycopg
 
 from districts import DISTRICTS, GWANGJIN
 from evaluate_districts import audit_panel, train
+from feature_registry import CORE_NAMES, compute_extra, load_providers, provider_definitions
 from indexed_reference import uses_indexed_reference
+from inference import predict_panel
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
+from model_contract import CURRENT_JOINT_CURVE_FEATURES, CURRENT_JOINT_CURVE_SPEC, validate_artifact
+from sequence_inputs import build_sequences
 from train_seoul import TRADE_START, read_trades
 from seoul_reference import build_reference, write_reference
 
@@ -60,6 +64,33 @@ def aggregate(frame, keys):
     )
 
 
+def candidate_inputs(db, model, trades, panel, tests, macro_path):
+    """The panel with what a format 2 model reads beyond the table: operational extra features and sequences.
+    A format 1 model gets the panel as it is."""
+    if not hasattr(model, "input_kind"):
+        return panel, None
+    extras = [name for name in model.features if name not in CORE_NAMES]
+    if extras:
+        providers = [provider for provider in load_providers()
+                     if any(definition.name in extras for definition in provider.FEATURES)]
+        definitions = provider_definitions(providers)
+        lacking = [name for name in extras if name not in definitions]
+        if lacking:
+            raise ValueError(f"No operational provider for: {', '.join(lacking)}")
+        parts = []
+        for month in tests:
+            rows = panel.loc[panel.month == str(month)]
+            parts.append(compute_extra(db, rows, month, providers).set_index(rows.index))
+        panel = panel.join(pd.concat(parts))
+        for name in extras:
+            if definitions[name].missing == "reject_row" and panel[name].isna().any():
+                raise ValueError(f"Missing required values of {name}")
+    sequence = None
+    if model.input_kind == "sequence":
+        sequence = build_sequences(trades, tests, macro_path, panel)
+    return panel, sequence
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", type=Path, required=True)
@@ -81,7 +112,7 @@ def main():
     if set(artifact.get("scope", [])) != set(DISTRICTS):
         raise ValueError("Model scope is not Seoul's 25 districts")
 
-    seoul = artifact["model"]
+    seoul = validate_artifact(artifact)["model"]
 
     rates = pd.read_csv(
         ROOT / "macro_raw.csv", index_col="reference_month"
@@ -132,12 +163,13 @@ def main():
                 gw_trades, gw_macro, origins
             ).assign(district=GWANGJIN)
 
+            # The comparison model keeps the current recipe whatever the candidate is.
             gw_model = train(
                 "gwangjin_2025",
                 gw_panel,
                 CUTOFF,
-                seoul.spec,
-                seoul.features,
+                CURRENT_JOINT_CURVE_SPEC,
+                list(CURRENT_JOINT_CURVE_FEATURES),
             )
 
             print("Evaluating Seoul's 25 districts", flush=True)
@@ -149,17 +181,18 @@ def main():
                 # through September 2026.
                 trades = read_trades(db, code, district, ASOF)
                 panel = audit_panel(trades, path, tests)
+                panel, sequences = candidate_inputs(db, seoul, trades, panel, tests, path)
 
                 for month in tests:
-                    test = panel[
-                        panel.month.astype(str) == str(month)
-                    ].copy()
+                    rows = (panel.month.astype(str) == str(month)).to_numpy()
+                    test = panel[rows].copy()
 
                     if test.empty:
                         continue
 
                     predictions = {
-                        "seoul": seoul.predict(test),
+                        "seoul": predict_panel(
+                            seoul, test, None if sequences is None else sequences.take(rows)),
                         "gwangjin_2025": gw_model.predict(test),
                         "flat": np.zeros(
                             (len(test), len(HORIZONS))

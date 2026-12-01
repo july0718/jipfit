@@ -60,6 +60,8 @@
 | `JIPFIT_LIFECYCLE_RATE` | 2 | 묶음별 최대 초당 호출 수 |
 | `JIPFIT_LIFECYCLE_RATE_MIN` | 0.5 | 429로 낮출 수 있는 최저 초당 호출 수 |
 
+> 구현 기록: 구현(`df23edd`)은 `JIPFIT_LIFECYCLE_RATE_MIN` 기본값을 **1**(초당 1회)로 정했습니다. 운영 기본값은 `compose.yaml`과 [월간 판정 운영 안내](../../operations/lifecycle-monthly.md)를 따릅니다.
+
 - 두 변수를 `compose.yaml`의 updater `environment`에 `${JIPFIT_LIFECYCLE_RATE:-2}`처럼 넣는다. 읽기 저장소 때 `.env` 값이 컨테이너에 전달되지 않았던 문제를 반복하지 않는다.
 - 속도 상태는 프로세스가 사는 동안 유지한다. 시도와 시도 사이(30분)에 429로 낮아진 속도는 이어 쓰고, 성공이 이어지면 되돌아간다. `run_month` 시작 때 설정값으로 초기화하지 않는다. 대신 한 실행이 시작될 때 각 묶음의 현재 속도를 로그 한 줄로 남긴다.
 
@@ -154,7 +156,7 @@
    다음 호출 시각 예약은 잠금 안에서, 대기는 잠금 밖에서 하세요.
 3. 간격 제한은 request_molit이 request(url)을 부르기 직전마다 적용합니다(재시도 포함).
 4. 429: 속도 반으로(최소값 아래로는 안 내림), 5초 멈춤. 성공 200번마다 +0.25(설정값까지). 속도가 바뀔 때만 로그 한 줄.
-5. 설정: JIPFIT_LIFECYCLE_RATE(기본 2), JIPFIT_LIFECYCLE_RATE_MIN(기본 0.5). 잘못된 값은 기본값 + 한 줄 알림.
+5. 설정: JIPFIT_LIFECYCLE_RATE(기본 2), JIPFIT_LIFECYCLE_RATE_MIN(기본 0.5, 구현은 1). 잘못된 값은 기본값 + 한 줄 알림.
    compose.yaml의 updater environment에 두 변수를 ${...:-기본값}으로 넣고 docker compose config로 전달을 확인하세요.
 6. 다시 묻기 대상 문구는 sources.request / molit_page의 실제 SourceError 문구를 확인해 상수로 두고 표로 보고하세요.
    fetch_all의 기존 반환 모양은 유지하고, 다시 물을 호출 목록은 별도 인자로 받게 하세요.

@@ -1,0 +1,7 @@
+# Model PC with an NVIDIA GPU (W8 LSTM, plan-model-improvement §6-1). Python 3.14, Windows or Linux:
+#   py -3.14 -m venv .venv-gpu && .venv-gpu\Scripts\pip install -r requirements-gpu.txt
+# torch 2.15.0+cu132 wheels exist for cp314 win_amd64 (checked 2026-12-01); the driver must support CUDA 13.2.
+# Artifacts trained here require torch 2.15.0+cu132, so compare them in this same environment.
+-r requirements-lab.txt
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch==2.15.0+cu132

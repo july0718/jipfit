@@ -18,15 +18,19 @@ import pandas as pd
 import psycopg
 
 from automatic_metadata import address_key, refresh_automatic_metadata
-from districts import DISTRICTS, GWANGJIN
+from districts import DISTRICTS, GWANGJIN, trade_lock_id
 from facilities import ensure_facilities, refresh_sources, sync_complex_facilities
+from feature_registry import compute_extra, extra_records
 from features import build_inputs, input_month_range, is_in_input_window
-from forecast_tracking import evaluate_forecast_outcomes, snapshot_forecasts
+from forecast_tracking import evaluate_forecast_outcomes, production_model, snapshot_forecasts
 from lifecycle_check import run_month
 from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
 from molit import fetch_month
 from refresh_metadata import apply_metadata, apply_verified_complex_records, validate as validate_metadata
+import redevelopment
+from sequence_inputs import build_sequences, to_records
+import supply_areas
 
 ROOT = Path(__file__).resolve().parent
 KST = timezone(timedelta(hours=9))
@@ -87,6 +91,8 @@ def ensure_schema():
         if (ROOT/"db/user_accounts.sql").is_file():
             db.execute((ROOT/"db/user_accounts.sql").read_text(encoding="utf-8"))
         db.execute((ROOT/"db/forecast_performance.sql").read_text(encoding="utf-8"))
+        if (ROOT/"db/long_horizon.sql").is_file():
+            db.execute((ROOT/"db/long_horizon.sql").read_text(encoding="utf-8"))
         db.execute("""CREATE TABLE IF NOT EXISTS refresh_runs (
             day date PRIMARY KEY, finished_at timestamptz NOT NULL, added integer NOT NULL,
             removed integer NOT NULL, forecast_groups integer NOT NULL, slot_start timestamptz)""")
@@ -788,7 +794,40 @@ def reconcile(db, month, complexes, wanted, district, *, history=False, refresh_
         )
 
 
-def publish(db, anchor, macro_path, district):
+# ECOS mortgage rates of the current slot day: {YYYY-MM: rate}, or None after a failed request that day.
+_mortgage_rates = {}
+
+
+def add_daily_mortgage_rates(path, day, anchor):
+    """Add the ECOS mortgage rates to the macro file a district publishes with.
+
+    ECOS is asked once per slot day and the answer is shared by every district. Without ECOS_API_KEY, or when
+    ECOS fails, the file keeps no rates and the mortgage features are stored as missing; the forecasts go on.
+    """
+    key = os.environ.get("ECOS_API_KEY")
+    if not key:
+        return
+    try:
+        import fetch_macro
+        if day not in _mortgage_rates:
+            _mortgage_rates.clear()
+            try:
+                _mortgage_rates[day] = fetch_macro.ecos_mortgage_rates(key, fetch_macro.ECOS_FIRST_MONTH,
+                                                                       str(anchor - 1))
+            except Exception as exc:
+                _mortgage_rates[day] = None
+                print(f"ECOS mortgage rates unavailable on {day} ({exc}); mortgage features stay missing today.",
+                      flush=True)
+        rates = _mortgage_rates[day]
+        if rates:
+            fetch_macro.add_mortgage_rates(Path(path), rates)
+    except Exception as exc:
+        print(f"Could not add mortgage rates to {Path(path).name} ({type(exc).__name__}); "
+              "mortgage features stay missing.", flush=True)
+
+
+def window_trades(db, anchor, district):
+    """The trades a district's inputs of ``anchor`` are built from."""
     first_period, last_period = input_month_range(anchor)
     cur = db.execute("""
         SELECT t.complex_id,t.area_group,t.contract_date,t.area,t.floor,t.price_manwon,c.built
@@ -797,17 +836,31 @@ def publish(db, anchor, macro_path, district):
           AND NOT EXISTS (SELECT 1 FROM complex_training_exclusions x
                           WHERE x.complex_id=t.complex_id AND t.contract_date >= x.exclude_from)
     """, (DISTRICTS[district], first_period.start_time.date(), (last_period + 1).start_time.date()))
-    frame = pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+    return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+
+
+def publish(db, anchor, macro_path, district):
+    frame = window_trades(db, anchor, district)
     inputs = build_inputs(frame, anchor, macro_path)
+    sequences = to_records(build_sequences(frame, [anchor], macro_path, inputs))
+    extra = extra_records(compute_extra(db, inputs, anchor,
+                                        serving_features=lambda: production_model().features,
+                                        macro_path=macro_path))
     with db.cursor() as cur:
         cur.executemany("UPDATE area_groups SET representative_area=%s WHERE complex_id=%s AND area_group=%s",
                         inputs[["representative_area","complex_id","area_group"]].itertuples(index=False,name=None))
         cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS indexed_log_current double precision")
+        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS extra jsonb")
+        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS sequence jsonb")
         columns = inputs.drop(columns="representative_area")
         clean = columns.astype(object).where(columns.notna(), None)
+        # Object series: pandas would otherwise turn a missing text into NaN.
+        clean["extra"] = pd.Series(extra, index=clean.index, dtype=object)
+        clean["sequence"] = pd.Series(sequences, index=clean.index, dtype=object)
+        placeholders = ["%s::jsonb" if name in ("extra", "sequence") else "%s" for name in clean.columns]
         cur.execute("DELETE FROM model_inputs WHERE month=%s AND split_part(complex_id,' ',2)=%s", (str(anchor),DISTRICTS[district]))
-        cur.executemany("INSERT INTO model_inputs ("+",".join(columns.columns)+") VALUES ("+
-                        ",".join(["%s"]*len(columns.columns))+")", clean.itertuples(index=False,name=None))
+        cur.executemany("INSERT INTO model_inputs ("+",".join(clean.columns)+") VALUES ("+
+                        ",".join(placeholders)+")", clean.itertuples(index=False,name=None))
     return len(inputs)
 
 
@@ -993,7 +1046,7 @@ def refresh(district, temp, *, now=None):
     slot_start = refresh_slot_start(now)
     today = slot_start.date()
     anchor = pd.Period(today, freq="M")
-    lock_id = 1121505 if district == GWANGJIN else int(district)
+    lock_id = trade_lock_id(district)
     added = removed = 0
     in_window_reassigned = 0
     already_ran_slot = False
@@ -1178,6 +1231,7 @@ def refresh(district, temp, *, now=None):
         [sys.executable, str(ROOT/"fetch_macro.py"), "--district", district, "--end-month", str(anchor-1)],
         cwd=temp, check=True, timeout=180,
     )
+    add_daily_mortgage_rates(Path(temp)/"macro_raw.csv", today, anchor)
 
     with psycopg.connect(connect_timeout=8) as db:
         db.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
@@ -1255,7 +1309,7 @@ def recheck_history(district, *, today=None):
     today = today or datetime.now(KST).date()
     anchor = pd.Period(today, freq="M")
     cutoff = (anchor - 4).start_time.date()
-    lock_id = 1121505 if district == GWANGJIN else int(district)
+    lock_id = trade_lock_id(district)
     target_date = None
     needs_republish = False
     with psycopg.connect(connect_timeout=8) as db:
@@ -1412,6 +1466,19 @@ def refresh_facility_sources(today):
     except Exception as exc:
         print(f"Facility refresh deferred ({type(exc).__name__}).", flush=True)
         return [f"facilities:{type(exc).__name__}"]
+
+
+def refresh_redevelopment_snapshot(today):
+    """Monthly Seoul redevelopment snapshot; failures join the monthly retry."""
+    if not (os.environ.get("SEOUL_DATA_API_KEY") or "").strip():
+        print("Redevelopment snapshot skipped (SEOUL_DATA_API_KEY not configured).", flush=True)
+        return []
+    try:
+        redevelopment.collect_monthly(today)
+        return []
+    except Exception as exc:
+        print(f"Redevelopment snapshot deferred ({type(exc).__name__}).", flush=True)
+        return ["redevelopment:collect"]
 
 
 def sync_facilities():
@@ -1852,8 +1919,10 @@ def run_once(districts=None, *, metadata_dir=None, now=None, lifecycle_provider=
             metadata_failed.append(f"verified-metadata ({type(exc).__name__})")
     # After K-apt and the verified files, so both steps read the corrected names and addresses.
     metadata_failed.extend(refresh_facility_sources(slot_day))
+    metadata_failed.extend(refresh_redevelopment_snapshot(slot_day))
     metadata_failed.extend(run_lifecycle_month(slot_day))
     metadata_failed.extend(apply_lifecycle_inbox(slot_day))
+    metadata_failed.extend(supply_areas.daily_run(supply_areas.connect_autocommit, slot_day))
     metadata_failed.extend(sync_facilities())
     metadata_failed.extend(snapshot_forecasts())
     metadata_failed.extend(evaluate_forecast_outcomes())
@@ -1906,6 +1975,8 @@ def main():
                 except Exception as exc:
                     failed.append(f"verified-metadata:{type(exc).__name__}")
             failed.extend(apply_lifecycle_inbox(slot_day))
+            # New trades in: fetch the 평형 of the complexes they belong to before the forecast snapshot.
+            failed.extend(supply_areas.daily_run(supply_areas.connect_autocommit, slot_day))
             failed.extend(sync_facilities())
             failed.extend(snapshot_forecasts())
             failed.extend(evaluate_forecast_outcomes())
@@ -1937,6 +2008,7 @@ def main():
                 failed.append(type(exc).__name__)
                 print(f"{metadata_worker_name} metadata step error: {type(exc).__name__}", flush=True)
             failed.extend(refresh_facility_sources(slot_day))
+            failed.extend(refresh_redevelopment_snapshot(slot_day))
             failed.extend(run_lifecycle_month(slot_day))
             return failed
 

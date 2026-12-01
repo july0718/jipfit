@@ -1,0 +1,10 @@
+{
+  "current": {
+    "model_version": "joint_curve_allhistory@2026-11",
+    "sha256": "763bbf4f31f4bd7551fc27f0bd016bdc5a805eb95cb6b167b0fbd4910ec638b9",
+    "cutoff": "2026-11",
+    "promoted_at": null,
+    "report": null
+  },
+  "history": []
+}

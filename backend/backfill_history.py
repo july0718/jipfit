@@ -4,7 +4,7 @@ import argparse
 import pandas as pd
 import psycopg
 
-from districts import DISTRICTS, GWANGJIN
+from districts import DISTRICTS, GWANGJIN, trade_lock_id
 from urllib.error import HTTPError
 
 from molit import MolitResponseError, TradeDataError, fetch_month
@@ -48,7 +48,7 @@ def backfill(codes):
                     raise SystemExit(f"{code} {month}: {reason}. Retry to resume.") from None
                 total = sum(rows.values())
                 with db.transaction():
-                    db.execute("SELECT pg_advisory_xact_lock(%s)", (int(code),))
+                    db.execute("SELECT pg_advisory_xact_lock(%s)", (trade_lock_id(code),))
                     saved = db.execute("SELECT 1 FROM trade_history_imports WHERE district=%s AND month=%s",
                                        (code, first)).fetchone()
                     if saved:

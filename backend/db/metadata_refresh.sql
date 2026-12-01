@@ -440,3 +440,20 @@ CREATE TABLE IF NOT EXISTS complex_facilities (
     schools jsonb,                  -- [[name, level, metres, latitude, longitude], ...] or NULL
     computed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Housing types whose supply area the building register supports; rebuilt by supply_areas.py sync.
+-- A trade's type is the row with its exclusive area (round(trades.area, 2)).
+CREATE TABLE IF NOT EXISTS complex_unit_types (
+    complex_id text NOT NULL REFERENCES complexes(complex_id),
+    exclusive_area numeric(9,2) NOT NULL,
+    supply_area numeric(9,2) NOT NULL,
+    units integer NOT NULL CHECK (units > 0),
+    PRIMARY KEY (complex_id, exclusive_area)
+);
+-- One row per complex whose register was read: mapped, partial or rejected (reason), or unidentified.
+CREATE TABLE IF NOT EXISTS complex_supply_checks (
+    complex_id text PRIMARY KEY REFERENCES complexes(complex_id),
+    status text NOT NULL CHECK (status IN ('mapped', 'partial', 'rejected', 'unidentified')),
+    reason text NOT NULL DEFAULT '',
+    retrieved_on date NOT NULL,
+    checked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

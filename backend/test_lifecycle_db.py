@@ -373,8 +373,12 @@ class LifecycleDatabaseTests(unittest.TestCase):
             apply.correct(self.db, GONE, "present", "basis=t; note=a\tb\nc", TODAY, dry=False)
         info = __import__("psycopg").conninfo.conninfo_to_dict(self.conninfo)
         dump = Path(self.enterContext(TemporaryDirectory())) / "backup.dump"
-        subprocess.run(["pg_dump", "-Fc", "-h", info["host"], "-p", str(info["port"]), "-U", info["user"],
-                        "-d", info["dbname"], "-f", str(dump)], check=True, capture_output=True)
+        dump_env = os.environ.copy()
+        if "password" in info:
+            dump_env["PGPASSWORD"] = info["password"]
+        subprocess.run(["pg_dump", "--no-password", "-Fc", "-h", info["host"], "-p", str(info["port"]),
+                        "-U", info["user"], "-d", info["dbname"], "-f", str(dump)],
+                       check=True, capture_output=True, env=dump_env)
         connect = store.psycopg.connect
         with patch.object(store.psycopg, "connect", lambda **kw: connect(self.conninfo, **kw)):
             with store.connect() as db:
@@ -459,7 +463,7 @@ class LifecycleDatabaseTests(unittest.TestCase):
         counts = [self.value(f"SELECT count(*) FROM {table}") for table in (
             "facility_apartments", "facility_stations", "facility_schools", "facility_school_anchors",
             "complex_facilities")]
-        self.assertEqual(counts, [2712, 517, 1317, 1317, 4])
+        self.assertEqual(counts, [2712, 520, 1317, 1317, 4])
         seed = json.loads((ROOT / "facilities_seed/schools.json").read_text(encoding="utf-8"))["rows"]
         with connect(self.conninfo) as db:
             self.assertEqual(facilities.load_catalog(db)["schools"], seed)
@@ -498,7 +502,7 @@ class LifecycleDatabaseTests(unittest.TestCase):
         self.assertEqual((worker.is_alive(), errors), (False, []))
 
         station = ["새 역", "1호선", 37.5, 126.9]
-        with patch("builtins.print"), patch.dict(os.environ, {"TDATA_SUBWAY_API_KEY": "k"}, clear=False), \
+        with patch("builtins.print"), patch.dict(os.environ, {"SEOUL_DATA_API_KEY": "k", "TDATA_SUBWAY_API_KEY": "k"}, clear=False), \
              patch.dict(os.environ, {"NEIS_API_KEY": ""}), \
              patch.object(facilities.psycopg, "connect", isolated), \
              patch.object(facilities, "fetch_apartments", return_value=("짧은 응답", [])), \

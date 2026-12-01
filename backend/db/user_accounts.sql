@@ -1,10 +1,32 @@
 CREATE TABLE IF NOT EXISTS app_users (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     username text NOT NULL UNIQUE,
+    email text NOT NULL,
     salt bytea NOT NULL,
     password_hash bytea NOT NULL,
     failed_attempts integer NOT NULL DEFAULT 0,
     last_failure timestamptz
+);
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'app_users' AND column_name = 'email'
+    ) THEN
+        TRUNCATE TABLE app_users CASCADE;
+        ALTER TABLE app_users ADD COLUMN email text NOT NULL;
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS app_users_email_lower_idx ON app_users (lower(email));
+CREATE TABLE IF NOT EXISTS account_email_codes (
+    email text NOT NULL,
+    purpose text NOT NULL CHECK (purpose IN ('register', 'reset_password')),
+    salt bytea NOT NULL,
+    code_hash bytea NOT NULL,
+    attempts integer NOT NULL DEFAULT 0,
+    sent_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (email, purpose)
 );
 CREATE TABLE IF NOT EXISTS app_sessions (
     token_hash bytea PRIMARY KEY,
@@ -23,7 +45,7 @@ CREATE TABLE IF NOT EXISTS saved_comparisons (
     user_id bigint REFERENCES app_users ON DELETE CASCADE,
     left_id text NOT NULL, left_area integer NOT NULL,
     right_id text NOT NULL, right_area integer NOT NULL,
-    months integer NOT NULL CHECK (months IN (3,6,12)),
+    months integer NOT NULL CHECK (months IN (3,6,12,24,36,48,60)),
     note text NOT NULL DEFAULT '',
     PRIMARY KEY (user_id,left_id,left_area,right_id,right_area,months),
     CHECK (left_id <> right_id),

@@ -3,7 +3,7 @@ WORKDIR /web
 COPY package.json ./
 RUN npm install --no-audit --no-fund
 COPY public/metadata ./public/metadata
-COPY housingAnalysis.mjs app.jsx staticData.js mapData.js DistrictMap.jsx Account.jsx PriceCharts.jsx forecastReference.mjs Performance.jsx performance.mjs ./
+COPY display.mjs housingAnalysis.mjs app.jsx staticData.js mapData.js DistrictMap.jsx Account.jsx PriceCharts.jsx forecastReference.mjs Performance.jsx performance.mjs SearchBar.jsx ComplexList.jsx ComplexDetail.jsx Comparison.jsx ./
 RUN npm run build && mkdir -p dist/metadata && if [ -f public/metadata/seoul-forecast-reference.json ]; then cp public/metadata/seoul-forecast-reference.json dist/metadata/; fi
 
 FROM nginx:stable-alpine

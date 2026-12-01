@@ -261,7 +261,7 @@ class SeedTests(unittest.TestCase):
         db = FacilityDB(complexes=[dict(HOME)])
         facilities.ensure_facilities(db)
         self.assertEqual({r["source"]: r["row_count"] for r in db.tables["facility_sources"]},
-                         {"apartments": 2712, "stations": 517, "schools": 1317})
+                         {"apartments": 2712, "stations": 520, "schools": 1317})
         self.assertEqual(len(db.tables["facility_school_anchors"]), 1317)
         self.assertEqual([r["seq"] for r in db.tables["facility_schools"]], list(range(1317)))
 
@@ -277,7 +277,7 @@ class SeedTests(unittest.TestCase):
         calls = []
 
         class Thread:
-            def __init__(self, target, name):
+            def __init__(self, target, name, daemon=False):
                 pass
 
             def start(self):
@@ -348,7 +348,7 @@ class RefreshSourceTests(unittest.TestCase):
             {"name": "S", "level": "초등학교", "address": "도로 1", "latitude": 37.501, "longitude": 127.1}])
         self.fetched, self.anchors = [], None
 
-    def run_refresh(self, *, keys=("TDATA_SUBWAY_API_KEY", "NEIS_API_KEY"), fail=(), rows=None, **options):
+    def run_refresh(self, *, keys=("SEOUL_DATA_API_KEY", "TDATA_SUBWAY_API_KEY", "NEIS_API_KEY"), fail=(), rows=None, **options):
         rows = {**self.NEW, **(rows or {})}
 
         def fetcher(source):
@@ -402,21 +402,25 @@ class RefreshSourceTests(unittest.TestCase):
         self.assertEqual(self.fetched, ["apartments", "stations", "schools"])
 
     def test_a_source_without_its_key_is_skipped_without_failing(self):
-        failed, sync, output = self.run_refresh(keys=())
+        failed, sync, output = self.run_refresh(keys=("SEOUL_DATA_API_KEY",))
         self.assertEqual((failed, self.fetched), ([], ["apartments"]))
         self.assertEqual(self.sources()["stations"], ("stations", 1, None))
         self.assertIn("NEIS_API_KEY not configured", output)
         sync.assert_called_once()
+        failed2, sync2, output2 = self.run_refresh(keys=())
+        self.assertEqual((failed2, self.fetched), ([], ["apartments"]))
+        self.assertIn("TDATA_SUBWAY_API_KEY not configured", output2)
+        sync2.assert_not_called()
 
     def test_a_short_or_empty_result_keeps_the_stored_rows(self):
         table = "facility_apartments"
         self.db.tables[table] = self.db.tables[table] * 3
-        failed, sync, _ = self.run_refresh(keys=(), rows={"apartments": [APT, APT]})  # 2 of 3 is under 70%.
+        failed, sync, _ = self.run_refresh(keys=("SEOUL_DATA_API_KEY",), rows={"apartments": [APT, APT]})  # 2 of 3 is under 70%.
         self.assertEqual((failed, len(self.db.tables[table])), (["apartments"], 3))
         self.assertEqual(self.sources()["apartments"], ("apartments", 1, None))
         sync.assert_not_called()
         self.db.tables[table] = []
-        self.assertEqual(self.run_refresh(keys=(), rows={"apartments": []})[0], ["apartments"])
+        self.assertEqual(self.run_refresh(keys=("SEOUL_DATA_API_KEY",), rows={"apartments": []})[0], ["apartments"])
 
     def test_a_failed_source_is_named_and_the_others_still_update(self):
         failed, sync, output = self.run_refresh(fail=("stations",))
@@ -435,7 +439,7 @@ class RefreshSourceTests(unittest.TestCase):
         self.assertIn("apartments 2 (stored 1)", output)
 
     def test_a_failed_recomputation_is_reported_as_sync(self):
-        with patch.dict("os.environ", {}, clear=True), patch("builtins.print"), \
+        with patch.dict("os.environ", {"SEOUL_DATA_API_KEY": "secret"}, clear=True), patch("builtins.print"), \
              patch.object(facilities.psycopg, "connect", return_value=self.db), \
              patch.object(facilities, "fetch_apartments", return_value=("출처", [APT])), \
              patch.object(facilities, "sync_complex_facilities", side_effect=RuntimeError("x")):
@@ -444,33 +448,51 @@ class RefreshSourceTests(unittest.TestCase):
 
 class FetchTests(unittest.TestCase):
     def test_apartments_keep_located_complexes_without_officetels(self):
-        header = "주소(시군구),주소(읍면동),k-아파트명,좌표Y,좌표X,k-단지분류(아파트,주상복합등등),k-전체세대수,주차대수"
-        header = header.replace("k-단지분류(아파트,주상복합등등)", '"k-단지분류(아파트,주상복합등등)"')
-        text = "\n".join([header, '광진구,구의동,현대,37.5,127.1,아파트,"1,200",0', "광진구,구의동,오피,37.5,127.1,오피스텔,10,10",
-                          "광진구,구의동,밖,35.1,129.0,아파트,10,10", "광진구,구의동,미상,37.5,127.1,아파트,,"])
-        for encoding in ("utf-8-sig", "cp949"):
-            with patch.object(facilities, "_request", return_value=text.encode(encoding)):
-                _, rows = facilities.fetch_apartments()
-            self.assertEqual(rows, [["광진구", "구의동", "현대", 37.5, 127.1, 1200, 0],
-                                    ["광진구", "구의동", "미상", 37.5, 127.1, None, None]])
+        page1 = {
+            "OpenAptInfo": {
+                "list_total_count": 4,
+                "row": [
+                    {"SGG_ADDR": "광진구", "EMD_ADDR": "구의동", "APT_NM": "현대", "YCRD": "37.5", "XCRD": "127.1",
+                     "CMPX_CLSF": "아파트", "TNOHSH": 1200.0, "PRK_CNTOM": 0.0},
+                    {"SGG_ADDR": "광진구", "EMD_ADDR": "구의동", "APT_NM": "오피", "YCRD": "37.5", "XCRD": "127.1",
+                     "CMPX_CLSF": "오피스텔", "TNOHSH": 10, "PRK_CNTOM": 10},
+                ],
+            }
+        }
+        page2 = {
+            "OpenAptInfo": {
+                "list_total_count": 4,
+                "row": [
+                    {"SGG_ADDR": "광진구", "EMD_ADDR": "구의동", "APT_NM": "밖", "YCRD": "35.1", "XCRD": "129.0",
+                     "CMPX_CLSF": "아파트", "TNOHSH": 10, "PRK_CNTOM": 10},
+                    {"SGG_ADDR": "광진구", "EMD_ADDR": "구의동", "APT_NM": "미상", "YCRD": "37.5", "XCRD": "127.1",
+                     "CMPX_CLSF": "아파트", "TNOHSH": "", "PRK_CNTOM": None},
+                ],
+            }
+        }
+        pages = iter([page1, page2])
+        with patch.object(facilities, "_request", lambda url: json.dumps(next(pages)).encode()):
+            _, rows = facilities.fetch_apartments("k")
+        self.assertEqual(rows, [["광진구", "구의동", "현대", 37.5, 127.1, 1200, 0],
+                                ["광진구", "구의동", "미상", 37.5, 127.1, None, None]])
 
     def test_stations_merge_lines_across_pages_and_refuse_a_stalled_pager(self):
         record = lambda name, line: {"convY": "37.5", "convX": "127.1", "stnKrNm": name, "lineNm": line}
         first = [record("A", "2호선")] * 499 + [record("B", "5호선")]
         pages = iter([first, [record("A", "1호선")]])
         with patch.object(facilities, "_request", lambda url: json.dumps(next(pages)).encode()):
-            _, rows = facilities.fetch_stations("k")
+            _, rows = facilities.fetch_stations("k", supplemental=())
         self.assertEqual(rows, [["A", "1호선·2호선", 37.5, 127.1], ["B", "5호선", 37.5, 127.1]])
         with patch.object(facilities, "_request", return_value=json.dumps([record("A", "2호선")] * 500).encode()), \
                 self.assertRaises(ValueError):
-            facilities.fetch_stations("k")
+            facilities.fetch_stations("k", supplemental=())
 
     def test_transfer_stations_share_their_lines_and_keep_each_platform(self):
         record = lambda name, line, y: {"convY": str(y), "convX": "127.1", "stnKrNm": name, "lineNm": line}
         data = [record("환승", "2호선", 37.5), record("환승", "7호선", 37.504), record("환승", "9호선", 37.508),
                 record("신촌", "2호선", 37.6), record("신촌", "경의중앙선", 37.6065), record("홀로", "1호선", 37.7)]
         with patch.object(facilities, "_request", return_value=json.dumps(data).encode()):
-            _, rows = facilities.fetch_stations("k")
+            _, rows = facilities.fetch_stations("k", supplemental=())
         # 445 m steps chain into one station (ends 890 m apart); 723 m apart stays two stations.
         self.assertEqual(rows, [["환승", "2호선·7호선·9호선", 37.5, 127.1], ["환승", "2호선·7호선·9호선", 37.504, 127.1],
                                 ["환승", "2호선·7호선·9호선", 37.508, 127.1], ["신촌", "2호선", 37.6, 127.1],
@@ -478,6 +500,18 @@ class FetchTests(unittest.TestCase):
         found = facilities.nearest(37.5079, 127.1, rows)
         self.assertEqual(found[:2], ["환승", "2호선·7호선·9호선"])
         self.assertEqual(found[3], 37.508)
+
+    def test_stations_merge_supplemental_seed_idempotently(self):
+        bundled = json.loads((ROOT / "facilities_seed/stations.json").read_text(encoding="utf-8"))["rows"]
+        rows_map = {(name, y, x): set(lines.split("·")) for name, lines, y, x in bundled}
+        merged = facilities.merge_supplemental_stations(rows_map, facilities._supplemental_stations())
+        out = facilities.transfer_lines([[name, lines, y, x] for (name, y, x), lines in merged.items()])
+        self.assertEqual(len(out), 520)
+        self.assertEqual(sum(len(row[1].split("·")) for row in out), 623)
+        by_name = {row[0]: row[1] for row in out}
+        self.assertIn("신분당선", by_name["강남"])
+        self.assertIn("GTX-A", by_name["수서"])
+        self.assertIn("8호선", by_name["장자호수공원"])
 
     def test_schools_take_coordinates_only_from_a_matching_anchor(self):
         anchors = [["가초", "초등학교", "서울특별시 광진구 길 1", 37.5, 127.1]]
@@ -546,7 +580,7 @@ class CommandTests(unittest.TestCase):
 
     def test_the_updater_gets_the_keys(self):
         updater = (ROOT.parent / "compose.yaml").read_text(encoding="utf-8").split("\n  updater:")[1]
-        for name in ("NEIS_API_KEY", "TDATA_SUBWAY_API_KEY"):
+        for name in ("NEIS_API_KEY", "TDATA_SUBWAY_API_KEY", "KOSIS_API_KEY", "SEOUL_DATA_API_KEY"):
             self.assertIn(f"{name}: ${{{name}:-}}", updater)
             self.assertIn(f"\n{name}=\n", (ROOT.parent / ".env.example").read_text(encoding="utf-8"))
 

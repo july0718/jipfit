@@ -1,0 +1,341 @@
+import React, { useEffect, useMemo, useState } from "react";
+
+import { ForecastTimeline } from "./PriceCharts";
+import { readTrades } from "./staticData";
+import { formatPp, pastError } from "./performance.mjs";
+import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
+import {
+  formatArea,
+  formatChange,
+  formatEok,
+  formatWon,
+  groupPyeongLabel,
+  horizonGroups,
+  horizonLabel,
+  markerPyeongLabel,
+  perPyeong,
+  pyeongBasis,
+  targetMonth,
+  targetWindow,
+  tradePyeongLabel,
+  unitTypeLines
+} from "./display.mjs";
+
+export async function readApi(url, signal) {
+  const response = await fetch(url, { signal, cache: "no-store" });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const failure = new Error(typeof error.detail === "string" ? error.detail : "서버에 연결할 수 없습니다.");
+    failure.status = response.status;
+    throw failure;
+  }
+  return response.json();
+}
+
+export async function readForecast(params, signal) {
+  try {
+    return await readApi("/api/predict?" + params, signal);
+  } catch (error) {
+    if (error.status === 404 && error.message === "선택한 단지와 면적군의 모델 입력이 없습니다.") return null;
+    throw error;
+  }
+}
+
+const seoulTime = value => new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+
+const nearbyLabel = row => row ? row[0] + " · " + row[1] + " · " + row[2].toLocaleString("ko-KR") + " m" : "정보 없음";
+export const facilityFields = [
+  ["총세대수", f => f?.households != null ? f.households.toLocaleString("ko-KR") + "세대" : "정보 없음"],
+  ["세대당 주차대수", f => f?.parking != null ? f.parking.toFixed(2) + "대/세대" : "정보 없음"],
+  ["가까운 지하철역", f => nearbyLabel(f?.station)],
+  ...schoolLevels.map(level => ["가까운 " + level, f => nearbyLabel(schoolAt(f, level))])
+];
+
+const TRADE_RANGES = [
+  { years: 3, label: "최근 3년" },
+  { years: 5, label: "최근 5년" },
+  { years: 0, label: "전체" }
+];
+const PAGE_SIZE = 20;
+
+function useComplexInfo(complexId) {
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setDetail(null);
+    setError("");
+    readApi("/api/complex?" + new URLSearchParams({ complex_id: complexId }), controller.signal)
+      .then(result => { if (!controller.signal.aborted) setDetail(result); })
+      .catch(err => { if (!controller.signal.aborted) setError(err.message); });
+    return () => controller.abort();
+  }, [complexId]);
+  return { detail, error };
+}
+
+function useForecast(complexId, areaGroup) {
+  const [state, setState] = useState({ data: undefined, error: "" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ data: undefined, error: "" });
+    readForecast(new URLSearchParams({ complex_id: complexId, area_group: areaGroup }), controller.signal)
+      .then(data => { if (!controller.signal.aborted) setState({ data, error: "" }); })
+      .catch(err => { if (!controller.signal.aborted) setState({ data: undefined, error: err.message }); });
+    return () => controller.abort();
+  }, [complexId, areaGroup, attempt]);
+  return { ...state, retry: () => setAttempt(n => n + 1) };
+}
+
+function useTrades(complexId, areaGroup) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setRows(null);
+    setError("");
+    readTrades(complexId, areaGroup, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setRows(result); })
+      .catch(err => { if (!controller.signal.aborted) setError(err.message); });
+    return () => controller.abort();
+  }, [complexId, areaGroup, attempt]);
+  return { rows, error, retry: () => setAttempt(n => n + 1) };
+}
+
+function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance }) {
+  const [groupKey, setGroupKey] = useState("all");
+  useEffect(() => { setGroupKey("all"); }, [data]);
+
+  const groups = data ? horizonGroups(data.forecasts) : null;
+  const hasInterval = Boolean(data?.forecasts.some(f => f.low_price_manwon != null && f.high_price_manwon != null));
+  const rows = !data ? []
+    : groups && groupKey !== "all"
+      ? (groups.find(g => g.key === groupKey)?.forecasts || data.forecasts)
+      : data.forecasts;
+
+  const refHorizon = data?.forecasts?.some(f => f.months === 6) ? 6 : data?.forecasts?.[0]?.months;
+  const mae = refHorizon != null ? pastError(report, refHorizon) : null;
+  const official = report?.backtest?.official;
+  const pastErrorText = mae != null
+    ? `${horizonLabel(refHorizon)} 예측 과거 평균오차 ${formatPp(mae)}` +
+      (official?.test_start && official?.test_end ? ` (${official.test_start}~${official.test_end})` : "")
+    : report
+      ? "과거 오차 집계 준비 중" + (report.live?.first_month ? ` · 실시간 추적 ${report.live.first_month}부터 기록` : "")
+      : null;
+
+  return <section className="forecast-card" aria-label="매매가 예측">
+    <div className="latest-trade-line">
+      <span>최근 실거래</span>
+      {home.marker_price_manwon
+        ? <><strong>{formatEok(home.marker_price_manwon)}</strong>
+            <small>{[home.last_contract_date, markerPyeongLabel(home)].filter(Boolean).join(" · ")}</small></>
+        : <small>유효 거래 없음</small>}
+    </div>
+
+    {data === null ? <p className="forecast-empty">
+      최근 12개월 거래가 3건 미만이거나 최근 6개월 거래가 없어 예측하지 않습니다.
+    </p> : error ? <p role="alert">
+      예측 요청 실패 · {error} <button type="button" onClick={retry}>다시 예측</button>
+    </p> : !data ? <p className="forecast-loading">예측값을 계산하고 있습니다.</p> : <>
+      {data.confidence_tier === "medium" &&
+        <p className="confidence-badge" role="note">최근 거래 적음 · 참고용</p>}
+      <div className="reference">
+        <span>모델 기준가 · 기준월 {data.as_of}</span>
+        <strong>{formatWon(data.reference_price_manwon)}</strong>
+        <small>최근 6개월 거래 중앙값(구 지수 보정)</small>
+      </div>
+
+      {groups && <div className="horizon-tabs" role="tablist" aria-label="예측 기간 구분">
+        <button type="button" role="tab" aria-selected={groupKey === "all"}
+          onClick={() => setGroupKey("all")}>전체</button>
+        {groups.map(tab => <button key={tab.key} type="button" role="tab"
+          aria-selected={groupKey === tab.key} onClick={() => setGroupKey(tab.key)}>{tab.label}</button>)}
+      </div>}
+
+      <div className="forecast-table-wrap">
+        <table className="forecast-table">
+          <thead><tr>
+            <th>기간</th>
+            <th>대상 연월</th>
+            <th>예상가</th>
+            <th>모델 기준가 대비</th>
+            {hasInterval && <th>80% 예측 범위</th>}
+          </tr></thead>
+          <tbody>{rows.map(f => <tr key={f.months}>
+            <th scope="row">{horizonLabel(f.months)}</th>
+            <td className="target-cell">
+              <span>{targetMonth(data.as_of, f.months)}</span>
+              <small>{targetWindow(data.as_of, f.months)} 거래 기준</small>
+            </td>
+            <td>{formatWon(f.price_manwon)}</td>
+            <td className={f.return_percent >= 0 ? "positive" : "negative"}>
+              <span>{formatChange(f.return_percent)}</span>
+              {f.months >= 24 && f.cagr_percent != null &&
+                <small>연평균 {formatChange(f.cagr_percent)}</small>}
+            </td>
+            {hasInterval && <td>{f.low_price_manwon != null && f.high_price_manwon != null
+              ? formatEok(f.low_price_manwon) + "~" + formatEok(f.high_price_manwon) : "—"}</td>}
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
+    </>}
+
+    <div className="forecast-meta">
+      <small>{lastSyncAt ? "거래 동기화 " + seoulTime(lastSyncAt) + " (한국시간)" : "거래 동기화 기록 없음"}</small>
+      {onOpenPerformance && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}
+    </div>
+    {data?.model_version && <small className="model-version">모델 {data.model_version}</small>}
+  </section>;
+}
+
+export default function ComplexDetail({
+  complex,
+  home,
+  onChangeGroup,
+  onBack,
+  comparedGroup,
+  onToggleCompare,
+  showFacilities,
+  setShowFacilities,
+  report,
+  onOpenPerformance,
+  favorite,
+  onToggleFavorite,
+  noteOpen,
+  onToggleNote,
+  noteSlot
+}) {
+  const { detail } = useComplexInfo(complex.complex_id);
+  const { data: forecast, error: forecastError, retry: retryForecast } = useForecast(home.complex_id, home.area_group);
+  const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
+
+  const [years, setYears] = useState(3);
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [home.complex_id, home.area_group, years]);
+
+  const visibleRows = useMemo(() => {
+    if (!trades) return null;
+    if (!years) return trades;
+    const today = new Date();
+    const cutoff = new Date(Date.UTC(today.getUTCFullYear() - years, today.getUTCMonth(), today.getUTCDate()));
+    return trades.filter(row => row.contract_date >= cutoff.toISOString().slice(0, 10));
+  }, [trades, years]);
+
+  const year = complex.built > 0 ? complex.built : (detail?.built > 0 ? detail.built : null);
+  const metaParts = [
+    year && year + "년 준공",
+    complex.facilities?.households != null && complex.facilities.households.toLocaleString("ko-KR") + "세대",
+    complex.facilities?.parking != null && "세대당 " + complex.facilities.parking.toFixed(2) + "대"
+  ].filter(Boolean);
+
+  const basis = pyeongBasis(home);
+  const unitLines = unitTypeLines(detail?.unit_types, home.area_group, home.representative_area);
+  const hasConfirmedUnitTypes = Boolean(
+    detail?.unit_types?.some(t => t.area_group === home.area_group && Number(t.supply_area) > 0)
+  );
+  const partialNotice = basis === "exclusive" && hasConfirmedUnitTypes;
+
+  const compareLabel = comparedGroup == null ? "비교 담기"
+    : comparedGroup === home.area_group ? "비교 빼기" : "비교 변경";
+
+  return <section className="complex-detail" aria-label="단지 상세">
+    <header className="detail-head">
+      <div className="detail-top">
+        <button type="button" className="back-button" onClick={onBack}>← 목록</button>
+        <div className="detail-actions">
+          <button type="button" aria-pressed={Boolean(favorite)}
+            onClick={onToggleFavorite}>{favorite ? "관심 ★" : "관심 ☆"}</button>
+          <button type="button" aria-pressed={comparedGroup === home.area_group}
+            onClick={() => onToggleCompare(home)}>{compareLabel}</button>
+          <button type="button" aria-pressed={Boolean(noteOpen)}
+            onClick={onToggleNote}>메모</button>
+        </div>
+      </div>
+      <h2>{complex.name}</h2>
+      <p className="detail-address">{complex.address}</p>
+      {metaParts.length > 0 && <p className="detail-meta">{metaParts.join(" · ")}</p>}
+    </header>
+
+    {noteOpen && <div className="detail-note-slot">{noteSlot}</div>}
+
+    <div className="pyeong-tabs" role="tablist" aria-label="평형 선택">
+      {complex.groups.map(g => <button key={g.area_group} type="button" role="tab"
+        className="pyeong-tab" aria-selected={g.area_group === home.area_group}
+        onClick={() => onChangeGroup(g.area_group)}>
+        <b>{groupPyeongLabel(g)}</b>
+        <small>전용 {formatArea(g.representative_area)}</small>
+        {!g.predictable && <span className="tab-unpredictable">예측 없음</span>}
+      </button>)}
+    </div>
+
+    <div className="unit-type-lines">
+      {unitLines.map((line, i) => <p key={i}>{line}</p>)}
+      {partialNotice && <p className="partial-notice">일부 주택형 공급면적 미확인</p>}
+    </div>
+
+    <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
+      lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}/>
+
+    <div className="range-bar" role="group" aria-label="조회 기간">
+      {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
+        aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
+    </div>
+
+    <ForecastTimeline rows={visibleRows || []} forecast={forecast}/>
+
+    <section className="trade-history" aria-label="실거래 이력">
+      <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>
+      {tradesError ? <p role="alert">{tradesError} <button type="button" onClick={retryTrades}>다시 조회</button></p>
+        : visibleRows === null ? <p>실거래 이력을 불러오는 중입니다.</p>
+        : visibleRows.length === 0 ? <p>{trades?.length ? "선택한 기간에 실거래가 없습니다. ‘전체’를 눌러 확인해 보세요." : "이 면적군에 등록된 실거래가 없습니다."}</p>
+        : <>
+          <div className="trade-table-wrap">
+            <table>
+              <thead><tr>
+                <th>계약일</th>
+                <th>평형</th>
+                <th>층</th>
+                <th>거래금액</th>
+                <th>{basis === "supply" ? "공급평당가" : "전용평당가"}</th>
+              </tr></thead>
+              <tbody>{visibleRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row, index) => {
+                const unitPrice = perPyeong(row, basis);
+                return <tr key={page * PAGE_SIZE + index} className={row.is_cancelled ? "cancelled-trade" : undefined}>
+                  <td>{row.contract_date}{row.is_cancelled && <strong> · 해제</strong>}</td>
+                  <td>{tradePyeongLabel(row)}</td>
+                  <td>{row.floor ?? "미상"}</td>
+                  <td>{formatWon(row.price_manwon)}</td>
+                  <td>{unitPrice != null ? Math.round(unitPrice).toLocaleString("ko-KR") + "만" : "—"}</td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+          {visibleRows.length > PAGE_SIZE && <div className="trade-pager">
+            <button type="button" disabled={page === 0} onClick={() => setPage(n => n - 1)}>앞 페이지</button>
+            <span>{page + 1} / {Math.ceil(visibleRows.length / PAGE_SIZE)}</span>
+            <button type="button" disabled={(page + 1) * PAGE_SIZE >= visibleRows.length}
+              onClick={() => setPage(n => n + 1)}>이전 거래</button>
+          </div>}
+        </>}
+    </section>
+
+    <details className="detail-facilities">
+      <summary>주변 시설 · 단지 규모</summary>
+      <dl className="facility-details">
+        {facilityFields.map(([label, show]) => <React.Fragment key={label}>
+          <dt>{label}</dt><dd>{show(complex.facilities)}</dd>
+        </React.Fragment>)}
+      </dl>
+      {complex.facilities && <label className="facility-toggle">
+        <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
+        지도에 역·학교 표시
+      </label>}
+      <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
+        {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
+    </details>
+
+    <p className="detail-footnote">가까운 전용면적의 거래를 묶어 예측합니다.</p>
+  </section>;
+}

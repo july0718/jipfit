@@ -16,12 +16,14 @@ import pandas as pd
 import psycopg
 
 from districts import DISTRICTS
+from model_contract import ALL_HORIZONS
 from seoul_reference import ASOF, CUTOFF, HORIZONS, TEST_MONTHS, check_file
 
 ROOT = Path(__file__).resolve().parent
 REFERENCE = ROOT.parent / "frontend/public/metadata/seoul-forecast-reference.json"
 ROLES = ("official", "trend")
-MODELS = ("seoul", "flat")
+MODELS = ("seoul", "flat", "drift")
+REQUIRED_MODELS = ("seoul", "flat")
 COUNTS = ("eligible", "scored")
 METRICS = ("mae_pp", "bias_pp", "direction_pct", "coverage_pct")
 # The retrained official model must reproduce the published figures this closely.
@@ -50,7 +52,7 @@ def read_scope(path, key=None):
     require(not missing, f"{path.name}: missing columns {sorted(missing)}")
     frame = frame.loc[frame.model.isin(MODELS), keys + list(COUNTS + METRICS)]
     require(not frame.empty, f"{path.name}: no seoul or flat rows")
-    require(frame.horizon.isin(HORIZONS).all(), f"{path.name}: horizons must be 3, 6 or 12")
+    require(frame.horizon.isin(ALL_HORIZONS).all(), f"{path.name}: horizons must be in {list(ALL_HORIZONS)}")
     require(not frame.duplicated(keys).any(), f"{path.name}: duplicate rows")
     values = frame[list(COUNTS + METRICS)].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
     require(np.isfinite(values).all(), f"{path.name}: missing or non-finite values")
@@ -62,8 +64,8 @@ def read_scope(path, key=None):
 
 def expect_pairs(frame, name, horizons):
     found = set(zip(frame.horizon.astype(int), frame.model))
-    expected = {(h, model) for h in horizons for model in MODELS}
-    require(found == expected, f"{name}: expected seoul and flat for horizons {list(horizons)}")
+    expected = {(h, model) for h in horizons for model in REQUIRED_MODELS}
+    require(expected <= found, f"{name}: expected seoul and flat for horizons {list(horizons)}")
 
 
 def load_results(prefix):
@@ -122,6 +124,7 @@ def import_run(db, role, model_sha, test_start, test_end, rows):
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(1121506)")
         db.execute((ROOT / "db/forecast_performance.sql").read_text(encoding="utf-8"))
+        db.execute((ROOT / "db/long_horizon.sql").read_text(encoding="utf-8"))
         db.execute("DELETE FROM forecast_backtest_runs WHERE role=%s", (role,))
         db.execute("""
             INSERT INTO forecast_backtest_runs(role, model_sha256, model_cutoff, test_start, test_end, as_of)

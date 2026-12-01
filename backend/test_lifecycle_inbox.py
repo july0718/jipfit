@@ -198,7 +198,9 @@ class ApplyInboxTests(InboxCase):
                      judgment(GANGNAM_NEW, "pending", hold_code="범위미확인")])
         self.assertEqual(self.apply(), [])
         self.assertEqual(self.db.connects, [{"autocommit": True, "connect_timeout": 8}])
-        self.assertEqual([p[0] for p in self.db.ran("pg_advisory_xact_lock(%s)")], [2_011_530, 2_011_680])
+        # Each district: the daily refresh's trade lock, then the metadata lock.
+        self.assertEqual([p[0] for p in self.db.ran("pg_advisory_xact_lock(%s)")],
+                         [11530, 2_011_530, 11680, 2_011_680])
         # The complex that is only held keeps whatever status it had.
         self.assertEqual(self.db.data["status"], {GURO: "present", GANGNAM: "demolished"})
         self.assertEqual(self.db.data["batches"]["monthly-20261228"][1:],
@@ -408,7 +410,9 @@ class DailyWorkerTests(unittest.TestCase):
                 patch.object(refresh, "apply_metadata", step("verified")),
                 patch.object(refresh, "seed_facilities", step("seed")),
                 patch.object(refresh, "refresh_facility_sources", step("facilities")),
+                patch.object(refresh, "run_lifecycle_month", return_value=[]),
                 patch.object(refresh, "apply_lifecycle_inbox", step("inbox", ["lifecycle:b"])),
+                patch.object(refresh.supply_areas, "daily_run", step("supply")),
                 patch.object(refresh, "sync_facilities", step("sync", ["facilities:sync"])),
                 patch.object(refresh, "snapshot_forecasts", step("snapshot")),
                 patch.object(refresh, "evaluate_forecast_outcomes", step("outcomes")))
@@ -421,8 +425,8 @@ class DailyWorkerTests(unittest.TestCase):
             self.addCleanup(item.stop)
         with self.assertRaises(SystemExit) as raised:
             refresh.run_once(["11530"], metadata_dir=Path("m"))
-        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "facilities", "inbox", "sync",
-                                 "snapshot", "outcomes"])
+        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "facilities", "inbox", "supply",
+                                 "sync", "snapshot", "outcomes"])
         self.assertIn("lifecycle:b, facilities:sync", str(raised.exception))
 
     def test_the_daily_job_applies_the_inbox_and_the_monthly_job_does_not(self):
@@ -432,7 +436,7 @@ class DailyWorkerTests(unittest.TestCase):
             pass
 
         class Thread:
-            def __init__(self, target, name):
+            def __init__(self, target, name, daemon=False):
                 jobs[name] = target
 
             def start(self):
@@ -451,9 +455,11 @@ class DailyWorkerTests(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
         refresh.main()
+        self.assertNotIn("supply-areas", jobs)  # 평형 is a step of the daily refresh, not a thread of its own
         with self.assertRaises(Stop):
             jobs["daily-refresh"]()
-        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "inbox", "sync", "snapshot", "outcomes",
+        self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "inbox", "supply", "sync", "snapshot",
+                                 "outcomes",
                                  ["lifecycle:b", "facilities:sync"]])
         calls.clear()
         with self.assertRaises(Stop):

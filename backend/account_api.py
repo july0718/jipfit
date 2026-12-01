@@ -1,15 +1,80 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+import re
 
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field, field_validator
+
+import account_mail
 import accounts
 from database import connect
+from model_contract import ALL_HORIZONS
 
 router = APIRouter(prefix="/api/account")
+
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _validate_email(value: str) -> str:
+    normalized = value.strip().lower()
+    if len(normalized) < 5 or len(normalized) > 254 or not EMAIL_PATTERN.fullmatch(normalized):
+        raise ValueError("invalid email address")
+    return normalized
 
 
 class Credentials(BaseModel):
     username: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_]+$")
     password: str = Field(min_length=10, max_length=128)
+
+
+class UsernameCheck(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_]+$")
+
+
+class EmailRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_]+$")
+    email: str = Field(min_length=5, max_length=254)
+    code: str = Field(pattern=r"^\d{6}$")
+    password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+class ResetCodeRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_]+$")
+    email: str = Field(min_length=5, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+class ResetPasswordRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_]+$")
+    email: str = Field(min_length=5, max_length=254)
+    code: str = Field(pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=10, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
 
 
 class Favorite(BaseModel):
@@ -32,7 +97,26 @@ def sign_in(db, user, request, response):
     session = accounts.start_session(db, user["id"])
     response.set_cookie(accounts.COOKIE, session, max_age=accounts.LIFETIME,
                         httponly=True, secure=True, samesite="lax", path="/api/account")
-    return accounts.profile(db,user)
+    return accounts.profile(db, user)
+
+
+def _revoke_failed_code(recipient: str, purpose: str, code: str) -> None:
+    try:
+        with connect() as db:
+            accounts.revoke_email_code(db, recipient, purpose, code)
+    except HTTPException:
+        pass
+
+
+def _deliver_code(recipient: str, code: str, purpose: str) -> None:
+    try:
+        account_mail.send_verification_email(recipient, code, purpose)
+    except account_mail.MailConfigError:
+        _revoke_failed_code(recipient, purpose, code)
+        raise HTTPException(503, "이메일 발송 설정이 준비되지 않았습니다. 관리자에게 문의해 주세요.") from None
+    except account_mail.MailDeliveryError:
+        _revoke_failed_code(recipient, purpose, code)
+        raise HTTPException(502, "인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.") from None
 
 
 @router.get("")
@@ -42,13 +126,53 @@ def get_profile(request: Request, response: Response):
         return accounts.profile(db, accounts.current_user(db, token(request)))
 
 
-@router.post("/register", dependencies=[Depends(require_action)], status_code=201)
-def register(body: Credentials, request: Request, response: Response):
+@router.post("/check-username", dependencies=[Depends(require_action)])
+def check_username(body: UsernameCheck):
     with connect() as db:
-        user = accounts.create_user(db, body.username.lower(), body.password)
-        if not user:
+        available = not accounts.username_exists(db, body.username.lower())
+    return {
+        "available": available,
+        "message": "사용 가능한 아이디입니다." if available else "이미 사용 중인 아이디입니다.",
+    }
+
+
+@router.post("/send-register-code", dependencies=[Depends(require_action)])
+def send_register_code(body: EmailRequest):
+    with connect() as db:
+        if accounts.email_exists(db, body.email):
+            raise HTTPException(409, "이미 가입된 이메일입니다.")
+        code = accounts.issue_email_code(db, body.email, "register")
+        if code is None:
+            raise HTTPException(429, "인증번호는 1분 뒤에 다시 요청할 수 있습니다.")
+    _deliver_code(body.email, code, "register")
+    return {
+        "sent": True,
+        "expires_in": accounts.CODE_LIFETIME_SECONDS,
+        "message": "인증번호를 이메일로 발송했습니다.",
+    }
+
+
+@router.post("/register", dependencies=[Depends(require_action)], status_code=201)
+def register(body: RegisterRequest, request: Request, response: Response):
+    username = body.username.lower()
+    email = body.email
+    invalid_code = False
+    with connect() as db:
+        if accounts.username_exists(db, username):
             raise HTTPException(409, "이미 사용 중인 아이디입니다.")
-        return sign_in(db, user, request, response)
+        if accounts.email_exists(db, email):
+            raise HTTPException(409, "이미 가입된 이메일입니다.")
+        if not accounts.consume_email_code(db, email, "register", body.code):
+            invalid_code = True
+        else:
+            user, conflict = accounts.create_user(db, username, email, body.password)
+            if conflict == "email":
+                raise HTTPException(409, "이미 가입된 이메일입니다.")
+            if conflict == "username" or not user:
+                raise HTTPException(409, "이미 사용 중인 아이디입니다.")
+            return sign_in(db, user, request, response)
+    if invalid_code:
+        raise HTTPException(400, "인증번호가 올바르지 않거나 만료되었습니다.")
 
 
 @router.post("/login", dependencies=[Depends(require_action)])
@@ -65,7 +189,64 @@ def logout(request: Request, response: Response):
     with connect() as db:
         accounts.end_session(db, token(request))
     response.delete_cookie(accounts.COOKIE, path="/api/account", secure=True, httponly=True, samesite="lax")
-    return {"username": None, "favorites": []}
+    return {"username": None, "email": None, "favorites": []}
+
+
+@router.post("/find-username", dependencies=[Depends(require_action)])
+def find_username(body: EmailRequest):
+    with connect() as db:
+        username = accounts.find_username_by_email(db, body.email)
+    if not username:
+        raise HTTPException(404, "가입된 계정이 없습니다.")
+    return {"username": username}
+
+
+@router.post("/send-reset-code", dependencies=[Depends(require_action)])
+def send_reset_code(body: ResetCodeRequest):
+    with connect() as db:
+        user = accounts.find_user_by_username_and_email(db, body.username.lower(), body.email)
+        if not user:
+            raise HTTPException(404, "일치하는 회원 정보를 찾을 수 없습니다.")
+        code = accounts.issue_email_code(db, body.email, "reset_password")
+        if code is None:
+            raise HTTPException(429, "인증번호는 1분 뒤에 다시 요청할 수 있습니다.")
+    _deliver_code(body.email, code, "reset_password")
+    return {
+        "sent": True,
+        "expires_in": accounts.CODE_LIFETIME_SECONDS,
+        "message": "비밀번호 재설정 인증번호를 이메일로 발송했습니다.",
+    }
+
+
+@router.post("/reset-password", dependencies=[Depends(require_action)])
+def reset_password(body: ResetPasswordRequest):
+    invalid_code = False
+    with connect() as db:
+        user = accounts.find_user_by_username_and_email(db, body.username.lower(), body.email)
+        if not user:
+            raise HTTPException(404, "일치하는 회원 정보를 찾을 수 없습니다.")
+        if not accounts.consume_email_code(db, body.email, "reset_password", body.code):
+            invalid_code = True
+        else:
+            accounts.reset_password(db, user["id"], body.new_password)
+            return {
+                "reset": True,
+                "message": "비밀번호가 재설정되었습니다. 새 비밀번호로 로그인해 주세요.",
+            }
+    if invalid_code:
+        raise HTTPException(400, "인증번호가 올바르지 않거나 만료되었습니다.")
+
+
+@router.post("/change-password", dependencies=[Depends(require_action)])
+def change_password(body: ChangePasswordRequest, request: Request, response: Response):
+    if body.current_password == body.new_password:
+        raise HTTPException(422, "새 비밀번호는 현재 비밀번호와 달라야 합니다.")
+    with connect() as db:
+        user = member(db, request)
+        changed = accounts.change_password(db, user["username"], body.current_password, body.new_password)
+        if changed:
+            return sign_in(db, changed, request, response)
+    raise HTTPException(400, "현재 비밀번호가 일치하지 않습니다.")
 
 
 @router.post("/favorite", dependencies=[Depends(require_action)])
@@ -112,7 +293,7 @@ def member(db, request):
 def comparison(body: Comparison, request: Request):
     with connect() as db:
         user = member(db, request)
-        if body.left_id == body.right_id or body.months not in (3, 6, 12):
+        if body.left_id == body.right_id or body.months not in ALL_HORIZONS:
             raise HTTPException(422, "서로 다른 두 단지와 전망 기간을 선택해 주세요.")
         params = (user["id"], body.left_id, body.left_area, body.right_id, body.right_area, body.months)
         if body.save:

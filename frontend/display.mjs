@@ -1,0 +1,175 @@
+// Pure display rules: pyeong labels, filter bands, horizons and money. No DOM, no requests.
+export const PYEONG_M2 = 3.305785;
+const EMPTY = "—";
+
+const positive = value => value != null && Number.isFinite(Number(value)) && Number(value) > 0;
+const grouped = (value, digits = 0) =>
+  Number(value).toLocaleString("ko-KR", {maximumFractionDigits: digits});
+
+export const formatArea = (area, digits = 2) => positive(area) ? grouped(area, digits) + "㎡" : EMPTY;
+
+export function exclusivePyeong(area) {
+  return positive(area) ? Math.round(Number(area) / PYEONG_M2 * 10) / 10 : null;
+}
+
+// A supply-based pyeong exists only when every unit type traded in the area group is confirmed.
+export const pyeongBasis = group =>
+  positive(group?.pyeong_min) && positive(group?.pyeong_max) ? "supply" : "exclusive";
+
+// An unconfirmed size must always carry "전용", so it is never read as a supply pyeong.
+function exclusiveLabel(area) {
+  const pyeong = exclusivePyeong(area);
+  return pyeong == null ? null : "전용 " + pyeong.toFixed(1) + "평";
+}
+
+export function groupPyeongLabel(group) {
+  if (pyeongBasis(group) === "supply") {
+    const low = Number(group.pyeong_min), high = Number(group.pyeong_max);
+    if (low === high) return low + "평";
+    return high - low === 1 ? low + "·" + high + "평" : low + "~" + high + "평";
+  }
+  return exclusiveLabel(group?.representative_area) ?? "평형 미상";
+}
+
+// The marker names the size of the very trade whose price it shows.
+export function markerPyeongLabel(row) {
+  if (positive(row?.last_pyeong)) return row.last_pyeong + "평";
+  return exclusiveLabel(row?.last_area) ?? groupPyeongLabel(row);
+}
+
+export function tradePyeongLabel(trade) {
+  const label = positive(trade?.pyeong) ? trade.pyeong + "평" : exclusiveLabel(trade?.area) ?? "평형 미상";
+  return positive(trade?.area) ? label + " (" + formatArea(trade.area, 4) + ")" : label;
+}
+
+export function unitTypeLines(unitTypes, areaGroup, representativeArea) {
+  const lines = (unitTypes || [])
+    .filter(type => type.area_group === areaGroup && positive(type.supply_area))
+    .map(type => [
+      "공급 " + Number(type.supply_area).toFixed(1) + "㎡",
+      "전용 " + formatArea(type.exclusive_area, 4),
+      ...(positive(type.units) ? [grouped(type.units) + "세대"] : [])
+    ].join(" · "));
+  return lines.length ? lines : ["전용 " + formatArea(representativeArea) + " · 공급면적 미확인"];
+}
+
+export function perPyeong(trade, basis) {
+  const area = basis === "supply" ? trade?.supply_area : trade?.area;
+  return positive(area) && positive(trade?.price_manwon)
+    ? Number(trade.price_manwon) / (Number(area) / PYEONG_M2) : null;
+}
+
+export const PYEONG_BANDS = [
+  {key: "p10", label: "20평대 미만", min: 0, below: 20},
+  {key: "p20", label: "20평대", min: 20, below: 30},
+  {key: "p30", label: "30평대", min: 30, below: 40},
+  {key: "p40", label: "40평대 이상", min: 40, below: Infinity}
+];
+
+// Supply pyeong bands apply to confirmed area groups only, and only when the whole range sits in one band.
+export function inPyeongBand(group, keys) {
+  if (!keys?.length) return true;
+  if (pyeongBasis(group) !== "supply") return false;
+  return PYEONG_BANDS.some(band => keys.includes(band.key) &&
+    group.pyeong_min >= band.min && group.pyeong_max < band.below);
+}
+
+export const EXCLUSIVE_BANDS = [
+  {key: "e60", label: "60㎡ 이하", over: 0, upTo: 60},
+  {key: "e85", label: "60~85㎡", over: 60, upTo: 85},
+  {key: "e135", label: "85~135㎡", over: 85, upTo: 135},
+  {key: "e136", label: "135㎡ 초과", over: 135, upTo: Infinity}
+];
+
+export function inExclusiveBand(group, keys) {
+  if (!keys?.length) return true;
+  const area = Number(group?.representative_area);
+  return positive(area) && EXCLUSIVE_BANDS.some(band => keys.includes(band.key) && area > band.over && area <= band.upTo);
+}
+
+export const PRICE_BANDS = [
+  {key: "under5", label: "5억 미만", min: 0, below: 50000},
+  {key: "from5", label: "5~10억", min: 50000, below: 100000},
+  {key: "from10", label: "10~15억", min: 100000, below: 150000},
+  {key: "from15", label: "15~20억", min: 150000, below: 200000},
+  {key: "from20", label: "20억 이상", min: 200000, below: Infinity}
+];
+
+export function inPriceBand(group, keys) {
+  if (!keys?.length) return true;
+  const price = Number(group?.marker_price_manwon);
+  return positive(price) && PRICE_BANDS.some(band => keys.includes(band.key) && price >= band.min && price < band.below);
+}
+
+// The area group of the complex's latest valid trade; a tie goes to the smaller group.
+export function markerGroup(groups) {
+  let best = null;
+  for (const group of groups || []) {
+    if (!positive(group?.marker_price_manwon)) continue;
+    if (!best) {
+      best = group;
+      continue;
+    }
+    const order = (group.last_contract_date || "").localeCompare(best.last_contract_date || "");
+    if (order > 0 || (order === 0 && group.area_group < best.area_group)) best = group;
+  }
+  return best;
+}
+
+export const dongOf = complexId => complexId?.trim().split(/\s+/)[2]?.split("|")[0] || "";
+
+export const horizonLabel = months =>
+  months >= 12 && months % 12 === 0 ? months / 12 + "년" : months + "개월";
+
+function shiftMonth(month, offset) {
+  const [year, value] = month.split("-").map(Number);
+  const total = year * 12 + value - 1 + offset;
+  return Math.floor(total / 12) + "-" + String(total % 12 + 1).padStart(2, "0");
+}
+
+export const targetMonth = (asOf, months) => shiftMonth(asOf, months);
+
+// The outcome is the median of the target month and the two months before it.
+export function targetWindow(asOf, months) {
+  const first = shiftMonth(asOf, months - 2), last = shiftMonth(asOf, months);
+  return first + "~" + (first.slice(0, 4) === last.slice(0, 4) ? last.slice(5) : last);
+}
+
+const GROUP_LABELS = [["short", "단기"], ["mid", "중기"], ["long", "장기"]];
+const groupOf = forecast => forecast.horizon_group ||
+  (forecast.months <= 12 ? "short" : forecast.months <= 36 ? "mid" : "long");
+
+// Tabs only exist for a model that reaches two years or more.
+export function horizonGroups(forecasts) {
+  if (!forecasts?.some(f => f.months >= 24)) return null;
+  return GROUP_LABELS.map(([key, label]) => ({key, label, forecasts: forecasts.filter(f => groupOf(f) === key)}))
+    .filter(group => group.forecasts.length);
+}
+
+// Compact amount for markers and lists.
+export function formatEok(manwon) {
+  if (!positive(manwon)) return EMPTY;
+  const value = Math.round(Number(manwon));
+  return value < 10000 ? grouped(value) + "만" : grouped(value / 10000, 2) + "억";
+}
+
+// Full amount for the detail view.
+export function formatWon(manwon) {
+  if (manwon == null || !Number.isFinite(Number(manwon))) return EMPTY;
+  const value = Math.round(Number(manwon));
+  const size = Math.abs(value), eok = Math.floor(size / 10000), man = size % 10000;
+  const parts = [...(eok ? [grouped(eok) + "억"] : []), ...(man || !eok ? [grouped(man) + "만"] : [])];
+  return (value < 0 ? "-" : "") + parts.join(" ") + " 원";
+}
+
+const change = new Intl.NumberFormat("ko-KR", {
+  signDisplay: "exceptZero", minimumFractionDigits: 2, maximumFractionDigits: 2
+});
+const missingNumber = value => value == null || !Number.isFinite(Number(value));
+
+export const formatChange = percent => missingNumber(percent) ? EMPTY : change.format(Number(percent)) + "%";
+
+export function changeTone(percent) {
+  if (missingNumber(percent)) return null;
+  return Math.abs(percent) < 0.5 ? "flat" : percent > 0 ? "up" : "down";
+}

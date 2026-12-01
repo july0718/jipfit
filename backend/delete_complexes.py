@@ -15,7 +15,7 @@ from pathlib import Path
 
 import psycopg
 
-from districts import DISTRICTS, GWANGJIN
+from districts import DISTRICTS, lock_district_writes
 from refresh import KST, ensure_schema
 
 ARCHIVE_VERSION = 1
@@ -35,6 +35,8 @@ TABLES = (
     ("area_groups", TARGET),
     ("complex_training_exclusions", TARGET),
     ("complex_facilities", TARGET),
+    ("complex_unit_types", TARGET),
+    ("complex_supply_checks", TARGET),
     ("complex_lifecycle_state", TARGET),
     ("complex_lifecycle_results", TARGET),
     ("complex_lifecycle_quarantine", TARGET),
@@ -53,11 +55,13 @@ TABLES = (
 )
 IDENTITY_TABLES = {"trades", "complex_lifecycle_quarantine", "refresh_identity_period_decisions"}
 # Archives written before these tables were listed stay restorable. complex_facilities holds derived rows
-# that the next facility sync rebuilds.
-ADDED_TABLES = {"complex_facilities"}
+# that the next facility sync rebuilds; the supply tables are rebuilt by supply_areas.py sync.
+ADDED_TABLES = {"complex_facilities", "complex_unit_types", "complex_supply_checks"}
 # Records of forecasts already served and how they turned out (forecast_tracking.py). They are history, not
 # part of the complex, so they are neither archived nor deleted.
-KEPT_TABLES = {"forecast_snapshots", "forecast_outcomes"}
+KEPT_TABLES = {"forecast_snapshots", "forecast_snapshot_horizons", "forecast_outcomes"}
+# Optional offline-collected tables created on demand; cleaned up when present in the database.
+OPTIONAL_TABLES = {"complex_building_info"}
 
 
 def read_targets(path):
@@ -81,9 +85,8 @@ def district_code(complex_id):
 
 
 def lock_districts(db, ids):
-    """The refresh workers' district locks, so no reconcile runs while rows move."""
-    for code in sorted({district_code(cid) for cid in ids}):
-        db.execute("SELECT pg_advisory_xact_lock(%s)", (1121505 if code == GWANGJIN else int(code),))
+    """Both district locks, so no reconcile, metadata stage or lifecycle apply runs while rows move."""
+    lock_district_writes(db, {district_code(cid) for cid in ids})
 
 
 def parameters(condition, ids):
@@ -91,8 +94,8 @@ def parameters(condition, ids):
 
 
 def refuse_unlisted_tables(db, ids):
-    """Stop when a table this script does not archive still refers to a target."""
-    listed = {name for name, _ in TABLES} | {"complex_exclusions"} | KEPT_TABLES
+    """Stop when a table this script does not archive still refers to a target; return present optional tables."""
+    listed = {name for name, _ in TABLES} | {"complex_exclusions"} | KEPT_TABLES | OPTIONAL_TABLES
     columns = db.execute("""
         SELECT c.table_name, c.column_name FROM information_schema.columns c
         JOIN information_schema.tables t USING (table_schema, table_name)
@@ -100,13 +103,19 @@ def refuse_unlisted_tables(db, ids):
           AND c.column_name IN ('complex_id', 'left_id', 'right_id')
         ORDER BY 1, 2
     """).fetchall()
+    present_optional = []
     for table, column in columns:
+        if table in OPTIONAL_TABLES:
+            if table not in present_optional:
+                present_optional.append(table)
+            continue
         if table in listed:
             continue
         # Names come from the catalog and are quoted.
         query = f'SELECT 1 FROM "{table}" WHERE "{column}" = ANY(%s::text[]) LIMIT 1'
         if db.execute(query, (ids,)).fetchone():
             raise ValueError(f"보관 목록에 없는 표가 삭제 대상을 참조합니다: {table}.{column}")
+    return present_optional
 
 
 def collect(db, ids):
@@ -156,7 +165,7 @@ def delete(db, targets, archive, today, *, dry=False):
             return {}
         # Block new user data for these area groups until the rows are gone.
         db.execute("SELECT 1 FROM area_groups WHERE complex_id = ANY(%s::text[]) FOR UPDATE", (ids,))
-        refuse_unlisted_tables(db, ids)
+        optional_present = refuse_unlisted_tables(db, ids)
         rows = collect(db, ids)
         for table, source, target in kept_references(db, ids):
             print(f"남겨 둠 {table}: {source} -> {target}")
@@ -169,6 +178,8 @@ def delete(db, targets, archive, today, *, dry=False):
             "version": ARCHIVE_VERSION, "created_at": datetime.now(KST).isoformat(),
             "targets": {cid: targets[cid] for cid in ids}, "tables": rows,
         })
+        for table in optional_present:
+            db.execute(f'DELETE FROM "{table}" WHERE complex_id = ANY(%s::text[])', (ids,))
         for table, condition in TABLES:
             done = db.execute(f"DELETE FROM {table} WHERE {condition}", parameters(condition, ids)).rowcount
             # Cascades may already have removed child rows; more rows than archived means an unsaved change.
@@ -186,8 +197,9 @@ def delete(db, targets, archive, today, *, dry=False):
 def restore(db, archive, *, dry=False):
     document = json.loads(Path(archive).read_text(encoding="utf-8"))
     listed = {name for name, _ in TABLES}
-    if document.get("version") != ARCHIVE_VERSION or set(document.get("tables", ())) not in (
-            listed, listed - ADDED_TABLES):
+    archived = set(document.get("tables", ()))
+    # An archive holds every listed table, except added ones it may predate.
+    if document.get("version") != ARCHIVE_VERSION or not listed - ADDED_TABLES <= archived <= listed:
         raise ValueError("지원하지 않는 보관 파일입니다")
     ids = sorted(document["targets"])
     with db.transaction(force_rollback=dry):

@@ -1,0 +1,374 @@
+# 모델 승격·롤백 운영 안내
+
+모델 담당자의 후보를 운영 모델로 바꾸는 절차와, 그 전에 한 번 해 둘 준비입니다. 도구는 `backend/model_lab/`에 있고 설계는 `development/plans/plan-model-lab.md`입니다. 승격 전까지 운영 예측은 바뀌지 않습니다.
+
+| 파일 | 내용 |
+| :--- | :--- |
+| `backend/joint_model.joblib` | 운영 모델. api·updater 이미지에 들어감 |
+| `backend/model_manifest.json` | 지금 모델(version, sha256, cutoff, 승격 시각, 보고서)과 이전 이력 |
+| `backend/model_archive/<model_version>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
+| `backend/model_lab/golden_cases.json` | 연동 검수 2건(정상, 예측 불가) |
+| `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행) |
+
+평가 회차는 `backend/model_lab/folds.py`의 표 하나입니다. F2021~F2024는 후보 선정, F2025는 퇴보 확인용입니다.
+
+아래 명령은 모두 저장소 루트에서 실행합니다. `docker compose run --no-deps`는 떠 있는 서비스를 다시 시작하지 않습니다.
+
+```powershell
+cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
+```
+
+## 최초 준비 (한 번)
+
+05:30~07:30(KST)의 일간 갱신 시간은 피합니다. **기준월 2026-11 행에 시계열(`sequence`)과 추가 피처(`extra`)를 남기려면 2026-11-30의 일간 갱신까지 새 updater가 돌아야 합니다.** 12월 1일부터 기준월이 바뀌고 지난달 입력은 다시 만들지 않습니다. 그 뒤에 시작하면 아래의 `2026-11`을 현재 서비스 기준월로 바꿉니다.
+
+### 1. 백업
+
+```powershell
+.\operations\backup.ps1
+```
+
+### 2. 열 두 개 추가
+
+추가만 하는 변경이며, 새 updater의 게시 작업도 없으면 스스로 만듭니다.
+
+```powershell
+docker compose exec -T db psql -U jipfit -d jipfit -c "ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS extra jsonb, ADD COLUMN IF NOT EXISTS sequence jsonb"
+```
+
+새 표 `rent_trades`·`rent_collections`(전월세)와 `facility_station_openings`(역 개통일)는 아래 4단계의 명령이 만듭니다. 서비스는 이 표를 만들지 않으며, 없으면 해당 피처만 비어 있습니다.
+
+### 3. 이미지 재빌드와 반영
+
+아래 도구가 새 이미지(`pyarrow`, `model_lab`)를 쓰므로 먼저 합니다.
+
+```powershell
+docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+```
+
+```powershell
+docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+```
+
+```powershell
+docker compose exec api python verify_service.py http://web
+```
+
+다음 일간 갱신 뒤 두 열이 채워졌는지 확인합니다. 세 수가 같아야 합니다. 게시 로그에 `Feature provider ... failed`가 있으면 원인을 확인합니다(운영 모델이 쓰지 않는 피처라서 게시는 계속됩니다).
+
+```powershell
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT count(*), count(sequence), count(extra) FROM model_inputs WHERE month='2026-11'"
+```
+
+```powershell
+docker compose --profile updates logs --since 24h updater | Select-String "Feature provider"
+```
+
+게시마다 행당 시계열과 추가 피처가 함께 저장됩니다(행당 약 2~3KB로 추정, 측정하지 않음). 첫 주에 `model_inputs` 크기를 확인합니다.
+
+```powershell
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT pg_size_pretty(pg_total_relation_size('model_inputs'))"
+```
+
+### 4. 새 데이터 (실험용, 필요한 것만)
+
+현행 모델은 아래 자료를 쓰지 않습니다. 과거 이력은 수동으로 받으며, 5단계의 패널 내보내기 전에 해야 패널에 담깁니다.
+
+**주담대 금리 (한국은행 ECOS).** `.env`에 `ECOS_API_KEY`를 넣습니다. `backend/macro_raw.csv`의 기존 월에 `mortgage_rate`, `mortgage_rate_available_at` 열을 더합니다. 파일에 없는 월은 출력의 `months_without_a_macro_row`에 나옵니다.
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python fetch_macro.py --source ecos --end-month 2026-10
+```
+
+`git diff --stat backend/macro_raw.csv`로 확인해 커밋합니다. 이 파일은 **패널(학습) 이력**에 쓰입니다.
+
+서비스 쪽은 자동입니다. `ECOS_API_KEY`가 있으면 일간 갱신이 하루 한 번 ECOS를 호출해 그날 구별 게시에 쓰는 거시 파일에 금리를 더하고, 주담대 피처는 그 파일을 읽습니다(25개 구가 한 번의 응답을 나눠 씀, 월 약 30회). ECOS가 실패하거나 키가 없으면 그날 주담대 피처만 비고 예측 게시는 계속됩니다. 로그의 `ECOS mortgage rates unavailable` 줄로 확인합니다. 공표일은 패널과 같은 기본값(다음 달 말일)을 씁니다.
+
+**아파트 전월세 실거래.** 공공데이터포털에서 "국토교통부_아파트 전월세 실거래가 자료" 활용신청이 승인된 뒤, 하루 한도를 확인하고 `--limit`을 정합니다(`MOLIT_SERVICE_KEY` 사용, 일간 갱신과 한도를 나눠 쓸 수 있음). 2011-01부터 두 달 전까지 25개 구는 최소 약 4,700회 호출이고, 한 달 1,000건이 넘는 구·월은 더 듭니다. 한도에서 멈추며 다시 실행하면 이어 받습니다. 매월 1일에는 실행되지 않습니다.
+
+```powershell
+docker compose run --rm --no-deps updater python -u rent_trades.py collect --limit 900
+```
+
+첫 실행에서 `Unreadable rent row` 또는 `response error`가 나오면 중단하고 개발 담당에게 알립니다(응답 항목 이름은 실제 호출로 확인하지 못했습니다). 다 받은 뒤 단지를 연결하고 연결률을 확인합니다.
+
+```powershell
+docker compose run --rm --no-deps updater python -u rent_trades.py sync
+```
+
+```powershell
+docker compose run --rm --no-deps updater python rent_trades.py report
+```
+
+**역 개통일.** `backend/facilities_seed/station_openings.json`은 610개 역·노선이 모두 채워져 있습니다(대체값 규칙은 [시설 자료 안내](../backend/facilities_seed/README.md)). 재빌드한 이미지로 적재합니다.
+
+```powershell
+docker compose run --rm --no-deps updater python station_openings.py load
+```
+
+```powershell
+docker compose run --rm --no-deps updater python station_openings.py report
+```
+
+### 5. 패널 내보내기와 회차별 기준 성능
+
+운영 DB를 읽기 전용으로 한 번 읽습니다. 결과 폴더는 저장소 밖에 둡니다. **걸리는 시간은 추정 3시간 이상**(운영 DB로 재지 않음: `train_seoul.py`와 같은 입력 생성에 희소 행, 시계열, 추가 피처, 회차 5개의 기준 학습이 더해짐)이므로 07:30 이후에 시작합니다.
+
+```powershell
+$lab = (New-Item -ItemType Directory -Force ..\jipfit-model-lab).FullName
+```
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" -e "JIPFIT_GIT_COMMIT=$(git rev-parse HEAD)" updater python -u -m model_lab.export_panel --asof 2026-11 --output /audit/panel-2026-11
+```
+
+회차별 기준 성능은 같은 명령이 `manifest.json`의 `baseline.folds`에 기록합니다. 다섯 회차가 모두 있어야 합니다.
+
+```powershell
+(Get-Content "$lab\panel-2026-11\manifest.json" -Raw | ConvertFrom-Json).baseline.folds.PSObject.Properties | ForEach-Object { $fold = $_.Name; $_.Value.metrics | Select-Object @{n='fold';e={$fold}}, horizon, n, mae_pp, bias_pp } | Format-Table
+```
+
+자치구별 제공률은 `coverage.csv`입니다.
+
+```powershell
+Import-Csv "$lab\panel-2026-11\coverage.csv" | Format-Table
+```
+
+**학습 제외 민감도(선택).** `complex_training_exclusions`를 적용하지 않은 비교용 패널을 만들고 차이를 기록합니다. 이 패널의 산출물은 승격이 거부됩니다. 적용 여부를 바꿀지는 결과를 보고 정합니다.
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" -e "JIPFIT_GIT_COMMIT=$(git rev-parse HEAD)" updater python -u -m model_lab.export_panel --asof 2026-11 --without-training-exclusions --output /audit/panel-2026-11-no-exclusions
+```
+
+```powershell
+(Get-Content "$lab\panel-2026-11-no-exclusions\manifest.json" -Raw | ConvertFrom-Json).exclusion_effect | ConvertTo-Json -Depth 6
+```
+
+### 6. 골든 기록
+
+3단계 뒤의 일간 갱신이 끝난 다음에 기록해야 시계열·추가 피처 모델 검수에도 쓸 수 있습니다. updater의 `JIPFIT_INDEXED_REFERENCE` 값이 함께 기록됩니다.
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend/model_lab:/app/model_lab" updater python -m model_lab.select_golden --as-of 2026-11
+```
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend/model_lab:/app/model_lab" updater python -m model_lab.check_golden --artifact joint_model.joblib --base-url http://api:8000
+```
+
+일간 갱신은 현재 기준월의 입력을 다시 만듭니다. 값이 달라졌다는 오류가 나면 다시 기록합니다. 통과한 `backend/model_lab/golden_cases.json`은 커밋합니다.
+
+### 7. 재현 확인
+
+현행 방식으로 회차별로 다시 학습해, 기준 MAE가 manifest 값과 1e-3%p 안에서 같은지 봅니다(`기준선 재현 확인: 통과`, `판정: 합격`).
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -u -m model_lab.train_candidate --panel /audit/panel-2026-11 --recipe joint_curve --spec models/joint_curve.spec.json --folds all --output /audit/candidates/joint_curve
+```
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -u -m model_lab.compare_models --panel /audit/panel-2026-11 --folds all --baseline-dir /audit/candidates/joint_curve --candidate-dir /audit/candidates/joint_curve --output /audit/reports/reproduction
+```
+
+이 실행의 장부 줄은 일회용 컨테이너와 함께 사라집니다. 후보가 아니므로 남기지 않습니다. 설계의 재현 확인 3단계(복원한 DB + 로컬 API에서 `check_golden --base-url`)는 골든을 기록한 시점의 덤프로 모델 담당자 PC에서 합니다.
+
+### 8. 실험 실행 (모델 개선 3차, `development/plans/plan-model-env.md`)
+
+이미지를 다시 빌드하기 전에는 아래 명령마다 `-v "${PWD}/backend:/app"`을 붙입니다. 실험 기록은 `${lab}/experiments/ledger.csv`에 쌓입니다.
+
+구 단위 피처 파일을 만듭니다. 심리 지표는 R-ONE·청약통장 수집(`reb_stats.py collect`, 키 `REB_API_KEY`·`MOLIT_SERVICE_KEY`)이 먼저 필요하고, 국면 나이는 패널의 구별 지수로 만듭니다.
+
+```powershell
+docker compose run --rm --no-deps updater python reb_stats.py collect --start 2012-01 --end 2026-10
+```
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python reb_stats.py extra --output /audit/extras
+```
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m feature_providers.regime_age --panel /audit/panel-2026-11 --output /audit/extras
+```
+
+실험 하나를 학습하고 비교합니다. `--base`는 `core`·`core-time`, `--groups`는 `feature_registry.FEATURE_GROUPS`의 이름(activity, macro, jeonse, supply, complex, regime_age, sentiment)입니다. 같은 이름을 다른 설정으로 다시 쓰면 거부합니다.
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -u -m model_lab.experiment --lab /audit --name W2_regime --recipe joint_curve --base core-time --groups activity,macro,regime_age --extra /audit/extras/regime_age.csv
+```
+
+여러 실험을 한 표로 봅니다(선정 합산 MAE 변화, 최악 회차, 회차별 |Bias| 평균, F2025 변화, 판정).
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab.summarize --lab /audit E10 W2_regime
+```
+
+판정 규칙(단기): 선정 합산 MAE가 기준 이하, **선정 회차별 |Bias| 평균**이 기준 이하, 회차별 MAE 악화 0.5%p 이내, F2025 MAE 악화 0.5%p 이내. 합산 |Bias|와 F2025 Bias 변화(`regression_bias`)는 보고만 합니다. 각 보고서 폴더의 `decomposition.csv`는 오차 중 구×월 공통 성분 비중을 보여 주고, `--save-predictions`를 붙이면 행별 예측 `predictions.parquet`을 남깁니다(`compare_models`에서만).
+
+국면 모델(W4)용 구×월 표:
+
+```powershell
+docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab.regime_panel --panel /audit/panel-2026-11 --output /audit/regime-2026-11.parquet --extra /audit/extras/regime_age.csv /audit/extras/sentiment.csv
+```
+
+### 9. 알고리즘 비교 (W8, `plan-model-improvement.md` §6-1)
+
+**GBDT 엔진(LightGBM·CatBoost·XGBoost)** 은 실험 전용 `lab` 이미지에서 돌립니다. 운영 이미지에는 이 라이브러리들이 없습니다. `lab` 서비스는 `../jipfit-model-lab`을 `/audit`에 자동으로 붙이므로 `-v`가 필요 없습니다(다른 폴더면 `.env`에 `JIPFIT_MODEL_LAB`). 처음 한 번 빌드합니다.
+
+```powershell
+docker compose --profile lab build lab
+```
+
+`--spec-set engine=...`로 `joint_curve`의 회귀기만 바꿉니다. 나머지(피처·`half_life`·`iterations`·`leaves`)는 W2_hl48과 같게 둡니다. CatBoost는 대칭 트리라 `leaves` 대신 `depth`(기본: leaves 7 → depth 3)를 씁니다.
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --name W8_lgbm --recipe joint_curve --base core-time --groups activity,macro --spec-set half_life=48 --spec-set engine=lightgbm
+```
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --name W8_cat --recipe joint_curve --base core-time --groups activity,macro --spec-set half_life=48 --spec-set engine=catboost
+```
+
+**평균 앙상블** 은 이미 학습된 후보들을 다시 학습하지 않고 묶어서 비교합니다. 예측은 후보 예측의 (가중)평균이고, 비교 행은 모든 후보가 값을 낸 행입니다. `summarize`에 다른 실험과 함께 나옵니다.
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.ensemble --lab /audit --name W8_avg_gbdt --members W2_hl48 W8_lgbm W8_cat
+```
+
+**LSTM** 은 GPU가 있는 PC의 가상환경에서 돌립니다(이미지에는 torch가 없음). 처음 한 번 `backend` 폴더에서 만듭니다(Python 3.14, CUDA 13.2를 지원하는 NVIDIA 드라이버).
+
+```powershell
+py -3.14 -m venv .venv-gpu
+```
+
+```powershell
+.venv-gpu\Scripts\pip install -r requirements-gpu.txt
+```
+
+```powershell
+.venv-gpu\Scripts\python -c "import torch; print(torch.cuda.is_available())"
+```
+
+실험은 `backend` 폴더에서 `--lab`에 실제 경로를 줍니다(`$lab = (Resolve-Path ..\..\jipfit-model-lab).Path`). 기준선·다른 후보 산출물은 같은 라이브러리 버전이 고정돼 있어 그대로 읽힙니다. 시드를 바꿔 세 번 돌립니다(`seed` 1·2·3). spec 키와 기본값은 `models/lstm.spec.json`에 있습니다.
+
+```powershell
+.venv-gpu\Scripts\python -u -m model_lab.experiment --lab $lab --name W8_lstm_s1 --recipe lstm --base core-time --groups activity,macro --spec-set seed=1
+```
+
+LSTM 산출물은 `torch 2.15.0+cu132`를 요구하므로 비교·요약·LSTM이 들어간 앙상블도 이 가상환경에서 실행합니다. 메모리 규칙(비교 동시 2개)은 같습니다.
+
+## 승격
+
+모델 담당자의 PR에는 레시피 코드(`backend/models/`), spec, 회차별 산출물 5개와 service 산출물, `report.json`, `model_lab/holdout-ledger.csv`의 새 줄이 있어야 합니다. 경로는 `backend/` 기준입니다.
+
+판정(결과를 보기 전에 고정): ① 선정 4회차 합산에서 3·6·12개월 모두 MAE와 |Bias|가 기준보다 나빠지지 않고, ② 어느 선정 회차·기간에서도 MAE 악화가 0.5%p 이하이며, ③ F2025도 MAE 악화가 0.5%p 이하여야 합니다. 보고서 첫 줄은 12개월 |Bias| 변화입니다.
+
+먼저 필요한 것:
+
+- 새 라이브러리를 쓰는 모델은 `backend/requirements.txt`에 같은 버전을 추가하고 이미지를 다시 빌드합니다. 설치본과 버전이 다르면 승격과 서비스 시작이 모두 거부됩니다.
+- 추가 피처를 쓰는 모델은 `backend/feature_providers/`의 공급자와 그 자료(4단계)를 먼저 운영에 반영하고, 일간 갱신으로 `model_inputs.extra`가 채워진 뒤에 승격합니다. `reject_row` 피처는 최신 입력의 모든 행에 값이 있어야 합니다.
+- 골든 케이스의 입력에 새 모델이 읽는 값(`extra`, `sequence`)이 있어야 합니다. 없으면 6단계로 다시 기록합니다.
+
+검사가 하나라도 실패하면 아무 파일도 바뀌지 않습니다. 코드와 산출물을 저장소 그대로 쓰도록 `backend`를 연결합니다.
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --service candidates/x-2026-11.joblib --fold-dir candidates/x --report reports/x/report.json
+```
+
+### 승격 뒤 (수동)
+
+1. `backend`에 커밋하고 api·updater를 다시 빌드합니다.
+
+   ```powershell
+   git add backend/joint_model.joblib backend/model_manifest.json backend/model_archive
+   ```
+
+   ```powershell
+   git commit -m "운영 모델 교체"
+   ```
+
+   ```powershell
+   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+   ```
+
+   ```powershell
+   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+   ```
+
+2. 골든 확인. 오프라인은 새 기대값을 출력하고, 온라인은 API가 같은 값을 내야 합니다. 서비스 기준월이 골든과 다르면 `select_golden --as-of <현재 기준월>`로 먼저 다시 기록합니다.
+
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend/model_lab:/app/model_lab" updater python -m model_lab.check_golden --artifact joint_model.joblib --base-url http://api:8000
+   ```
+
+3. [예측 성능 화면 운영 안내](forecast-performance.md)의 "과거 검증"을 **F2025 회차 산출물**(`candidates/x/*-2025-04.joblib`)로 실행합니다(1단계 학습은 생략). 평가 → 공개 기준 JSON 교체 → `--role official` 가져오기 순서입니다.
+4. `main`에 병합해 배포합니다.
+
+## 롤백
+
+직전 모델을 `model_archive`에서 되돌리고 manifest를 되돌립니다. DB는 필요 없습니다. 물러난 모델도 `model_archive`에 남습니다.
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --rollback
+```
+
+이어서 커밋하고 api·updater를 다시 빌드합니다. 공개 기준 JSON과 official 가져오기도 이전 모델의 평가로 되돌립니다.
+
+## 알아 둘 것
+
+- 모델을 파일 복사로 직접 바꾸면 `model_manifest.json`과 어긋나 승격·롤백과 테스트가 거부합니다.
+- `train_seoul.py`, `evaluate_districts*.py`, `inspect_horizons.py`, `verify_southern.py`는 운영 모델이 JointCurve이고 열 이름이 `gwangjin_*`라고 가정합니다. 다른 방식이나 `district_*` 이름의 모델을 처음 승격하는 PR에서 함께 정리합니다.
+- 서비스에서 `reject_row`인 추가 피처의 값이 없는 행이 생기면 그 요청(구 전체 목록 포함)이 실패합니다. 승격 검사는 승격 시점의 값만 확인합니다.
+- 운영 모델이 추가 피처를 쓰기 시작하면, 그 공급자가 실패한 날의 게시는 중단되고 이전 입력이 유지됩니다.
+- 중·장기(최대 5년, 7개 기간) 모델은 `spline_curve`·`hierarchical_gbm` 레시피로 학습하며, 현행 3기간 운영 모델(`joint_model.joblib`, 형식 1)이 교체되기 전까지는 기존 3·6·12개월만 서빙됩니다(산출물 주도 `artifact_horizons`).
+
+## 중·장기(최대 5년) 확장 Step 6 수동 일괄 적재·패널 추출 순서
+
+> 월 1일 `05:30 ~ 07:30 KST` 정기 월간 갱신 시간대를 피해 실행합니다.
+
+1. DB 마이그레이션 적용 및 컨테이너 재빌드(`api`, `updater`, `web`):
+   ```powershell
+   Get-Content backend\db\long_horizon.sql | docker compose exec -T db psql -U jipfit -d jipfit
+   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+   ```
+2. 시설 카탈로그 갱신(`SEOUL_DATA_API_KEY` 공동주택 + 보강 역 카탈로그 적재):
+   ```powershell
+   docker compose run --rm --no-deps updater python facilities.py refresh
+   ```
+3. 기개통·예정역 시드 적재 및 정합성 확인(`mismatches == []` 확인):
+   ```powershell
+   docker compose run --rm --no-deps updater python station_openings.py load
+   docker compose run --rm --no-deps updater python planned_stations.py load
+   docker compose run --rm --no-deps updater python planned_stations.py report
+   ```
+4. 공급면적 수집 완료 후 `.env`의 임시 `JIPFIT_SUPPLY_MINUTES=150` 제거:
+   ```powershell
+   docker compose run --rm --no-deps updater python supply_areas.py
+   ```
+5. 건축물대장 물리 속성(용적률·건폐율·대지면적) 수집:
+   ```powershell
+   docker compose run --rm --no-deps updater python -u building_ledger.py collect
+   docker compose run --rm --no-deps updater python building_ledger.py report
+   ```
+6. 첫 학습 패널은 정비사업 스냅샷 적재를 건너뜁니다. 기준월 1일 기준으로 이용 가능한 공표본이 없으면
+   `redev_approved_1km_hh`는 결측(`NaN`)으로 기록합니다. 착공·인허가·미분양 지표는 월별 공급 자료로 계산합니다.
+   이후 정비사업 변수를 사용하려면 인가 이력·계획 세대수·좌표를 확인한 공표본을 준비하고
+   `redevelopment.py snapshot --file <CSV> --published-on YYYY-MM-DD`로 읽기 전용 검증을 실행합니다.
+   적재를 승인한 경우에만 전용 접속 설정 `JIPFIT_REDEVELOPMENT_SNAPSHOT_DSN`을 확인하고 `--apply`를 사용합니다.
+7. ECOS·KOSIS 장기 거시·전세지수·착공·미분양·세대수 및 기준금리/매매지수 갱신:
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python macro_series.py refresh --end-month 2026-10
+   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python fetch_macro.py --refresh --end-month 2026-10 --write-audit-indexes
+   ```
+8. 전월세 실거래 수집·매칭·보고:
+   ```powershell
+   docker compose run --rm --no-deps updater python -u rent_trades.py collect
+   docker compose run --rm --no-deps updater python -u rent_trades.py sync
+   docker compose run --rm --no-deps updater python rent_trades.py report
+   ```
+9. 7기간(`y3~y60`) 전체 패널 추출 및 골든 케이스 생성:
+   ```powershell
+   $lab = (New-Item -ItemType Directory -Force ..\jipfit-model-lab).FullName
+   docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab.export_panel --asof 2026-11 --output /audit/panel-2026-11
+   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.select_golden --asof 2026-11
+   ```

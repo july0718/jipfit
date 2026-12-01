@@ -3,7 +3,6 @@
 .pg-log
 __pycache__/
 node_modules/
-pages-upload/
 
 # Generated, public read-only JSON snapshots
 frontend/public/data/
@@ -20,3 +19,9 @@ frontend/public/data/
 # Local editor settings and database dumps
 .vscode/
 *.dump
+
+# R-ONE and subscription series collected by reb_stats.py (reproducible; load with --db)
+/backend/reb_extra.csv
+
+# Model PC virtual environments (requirements-model.txt / requirements-gpu.txt)
+/backend/.venv*/
