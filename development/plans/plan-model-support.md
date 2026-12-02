@@ -63,7 +63,7 @@
 
 > **범위 축소(12-03):** B-2의 1~4번(추론 관대 모드, `complex_list`·`/api/predict`·`forecast_tracking` 처리)은 감사 후속 계획(`jipfit-prototype/plan.md` Phase 2의 C1, `required_missing`·`servable`)이 같은 문제를 고치므로 **여기서 구현하지 않는다.** 감사 C1이 커밋된 뒤 남는 일만 **B'** 로 한다.
 > - B'-1: B-2의 5번 `check_golden --all-districts`와 6번 `model-promotion.md` 한 줄(테스트는 B-3 마지막 항목).
-> - B'-2: 감사 C1 결과 확인. 거부 행이 `/api/complexes`에서 `predictable: true`인데 `returns`가 비어 화면이 어색하면, B-2의 2번처럼 그 행의 `predictable`을 `false`, `confidence_tier`를 `null`로 덮어쓴다. `forecast_tracking`의 "이번 달 입력에서 빠진 면적군 삭제" 문장이 거부 행의 지난 스냅샷을 지우는지 확인한다(지우는 것이 맞다).
+> - B'-2: 감사 C1 결과 확인. 거부 행이 `/api/complexes`에서 `predictable: true`인데 `returns`가 비어 화면이 어색하면, B-2의 2번처럼 그 행의 `predictable`을 `false`, `confidence_tier`를 `null`로 덮어쓴다. `forecast_tracking`의 "이번 달 입력에서 빠진 면적군 삭제" 문장이 거부 행의 지난 스냅샷을 지우는지 확인한다(지우는 것이 맞다). **커밋 `f6c0c1d` 검토에서 확인한 것:** ① 이 삭제 문장은 `model_inputs`에 행이 남아 있으면 지우지 않으므로, 같은 달에 먼저 저장된 거부 행의 스냅샷(예: 승격 전 모델 값)이 남는다. 저장 뒤 거부 행의 같은 달 스냅샷도 지우게 한다. ② `servable`은 피처 열 자체가 없어도(공급자 누락 등 설정 오류) 모든 행을 조용히 빼므로, `complex_list`·`save_snapshots`에서 빠진 행 수와 첫 피처 이름을 `logging.warning`으로 남긴다(전부 빠지면 `error`).
 > - 감사 C1과 이름이 다르다: `rejected_rows`·`predict_growth_lenient`·`forecast_many_lenient`는 만들지 않고 감사 C1의 `required_missing`·`servable`을 쓴다. 404 문구도 감사 C1의 것을 따른다.
 
 ### B-1. 문제 (감사 API-02①)
