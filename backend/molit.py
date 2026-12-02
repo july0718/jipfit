@@ -69,6 +69,13 @@ def fetch_month(month, district=GWANGJIN):
                 dong, lot, name = (row[k] for k in ("umdNm", "jibun", "aptNm"))
                 if not all((dong, lot, name)) or day.strftime("%Y%m") != month or row["sggCd"] != district:
                     raise ValueError(f"location/month mismatch: dong={dong!r}, lot={lot!r}, name={name!r}, district={row.get('sggCd')!r}, day={day}")
+                # The source sometimes files another district's complex under this district's sggCd
+                # (aptSeq keeps the true one). Storing it would create a phantom complex here.
+                apt_district = row.get("aptSeq", "")[:5]
+                if apt_district.isdigit() and apt_district != district:
+                    print(f"MOLIT foreign-district row skipped: district={district} month={month} "
+                          f"aptSeq={row['aptSeq']} apt={name}", flush=True)
+                    continue
                 address = f"서울특별시 {DISTRICTS[district]} {dong}"
                 cid = "|".join((address, lot, name))
                 area = Decimal(row["excluUseAr"])
