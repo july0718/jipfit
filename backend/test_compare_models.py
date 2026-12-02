@@ -284,6 +284,7 @@ class JsonRecordsTests(unittest.TestCase):
         json.dumps(records, allow_nan=False)
 
 
+@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
 class CompareTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

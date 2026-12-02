@@ -2,7 +2,7 @@ import json
 from math import expm1, isfinite
 
 from feature_registry import CORE_NAMES
-from inference import forecast_log_offset, load_model, predict_growth
+from inference import forecast_log_offset, load_model, predict_growth, servable
 from model_contract import artifact_horizons
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -68,7 +68,9 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     if inputs:
         active_model = model if model is not None else load_model()
         horizons = artifact_horizons(active_model)
-        for row, rates in zip(inputs, predict_growth(active_model, inputs), strict=True):
+        # A row without a required value has no forecast; the other area groups and complexes are served.
+        served = servable(active_model, inputs)
+        for row, rates in zip(served, predict_growth(active_model, served) if served else [], strict=True):
             returns[row["complex_id"], row["area_group"]] = {
                 horizon: 100 * expm1(forecast_log_offset(row, horizon) + float(rate))
                 for horizon, rate in zip(horizons, rates, strict=True)

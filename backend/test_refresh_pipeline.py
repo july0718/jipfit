@@ -1674,6 +1674,41 @@ class RefreshPipelineTests(unittest.TestCase):
         self.assertIsNone(by_group[85]["marker_price_manwon"])
         self.assertIsNone(by_group[85]["last_contract_date"])
 
+    def test_home_list_skips_only_the_row_missing_a_required_value(self):
+        import math
+        from unittest import mock
+        import complex_list
+        import feature_registry
+        import inference
+        import numpy as np
+
+        class RequiringModel:
+            input_kind = "tabular"
+            features = ["log_current", "households"]
+
+            def predict(self, table, months=(3, 6, 12)):
+                return np.full((len(table), len(months)), math.log(1.01))
+
+        definitions = {"households": feature_registry.FeatureDef("households", "-", "d", kind="extra",
+                                                                  missing="reject_row")}
+        cid = "서울특별시 광진구 구의동|1|가"
+        db = ScriptedDB([
+            ("SELECT c.complex_id,", [
+                {"complex_id": cid, "name": "가", "address": "서울특별시 광진구 구의동 1", "built": 2000,
+                 "latitude": 37.5, "longitude": 127.0, "area_group": g, "representative_area": g - 0.5,
+                 "predictable": True, "demolition_confirmed": False} for g in (60, 85)]),
+            ("SELECT complex_id, count(*)", []),
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
+            ("SELECT m.* FROM model_inputs", [
+                {"complex_id": cid, "area_group": 60, "log_current": 9.0, "extra": {"households": 100.0}},
+                {"complex_id": cid, "area_group": 85, "log_current": 9.0, "extra": {"households": None}}]),
+        ])
+        with mock.patch.object(inference, "provider_definitions", lambda: definitions):
+            rows = complex_list.load_home_rows(db, district="광진구", include_sort=True, model=RequiringModel())
+        by_group = {row["area_group"]: row for row in rows}
+        self.assertEqual(sorted(by_group[60]["returns"]), [3, 6, 12])
+        self.assertEqual(by_group[85]["returns"], {})
+
     def test_marker_pyeong_is_the_area_groups_pyeong(self):
         import complex_list
 
@@ -1860,7 +1895,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         with patch.object(refresh, "ensure_schema"), \
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month") as fetch:
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         fetch.assert_not_called()
         query, params = next((q, p) for q, p in db.calls if q.startswith("SELECT m::date"))
         self.assertIn("f.month=m::date AND f.next_retry_on > %s::date", query)
@@ -1948,7 +1983,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         with patch.object(refresh, "ensure_schema"), \
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month") as fetch:
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         fetch.assert_not_called()
         self.assertEqual(db.ran("SELECT month FROM ("), [])
         self.assertEqual(db.ran("SELECT 1 FROM historical_rechecks")[0], (self.DISTRICT, today))
@@ -1966,7 +2001,7 @@ class ApprovalIsolationTests(unittest.TestCase):
              patch.object(refresh, "fetch_month", return_value=({}, Counter())), \
              patch.object(refresh, "reconcile",
                           side_effect=ValueError("Empty API month would remove existing trades")):
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         self.assertEqual(db.rollbacks, 0)
         self.assertEqual(db.savepoint_failures, 1)
         self.assertEqual(len(db.ran("SELECT pg_advisory_xact_lock")), 1)
@@ -2005,7 +2040,7 @@ class ApprovalIsolationTests(unittest.TestCase):
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month", return_value=({}, Counter())) as fetch, \
              patch.object(refresh, "reconcile", return_value=(0, 0)):
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         fetch.assert_called_once_with("202501", self.DISTRICT)
         (actionable_q, _) = next((q, p) for q, p in db.calls if q.startswith("SELECT month FROM ("))
         self.assertIn("t.complex_id = ANY(p.candidates)", actionable_q)
@@ -2022,7 +2057,7 @@ class ApprovalIsolationTests(unittest.TestCase):
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month", return_value=({}, Counter())), \
              patch.object(refresh, "reconcile", return_value=(1, 0)):
-            needs_republish = refresh.recheck_history(self.DISTRICT)
+            needs_republish = refresh.recheck_history(self.DISTRICT, today=today)
         self.assertTrue(needs_republish)
         self.assertEqual(db.ran("INSERT INTO refresh_publish_pending"), [(self.DISTRICT, today, 1, 0)])
 
@@ -2047,7 +2082,7 @@ class ApprovalIsolationTests(unittest.TestCase):
                  patch.object(refresh.psycopg, "connect", return_value=db), \
                  patch.object(refresh, "fetch_month", return_value=({}, Counter())), \
                  patch.object(refresh, "reconcile", return_value=delta):
-                needs_republish = refresh.recheck_history(self.DISTRICT)
+                needs_republish = refresh.recheck_history(self.DISTRICT, today=today)
             self.assertFalse(needs_republish)
             self.assertEqual(db.ran("INSERT INTO refresh_publish_pending"), [])
 
@@ -2818,6 +2853,13 @@ class SqlPlaceholderTest(unittest.TestCase):
         "refresh_metadata.py",
         "station_openings.py",
         "rent_trades.py",
+        "accounts.py",
+        "account_api.py",
+        "supply_areas.py",
+        "unit_types.py",
+        "district_summary.py",
+        "redevelopment.py",
+        "model_lab/promote_model.py",
         "feature_providers/jeonse.py",
         "feature_providers/market_activity.py",
         "feature_providers/stations.py",

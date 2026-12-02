@@ -84,20 +84,53 @@ def checked_growth(growth, rows, require_finite=True, horizons=HORIZONS):
     return growth
 
 
+def _required_names(model):
+    """Extra features a format-2 model needs on every row (declared missing == "reject_row"); none for format 1."""
+    if not hasattr(model, "input_kind"):
+        return []
+    extras = [name for name in model.features if name not in CORE_NAMES]
+    if not extras:
+        return []
+    definitions = provider_definitions()
+    return [name for name in extras if definitions.get(name) and definitions[name].missing == "reject_row"]
+
+
+def _first_missing(row, names):
+    """The first of ``names`` whose value in the (expanded) row is absent, None or not finite."""
+    for name in names:
+        value = row.get(name)
+        if value is None or not math.isfinite(value):
+            return name
+    return None
+
+
+def required_missing(model, row):
+    """The first required extra feature (missing == "reject_row") this input row lacks, or None. Always None
+    for a format-1 model."""
+    names = _required_names(model)
+    return _first_missing(expand_row(row), names) if names else None
+
+
+def servable(model, rows):
+    """The rows the model can serve: those without a missing required value (see required_missing)."""
+    rows = list(rows)
+    names = _required_names(model)
+    if not names:
+        return rows
+    return [row for row in rows if _first_missing(expand_row(row), names) is None]
+
+
 def check_inputs(model, rows):
     """A model that declares its input kind (format 2) gets every feature it names; a value may be missing only
     where the feature declares it. Core columns are guaranteed by model_inputs itself."""
-    extras = [name for name in model.features if name not in CORE_NAMES]
-    definitions = provider_definitions() if extras else {}
+    required = _required_names(model)
     for row in rows:
         absent = [name for name in model.features if name not in row]
         if absent:
             raise ValueError(f"Model input lacks features: {', '.join(absent)}")
-        for name in extras:
-            definition = definitions.get(name)
-            value = row[name]
-            if definition and definition.missing == "reject_row" and (value is None or not math.isfinite(value)):
-                raise ValueError(f"Model input lacks a required value: {name} of {row.get('complex_id')}")
+        name = _first_missing(row, required)
+        if name:
+            raise ValueError(f"Model input lacks a required value: {name} of {row.get('complex_id')}")
 
 
 def _prepare_rows(model, rows):

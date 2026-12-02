@@ -14,7 +14,7 @@ import psycopg
 
 from districts import DISTRICTS
 from features import horizon_target_ppm, monthly_ppm, target_ppm, valid_trades
-from inference import HORIZONS, forecast_many, indexed_reference_enabled, load_model, model_fingerprint
+from inference import HORIZONS, forecast_many, indexed_reference_enabled, load_model, model_fingerprint, servable
 from model_contract import ALL_HORIZONS
 
 ROOT = Path(__file__).resolve().parent
@@ -58,6 +58,8 @@ def save_snapshots(db, model, fingerprint):
         ORDER BY m.complex_id, m.area_group
     """)
     rows = [row for row in rows if row["complex_id"].split(" ")[1] in codes]
+    # A row without a required value leaves no snapshot; the others are saved.
+    rows = servable(model, rows)
     indexed = indexed_reference_enabled()
     header_values = []
     horizon_values = []

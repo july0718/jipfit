@@ -846,9 +846,6 @@ def publish(db, anchor, macro_path, district):
     with db.cursor() as cur:
         cur.executemany("UPDATE area_groups SET representative_area=%s WHERE complex_id=%s AND area_group=%s",
                         inputs[["representative_area","complex_id","area_group"]].itertuples(index=False,name=None))
-        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS indexed_log_current double precision")
-        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS extra jsonb")
-        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS sequence jsonb")
         columns = inputs.drop(columns="representative_area")
         clean = columns.astype(object).where(columns.notna(), None)
         # Object series: pandas would otherwise turn a missing text into NaN.

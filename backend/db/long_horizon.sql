@@ -5,6 +5,9 @@ DO $$
 BEGIN
     IF to_regclass('model_inputs') IS NOT NULL THEN
         ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS confidence_tier text NOT NULL DEFAULT 'high';
+        ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS indexed_log_current double precision;
+        ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS extra jsonb;
+        ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS sequence jsonb;
     END IF;
 END $$;
 

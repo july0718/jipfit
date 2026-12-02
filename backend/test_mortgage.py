@@ -206,10 +206,6 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIn("\nECOS_API_KEY=\n", (ROOT.parent / ".env.example").read_text(encoding="utf-8"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PublishedMacroFileTests(ProviderCase):
     """The publication reads the rates from the macro file it builds the inputs from."""
 
@@ -296,3 +292,7 @@ class DailyMortgageTests(ProviderCase):
         paths, _ = self.run_day("2026-12-02", {"2026-10": 4.0}, key=None)
         self.assertEqual(self.calls, [])
         self.assertIsNone(mortgage.read_rates(paths[0]))
+
+
+if __name__ == "__main__":
+    unittest.main()

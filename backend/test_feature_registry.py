@@ -82,6 +82,36 @@ class AliasTests(unittest.TestCase):
                     inference.predict_growth(Named("households"), [row])
 
 
+class ServableTests(unittest.TestCase):
+    REQUIRED = {"households": registry.FeatureDef("households", "-", "d", kind="extra", missing="reject_row")}
+
+    @staticmethod
+    def rows(second=None):
+        return [{"complex_id": "A", "log_current": 7.0, "extra": {"households": 10.0}},
+                {"complex_id": "B", "log_current": 7.0, "extra": {"households": second}}]
+
+    def test_servable_drops_only_the_row_missing_a_required_value(self):
+        model = Named("log_current", "households")
+        for second in (None, float("nan"), float("inf")):
+            with self.subTest(second=second), patch.object(inference, "provider_definitions", lambda: self.REQUIRED):
+                rows = self.rows(second)
+                self.assertEqual([row["complex_id"] for row in inference.servable(model, rows)], ["A"])
+                self.assertIsNone(inference.required_missing(model, rows[0]))
+                self.assertEqual(inference.required_missing(model, rows[1]), "households")
+
+    def test_a_complete_row_set_is_served_whole(self):
+        model = Named("log_current", "households")
+        with patch.object(inference, "provider_definitions", lambda: self.REQUIRED):
+            self.assertEqual(len(inference.servable(model, self.rows(20.0))), 2)
+
+    def test_a_format_1_model_serves_every_row(self):
+        model = SimpleNamespace(features=["log_current", "households"])     # No input_kind: format 1.
+        with patch.object(inference, "provider_definitions", lambda: self.REQUIRED):
+            rows = self.rows()
+            self.assertEqual(inference.servable(model, rows), rows)
+            self.assertIsNone(inference.required_missing(model, rows[1]))
+
+
 class CheckExtraTests(unittest.TestCase):
     def refused(self, pattern, frame, declarations):
         with self.assertRaisesRegex(registry.ExtraFeatureError, pattern):
