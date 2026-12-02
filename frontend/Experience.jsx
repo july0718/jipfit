@@ -44,12 +44,23 @@ export function preferencesError(value) {
     ? "최대 예산을 최소 예산 이상으로 입력해 주세요." : "";
 }
 
-export function Entry({districts, onExplore, onAccount}) {
+export function AccountActions({account, onAccount, onLogout, active = false}) {
+  const {profile, busy} = account;
+  return <div className="session-actions" aria-label="계정 메뉴">
+    {profile.username ? <>
+      <span className="session-welcome"><strong title={profile.username}>{profile.username}</strong>님, 반가워요</span>
+      <button type="button" aria-pressed={active} onClick={onAccount}>내 집핏</button>
+      <button type="button" disabled={busy} onClick={onLogout}>로그아웃</button>
+    </> : <button type="button" disabled={busy} onClick={onAccount}>{busy ? "계정 확인 중…" : "로그인 · 회원가입"}</button>}
+  </div>;
+}
+
+export function Entry({districts, onExplore, onAccount, account, onLogout}) {
   const [mode, setMode] = useState("start");
   const [value, setValue] = useState(emptyPreferences);
   const [error, setError] = useState("");
   return <main className="entry-page">
-    <header><Brand/><button type="button" onClick={onAccount}>로그인 · 회원가입</button></header>
+    <header><Brand/><AccountActions account={account} onAccount={onAccount} onLogout={onLogout}/></header>
     <section className="entry-content">
       {mode === "start" ? <>
         <p className="entry-kicker">나에게 맞는 집을 찾는 시작</p>
