@@ -74,14 +74,6 @@ CREATE TABLE IF NOT EXISTS refresh_revision_pending (
     first_seen date NOT NULL,
     last_seen date NOT NULL
 );
-CREATE TABLE IF NOT EXISTS refresh_runs (
-    day date PRIMARY KEY,
-    finished_at timestamptz NOT NULL,
-    added integer NOT NULL,
-    removed integer NOT NULL,
-    forecast_groups integer NOT NULL,
-    slot_start timestamptz
-);
 CREATE TABLE IF NOT EXISTS daily_trade_checkpoints (
     district text NOT NULL, day date NOT NULL, added integer NOT NULL, removed integer NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -354,7 +346,6 @@ BEGIN
             ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT clock_timestamp();
     END IF;
     ALTER TABLE IF EXISTS district_refresh_runs ADD COLUMN IF NOT EXISTS slot_start timestamptz;
-    ALTER TABLE IF EXISTS refresh_runs ADD COLUMN IF NOT EXISTS slot_start timestamptz;
     ALTER TABLE IF EXISTS daily_trade_checkpoints ADD COLUMN IF NOT EXISTS slot_start timestamptz;
     ALTER TABLE IF EXISTS refresh_worker_attempts ADD COLUMN IF NOT EXISTS lease_until timestamptz;
     ALTER TABLE IF EXISTS refresh_worker_attempts ADD COLUMN IF NOT EXISTS claim_token text;

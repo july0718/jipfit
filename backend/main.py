@@ -119,7 +119,7 @@ def complex_detail(complex_id: str = Query(min_length=1)):
                 SELECT exclusive_area, supply_area, units FROM complex_unit_types
                 WHERE complex_id = %s ORDER BY exclusive_area
             """, (complex_id,)).fetchall()]
-        # Every district, 광진구 included, records its successful runs here (refresh_runs is the old 광진구-only copy).
+        # Every district, 광진구 included, records its successful runs here.
         code = next((k for k, v in DISTRICTS.items() if v == complex_id.split(" ")[1]), None)
         detail["last_sync_at"] = db.execute("SELECT max(finished_at) AS ts FROM district_refresh_runs WHERE district=%s",
                                             (code,)).fetchone()["ts"]

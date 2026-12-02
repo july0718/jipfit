@@ -93,9 +93,6 @@ def ensure_schema():
         db.execute((ROOT/"db/forecast_performance.sql").read_text(encoding="utf-8"))
         if (ROOT/"db/long_horizon.sql").is_file():
             db.execute((ROOT/"db/long_horizon.sql").read_text(encoding="utf-8"))
-        db.execute("""CREATE TABLE IF NOT EXISTS refresh_runs (
-            day date PRIMARY KEY, finished_at timestamptz NOT NULL, added integer NOT NULL,
-            removed integer NOT NULL, forecast_groups integer NOT NULL, slot_start timestamptz)""")
     _schema_ready = True
 
 
@@ -1059,11 +1056,6 @@ def refresh(district, temp, *, now=None):
             (district,),
         ).fetchone()
         previous, last_slot = prev_row if prev_row else (None, None)
-        if district == GWANGJIN and previous is None:
-            gw_row = db.execute(
-                "SELECT max(day), max(COALESCE(slot_start, finished_at)) FROM refresh_runs"
-            ).fetchone()
-            previous, last_slot = gw_row if gw_row else (None, None)
         pending_approvals = actionable_months(db, district, today)
         already_ran_slot = last_slot is not None and last_slot >= slot_start
 
@@ -1267,14 +1259,6 @@ def refresh(district, temp, *, now=None):
                 SET added=district_refresh_runs.added + EXCLUDED.added,
                     removed=district_refresh_runs.removed + EXCLUDED.removed
             """, (district, prior_day, prior_added, prior_removed, n, prior_slot))
-            if district == GWANGJIN:
-                db.execute("""
-                    INSERT INTO refresh_runs(day, finished_at, added, removed, forecast_groups, slot_start)
-                    VALUES (%s,clock_timestamp(),%s,%s,%s,%s)
-                    ON CONFLICT (day) DO UPDATE
-                    SET added=refresh_runs.added + EXCLUDED.added,
-                        removed=refresh_runs.removed + EXCLUDED.removed
-                """, (prior_day, prior_added, prior_removed, n, prior_slot))
         if not completed or any(d == today for d, _, _ in pending):
             db.execute("""
                 INSERT INTO district_refresh_runs(district, day, finished_at, added, removed, forecast_groups, slot_start)
@@ -1286,17 +1270,6 @@ def refresh(district, temp, *, now=None):
                     removed=district_refresh_runs.removed + EXCLUDED.removed,
                     forecast_groups=EXCLUDED.forecast_groups
             """, (district, today, today_added, today_removed, n, slot_start))
-            if district == GWANGJIN:
-                db.execute("""
-                    INSERT INTO refresh_runs(day, finished_at, added, removed, forecast_groups, slot_start)
-                    VALUES (%s,clock_timestamp(),%s,%s,%s,%s)
-                    ON CONFLICT (day) DO UPDATE
-                    SET finished_at=clock_timestamp(),
-                        slot_start=GREATEST(COALESCE(refresh_runs.slot_start, EXCLUDED.slot_start), EXCLUDED.slot_start),
-                        added=refresh_runs.added + EXCLUDED.added,
-                        removed=refresh_runs.removed + EXCLUDED.removed,
-                        forecast_groups=EXCLUDED.forecast_groups
-                """, (today, today_added, today_removed, n, slot_start))
         db.execute("DELETE FROM refresh_publish_pending WHERE district=%s AND day<=%s", (district, today))
     print(f"{district} {today}: added={today_added} removed={today_removed} forecast_groups={n}", flush=True)
     if replay_errors:
