@@ -9,7 +9,6 @@ import {
   mapPins,
   stabilizeList,
   districtNames,
-  loadScope,
   districtCenter,
   eligibleForMap,
   fitView,
@@ -116,16 +115,6 @@ test("viewport and zoom cluster behavior stay the same", () => {
   assert.deepEqual(clusterMarkers(points, 15), points);
   assert.deepEqual(clusterMarkers(points, 11, "0")[1].ids, ["1", "2"]);
   assert.deepEqual(districtNames(districts, [37.52, 127.06, 37.56, 127.09]), ["광진구"]);
-});
-
-test("a picked district loads alone until the map moves, then the districts in view load", () => {
-  const wide = [37.4, 126.7, 37.7, 127.2];
-  assert.deepEqual(districtNames(districts, wide), ["광진구", "강서구"]);
-  assert.deepEqual(loadScope(districts, wide, "광진구"), ["광진구"]);
-  assert.deepEqual(loadScope(districts, wide, "강서구"), ["강서구"]);
-  assert.deepEqual(loadScope(districts, wide, null), ["광진구", "강서구"]);
-  assert.deepEqual(loadScope(districts, null, null), ["광진구"]);
-  assert.deepEqual(loadScope([], wide, "광진구"), []);
 });
 
 test("district navigation never falls back to City Hall while another ward is loading", () => {

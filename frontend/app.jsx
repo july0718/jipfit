@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 
 import { districtOf, inBatches, invalidateHomesCache, readDistricts, readHomes } from "./staticData";
-import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, groupComplexes, insideBounds, loadScope,
+import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, districtNames, groupComplexes, insideBounds,
   positionedComplexes, stabilizeList } from "./mapData";
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
@@ -50,8 +50,6 @@ function App() {
   const [mapView, setMapView] = useState(null);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [region, setRegion] = useState({district: "광진구", dong: ""});
-  // The only district that loads until the user moves the map (first view, picked district or dong).
-  const [pinned, setPinned] = useState("광진구");
   const [selection, setSelection] = useState(null);
   const [panel, setPanel] = useState({view: "list", open: true, sheet: "peek"});
   const [sort, setSort] = useState("count");
@@ -70,7 +68,6 @@ function App() {
   const map = useRef(null);
   const request = useRef(0);
   const heldRegion = useRef(null);
-  const heldView = useRef(null);
   const navState = useRef(null);
   navState.current = {compareOpen, performanceOpen, selection, view: panel.view};
 
@@ -124,30 +121,19 @@ function App() {
   // The first view is the whole of Gwangjin.
   const fitted = useRef(false);
   useEffect(() => {
-    if (fitted.current || !districts.length) return;
-    fitted.current = true;
     const start = districts.find(d => d.name === "광진구");
-    if (!start?.bounds) {
-      setPinned(null);
-      return;
-    }
-    heldRegion.current = boundsCenter(start.bounds);
-    heldView.current = mapView;
+    if (fitted.current || !start?.bounds) return;
+    fitted.current = true;
     map.current?.fitBounds(start.bounds, DISTRICT_ZOOM + 1);
   }, [districts]);
 
-  // The search bar names the district at the map center; moving the map (or zooming out to the district view)
-  // drops the picked dong and lets the neighboring districts load.
+  // The search bar names the district at the map center; moving the map drops the picked dong.
   useEffect(() => {
     if (!mapView) return;
     const held = heldRegion.current;
-    // The view the hold was set in is the one before the requested move, not a move by the user.
-    if (held && mapView === heldView.current) return;
-    if (held && mapView.zoom > DISTRICT_ZOOM && Math.abs(mapView.center[0] - held[0]) < REGION_HOLD &&
+    if (held && Math.abs(mapView.center[0] - held[0]) < REGION_HOLD &&
         Math.abs(mapView.center[1] - held[1]) < REGION_HOLD) return;
     heldRegion.current = null;
-    // Before the first fit the default map view must not release Gwangjin.
-    if (fitted.current) setPinned(null);
     const district = districtAt(districts, ...mapView.center);
     if (district) setRegion(previous => previous.district === district && !previous.dong
       ? previous : {district, dong: ""});
@@ -155,9 +141,7 @@ function App() {
 
   function moveTo(district, dong, bounds, maxZoom) {
     heldRegion.current = boundsCenter(bounds);
-    heldView.current = mapView;
     setRegion({district, dong});
-    setPinned(district);
     map.current?.fitBounds(bounds, DISTRICT_ZOOM + 1, maxZoom);
   }
   const pickDistrict = name => {
@@ -176,7 +160,7 @@ function App() {
   }
 
   const zoomedOut = Boolean(mapView) && mapView.zoom <= DISTRICT_ZOOM;
-  const scope = zoomedOut ? [] : loadScope(districts, mapView?.bounds, pinned);
+  const scope = zoomedOut ? [] : districtNames(districts, mapView?.bounds);
   const scopeKey = scope.join("|");
   const selectedDistrict = selection ? districtOf(selection.complexId) : "";
   const wantedKey = [...new Set([...scope, selectedDistrict].filter(Boolean))].join("|");
