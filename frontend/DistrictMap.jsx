@@ -98,6 +98,9 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   const viewRef = useRef(view);
   viewRef.current = view;
   const target = useRef(null);
+  // A move requested while the map box has no size (hidden behind the start screen) is applied again once it has one;
+  // otherwise the fit is computed for a 0×0 map and opens at the widest zoom.
+  const pending = useRef(null);
   const props = useRef(null);
   props.current = {complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, onSelect, onViewport};
 
@@ -122,6 +125,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   }
   function move(next) {
     target.current = next;
+    pending.current = box.current?.clientWidth && box.current?.clientHeight ? null : next;
     const width = box.current?.clientWidth || 800, height = box.current?.clientHeight || 600;
     if (next.bounds) {
       const fitted = fitView(next.bounds, width, height);
@@ -237,6 +241,11 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   useEffect(() => {
     if (!instance.current || !size[0] || !size[1]) return;
     instance.current.setSize(new window.naver.maps.Size(size[0], size[1]));
+    if (pending.current) {
+      const next = pending.current;
+      pending.current = null;
+      apply(instance.current, next);
+    }
     redraw.current?.();
   }, [size, maps]);
 
