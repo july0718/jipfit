@@ -297,10 +297,13 @@ class StoredExtraTests(DatabaseCase):
             cid = f"서울특별시 광진구 구의동|{number}|단지"
             self.home(cid)
             self.model_input(cid, "2026-11")
+        self.db.execute("ALTER TABLE model_inputs DROP COLUMN extra")
         with patch.object(promote_model, "load_providers", lambda: [provider]), self.connect() as db:
             with self.assertRaisesRegex(ValueError, "no extra column"):
                 promote_model.check_operational_features(db, ["households"], "2026-11")
             self.db.execute("ALTER TABLE model_inputs ADD COLUMN extra jsonb")
+            with self.assertRaisesRegex(ValueError, "values in 0 of 2"):
+                promote_model.check_operational_features(db, ["households"], "2026-11")
             self.db.execute("""UPDATE model_inputs SET extra='{"households": 5}'
                 WHERE complex_id LIKE '%%|1|%%'""", ())
             with self.assertRaisesRegex(ValueError, "values in 1 of 2"):
