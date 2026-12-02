@@ -192,12 +192,17 @@ def profile(db, user):
     """, (user["id"],)).fetchall()
     notes = db.execute("SELECT complex_id,note FROM complex_notes WHERE user_id=%s ORDER BY complex_id",
                        (user["id"],)).fetchall()
+    preference = db.execute("SELECT preferences FROM user_preferences WHERE user_id=%s", (user["id"],)).fetchone()
+    lists = db.execute("SELECT id,name,items,months FROM saved_comparison_lists WHERE user_id=%s ORDER BY id DESC",
+                       (user["id"],)).fetchall()
     return {
         "username": user["username"],
         "email": user.get("email"),
         "favorites": rows,
         "comparisons": comparisons,
         "notes": notes,
+        "preferences": preference["preferences"] if preference else {},
+        "comparison_lists": lists,
     }
 
 

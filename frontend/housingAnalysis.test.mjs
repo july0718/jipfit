@@ -18,6 +18,22 @@ test("no condition keeps the same complex object", () => {
   assert.equal(match({}), complex);
 });
 
+test("custom budgets use eok inputs against manwon prices and include both boundaries", () => {
+  assert.deepEqual(match({priceMin: "15.25", priceMax: "21"}).groups, [small, large]);
+  assert.deepEqual(match({priceMin: "15.25", priceMax: "15.25"}).groups, [small]);
+  assert.equal(match({priceMax: "15.2"}), null);
+  assert.deepEqual(match({priceMin: "21"}).groups, [large]);
+  assert.equal(match({priceMax: "0"}), null);
+});
+
+test("budget removal keeps area filters and budget requires a known price", () => {
+  const filters={...EMPTY_FILTERS, exclusiveBands: ["e60"], priceMin: "15", priceMax: "16"};
+  const cleared=activeFilters(filters).find(chip => chip.key === "budget").clear(filters);
+  assert.deepEqual(cleared.exclusiveBands, ["e60"]);
+  assert.equal(cleared.priceMin, "");assert.equal(cleared.priceMax, "");
+  assert.equal(match({priceMin: "0"}, {groups: [{...small, marker_price_manwon: null}]}), null);
+});
+
 test("chips on one line are alternatives and different lines must hold for the same area group", () => {
   assert.deepEqual(match({priceBands: ["from20"]}).groups, [large]);
   assert.equal(match({priceBands: ["from15", "from20"]}), complex);

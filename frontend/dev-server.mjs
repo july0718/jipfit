@@ -4,13 +4,17 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { previewAccount } from "./preview-accounts.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 5174);
 const origin = process.env.API_ORIGIN || "http://127.0.0.1:8000";
 const mock = process.env.MOCK === "long";
-const files = {"/": "index.html", "/style.css": "style.css", "/config.js": "config.js", "/app.js": "dist/app.js"};
-const types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json"};
+const localPreview = process.env.LOCAL_PREVIEW === "1";
+const previewNames = new Map();
+const files = {"/": "index.html", "/style.css": "style.css", "/config.js": "config.js", "/app.js": "dist/app.js", "/jipfit-mark.png": "jipfit-mark.png"};
+const types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".png": "image/png"};
 const LONG = [24, 36, 48, 60];
 
 const grow = (yearly, months) => ((1 + yearly / 100) ** (months / 12) - 1) * 100;
@@ -40,9 +44,15 @@ const mockRows = rows => rows.map(row => row.returns?.["12"] == null ? row : {..
   returns: {...row.returns, ...Object.fromEntries(LONG.map(m => [String(m), grow(row.returns["12"], m)]))}});
 
 async function proxy(request, response, url) {
+  if (localPreview && url.pathname.startsWith("/api/account"))
+    return previewAccount(request, response, url.pathname, previewNames);
+  if (localPreview && request.method !== "GET") {
+    response.writeHead(405, {"Content-Type": "application/json"});
+    return response.end(JSON.stringify({detail: "화면 확인 모드에서는 운영 데이터를 변경하지 않습니다."}));
+  }
   const headers = {};
   for (const name of ["accept", "content-type", "cookie", "x-jipfit-action"]) {
-    if (request.headers[name]) headers[name] = request.headers[name];
+    if (request.headers[name] && !(localPreview && name === "cookie")) headers[name] = request.headers[name];
   }
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -51,6 +61,9 @@ async function proxy(request, response, url) {
     body: chunks.length ? Buffer.concat(chunks) : undefined
   });
   let body = Buffer.from(await answer.arrayBuffer());
+  if (localPreview && answer.ok && url.pathname === "/api/complexes") {
+    try {for (const row of JSON.parse(body)) previewNames.set(row.complex_id, {name: row.name, address: row.address});} catch { /* Preserve the API response. */ }
+  }
   const rewrite = mock && answer.ok &&
     {"/api/predict": mockForecast, "/api/complexes": mockRows}[url.pathname];
   if (rewrite) body = Buffer.from(JSON.stringify(rewrite(JSON.parse(body))));
@@ -75,11 +88,13 @@ createServer(async (request, response) => {
     if (url.pathname.startsWith("/api/")) return await proxy(request, response, url);
     const path = localPath(url.pathname);
     // Files are read on every request, so a new build shows up on reload.
-    const body = path && await readFile(path).catch(() => null);
+    let body = path && await readFile(path).catch(() => null);
     if (!body) {
       response.writeHead(404, {"Content-Type": "text/plain; charset=utf-8"});
       return response.end("Not found");
     }
+    if (localPreview && url.pathname === "/config.js") body = Buffer.concat([body,
+      Buffer.from('\nwindow.JIPFIT_LOCAL_PREVIEW=true;document.documentElement.classList.add("local-preview");\n')]);
     response.writeHead(200, {"Content-Type": (types[extname(path)] || "application/octet-stream") + "; charset=utf-8",
       "Cache-Control": "no-store"});
     response.end(body);
@@ -88,4 +103,9 @@ createServer(async (request, response) => {
     response.writeHead(502, {"Content-Type": "application/json; charset=utf-8"});
     response.end(JSON.stringify({detail: "확인 서버가 API에 연결하지 못했습니다."}));
   }
-}).listen(port, "0.0.0.0", () => console.log("http://localhost:" + port + " -> " + origin + (mock ? " (MOCK=long)" : "")));
+}).listen(port, localPreview ? "127.0.0.1" : "0.0.0.0", () => {
+  const url = "http://localhost:" + port;
+  console.log(url + " -> " + origin + (localPreview ? " (local test accounts)" : mock ? " (MOCK=long)" : ""));
+  if (localPreview) console.log("테스트 로그인: preview_user / preview-only-2026. 운영 계정은 사용하지 마세요.");
+  if (process.env.OPEN_PREVIEW === "1") spawn("/usr/bin/open", [url], {stdio: "ignore"}).on("error", console.error);
+}).on("error", error => {console.error("미리보기 실행 실패:", error.message); process.exitCode = 1;});

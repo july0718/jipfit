@@ -20,7 +20,8 @@ export function sortComplexes(items, sort, horizon) {
 }
 
 function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, sort, setSort, horizon, horizons,
-  setHorizon, showBadges, setShowBadges, selectedId, onSelect, onHover }) {
+  setHorizon, showBadges, setShowBadges, selectedId, onSelect, onHover,
+  compared, onToggleCompare, favoriteOf, onToggleFavorite }) {
   return <section className="complex-list" aria-label="단지 목록">
     <div className="list-head">
       <div className="list-head-row">
@@ -56,6 +57,12 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
               : horizonLabel(horizon) + " " + formatChange(c.marker.returns[horizon])}</>}</span>
           {c.marker.confidence_tier === "medium" && <span className="confidence-badge">최근 거래 적음 · 참고용</span>}
         </button>
+        <div className="list-home-actions">
+          <button type="button" aria-pressed={favoriteOf(c.marker)} onClick={() => onToggleFavorite(c.marker)}>
+            {favoriteOf(c.marker) ? "♥ 관심 단지" : "♡ 관심 저장"}</button>
+          <button type="button" aria-pressed={compared.some(row => row.complex_id === c.complex_id)} onClick={() => onToggleCompare(c.marker)}>
+            {compared.some(row => row.complex_id === c.complex_id) ? "✓ 비교에서 빼기" : "＋ 비교에 담기"}</button>
+        </div>
       </li>)}</ul>
       {items.length > shown && <button type="button" className="list-more" onClick={onMore}>
         더 보기 ({shown}/{items.length})</button>}

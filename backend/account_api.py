@@ -1,4 +1,5 @@
 import re
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
@@ -7,6 +8,7 @@ import account_mail
 import accounts
 from database import connect
 from model_contract import ALL_HORIZONS
+from psycopg.types.json import Jsonb
 
 router = APIRouter(prefix="/api/account")
 
@@ -287,6 +289,82 @@ def member(db, request):
     if not user:
         raise HTTPException(401, "다시 로그인해 주세요.")
     return user
+
+
+DISTRICTS = {"강남구", "강동구", "강북구", "강서구", "관악구", "광진구", "구로구", "금천구", "노원구",
+             "도봉구", "동대문구", "동작구", "마포구", "서대문구", "서초구", "성동구", "성북구", "송파구",
+             "양천구", "영등포구", "용산구", "은평구", "종로구", "중구", "중랑구"}
+
+
+class Preferences(BaseModel):
+    purpose: Literal["", "실거주", "투자 참고", "아직 미정"] = ""
+    district: str = ""
+    size: Literal["", "small", "medium", "large"] = ""
+    price_min: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
+    price_max: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
+
+    @field_validator("district")
+    @classmethod
+    def district_name(cls, value):
+        if value and value not in DISTRICTS:
+            raise ValueError("서울 지역을 선택해 주세요.")
+        return value
+
+
+@router.post("/preferences", dependencies=[Depends(require_action)])
+def save_preferences(body: Preferences, request: Request):
+    if body.price_min is not None and body.price_max is not None and body.price_min > body.price_max:
+        raise HTTPException(422, "최대 예산을 최소 예산 이상으로 입력해 주세요.")
+    values = body.model_dump()
+    with connect() as db:
+        user = member(db, request)
+        if any(value not in (None, "") for value in values.values()):
+            db.execute("""INSERT INTO user_preferences(user_id,preferences) VALUES (%s,%s)
+                          ON CONFLICT (user_id) DO UPDATE SET preferences=excluded.preferences""",
+                       (user["id"], Jsonb(values)))
+        else:
+            db.execute("DELETE FROM user_preferences WHERE user_id=%s", (user["id"],))
+        return accounts.profile(db, user)
+
+
+class ComparisonItem(BaseModel):
+    complex_id: str = Field(min_length=1, max_length=512)
+    area_group: int = Field(gt=0)
+
+
+class ComparisonList(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    items: list[ComparisonItem] = Field(min_length=2, max_length=4)
+    months: int
+
+
+class DeleteComparisonList(BaseModel):
+    id: int = Field(gt=0)
+
+
+@router.post("/comparison-list", dependencies=[Depends(require_action)])
+def save_comparison_list(body: ComparisonList, request: Request):
+    if body.months not in ALL_HORIZONS or len({item.complex_id for item in body.items}) != len(body.items):
+        raise HTTPException(422, "서로 다른 2~4개 단지와 전망 기간을 선택해 주세요.")
+    if not body.name.strip():
+        raise HTTPException(422, "비교 목록 이름을 입력해 주세요.")
+    with connect() as db:
+        user = member(db, request)
+        for item in body.items:
+            if not db.execute("SELECT 1 FROM area_groups WHERE complex_id=%s AND area_group=%s",
+                              (item.complex_id, item.area_group)).fetchone():
+                raise HTTPException(404, "등록되지 않은 단지·면적군입니다.")
+        db.execute("INSERT INTO saved_comparison_lists(user_id,name,items,months) VALUES (%s,%s,%s,%s)",
+                   (user["id"], body.name.strip(), Jsonb([item.model_dump() for item in body.items]), body.months))
+        return accounts.profile(db, user)
+
+
+@router.post("/comparison-list/delete", dependencies=[Depends(require_action)])
+def delete_comparison_list(body: DeleteComparisonList, request: Request):
+    with connect() as db:
+        user = member(db, request)
+        db.execute("DELETE FROM saved_comparison_lists WHERE id=%s AND user_id=%s", (body.id, user["id"]))
+        return accounts.profile(db, user)
 
 
 @router.post("/comparison", dependencies=[Depends(require_action)])

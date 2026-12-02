@@ -1,6 +1,6 @@
 /* --accent is the one color to change for the brand; red and blue are kept for price changes. */
 :root {
-  --accent:#087e74; --accent-soft:#e6f4f1; --ink:#172f2b; --muted:#51645e; --line:#dde5e1;
+  --accent:#187451; --accent-soft:#eff7f1; --ink:#172f2b; --muted:#51645e; --line:#dde5e1;
   --paper:#fff; --soft:#f5f6f2; --up:#c8283a; --down:#1d5fc4; --warn:#944135; --panel-width:400px;
 }
 * { box-sizing: border-box; }
@@ -304,3 +304,82 @@ thead th { color:var(--muted); font-size:12px; }
   .side-panel.sheet-full { flex:0 0 88vh; height:88vh; }
   .side-panel.closed { height:32vh; }
 }
+
+/* Entry and member flows share the product's green identity. */
+.jipfit-brand {display:inline-flex;align-items:center;gap:9px;flex:none;color:var(--accent);font-size:22px;font-weight:800;border:0;background:transparent;padding:0;white-space:nowrap;}
+.jipfit-brand img {border-radius:50%;object-fit:contain;flex:none;}
+.jipfit-brand small {font-size:12px;font-weight:400;}
+.entry-page {min-height:100dvh;background:var(--paper);overflow:auto;}
+.entry-page > header,.entry-page > footer {padding:22px max(24px,calc((100% - 1040px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);}
+.entry-page > footer {border-top:1px solid var(--line);border-bottom:0;color:var(--muted);font-size:12px;}
+.entry-content {max-width:1000px;margin:0 auto;padding:48px 32px 60px;}
+.entry-content h1 {font-size:38px;line-height:1.4;letter-spacing:-1.3px;margin:0;}
+.entry-kicker {color:var(--accent);font-size:13px;font-weight:700;margin:0 0 12px;}
+.entry-choices {display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:32px;}
+.entry-choices > button {text-align:left;padding:28px;display:flex;flex-direction:column;align-items:flex-start;gap:18px;border:1px solid var(--line);border-radius:18px;}
+.entry-choices > button:hover {border-color:var(--accent);background:var(--accent-soft);}
+.entry-choice-symbol {background:var(--accent-soft);color:var(--accent);border-radius:12px;padding:6px 15px;font-size:26px;}
+.entry-choices strong {font-size:23px;line-height:1.5;letter-spacing:-.7px;}
+.entry-choices span:not(.entry-choice-symbol) {color:var(--muted);font-size:14px;flex:1;}
+.entry-choices b {color:var(--accent);font-size:14px;}
+.entry-guest {font-size:13px;margin-top:26px;}
+.entry-fields {display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:24px 0;}
+.entry-fields label {display:flex;flex-direction:column;gap:7px;min-width:0;}
+.entry-fields input,.entry-fields select {width:100%;min-height:46px;min-width:0;font-size:16px;}
+.entry-actions {display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px;}
+.entry-actions > span {color:var(--muted);font-size:13px;}
+.primary-button {background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;padding:11px 20px;min-height:44px;}
+.list-home-actions {display:flex;gap:8px;padding:0 10px 14px;}
+.list-home-actions button {flex:1;font-size:12px;min-height:38px;}
+.list-home-actions button[aria-pressed=true] {color:var(--accent);background:var(--accent-soft);border-color:var(--accent);}
+.compare-tray {position:absolute;left:12px;right:12px;bottom:16px;z-index:1000;background:var(--paper);padding:14px 18px;border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 16px #172f2b26;max-width:800px;margin:0 auto;}
+.compare-tray-heading,.compare-tray-actions {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
+.compare-tray-heading span {font-size:12px;color:var(--accent);margin-left:8px;}
+.compare-tray-heading > button {border:0;font-size:12px;}
+.compare-tray-items {display:flex;gap:7px;flex-wrap:wrap;margin:10px 0;}
+.compare-tray-items > span {display:flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;}
+.compare-tray-items button {border:0;padding:4px 8px;min-width:30px;}
+.compare-differences {display:flex;align-items:center;gap:8px;margin:16px 0;}
+.comparison-save {display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:22px;border-top:1px solid var(--line);padding-top:20px;}
+.comparison-save label {display:grid;gap:6px;flex:1;min-width:160px;}
+.comparison-save input {min-height:44px;width:100%;}
+.comparison-save > small,.comparison-save > p {flex-basis:100%;}
+.forecast-periods {display:flex;gap:7px;flex-wrap:wrap;margin:14px 0;}
+.forecast-periods button[aria-pressed=true] {background:var(--accent);color:#fff;border-color:var(--accent);}
+.forecast-summary {display:flex;flex-direction:column;gap:8px;background:var(--accent-soft);border-radius:12px;padding:18px;}
+.forecast-summary > span {font-size:13px;}
+.forecast-summary strong {font-size:25px;color:var(--accent);}
+.forecast-summary small {font-size:12px;}
+.forecast-explanation,.forecast-all-periods {margin-top:16px;font-size:13px;}
+.forecast-explanation summary,.forecast-all-periods summary {min-height:36px;padding:6px 0;cursor:pointer;}
+.forecast-caveat,.chart-context {font-size:12px;}
+.preference-purpose {border:0;padding:0;margin:18px 0;min-width:0;}
+.preference-purpose > div {display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
+.preference-purpose label {display:flex;align-items:center;gap:7px;border:1px solid var(--line);padding:9px;border-radius:8px;}
+.preference-purpose label:has(input:checked) {background:var(--accent-soft);border-color:var(--accent);}
+.preference-purpose input {accent-color:var(--accent);}
+.member-preferences {padding:14px;background:var(--accent-soft);border-radius:12px;margin:18px 0;}
+.member-preferences .entry-fields {grid-template-columns:1fr;gap:12px;}
+.account-preference-actions {display:flex;gap:8px;flex-wrap:wrap;}
+.saved-comparison strong,.saved-comparison > small {display:block;margin:5px 0;}
+@media(max-width:767px) {
+  .entry-page > header {padding:18px 20px;flex-wrap:wrap;}
+  .entry-content {padding:30px 20px 40px;}
+  .entry-content h1 {font-size:29px;}
+  .entry-choices {grid-template-columns:1fr;gap:14px;}
+  .entry-choices > button {padding:22px;}
+  .entry-choices strong {font-size:21px;}
+  .entry-fields {grid-template-columns:1fr;}
+  .compare-tray {padding:10px;bottom:8px;left:8px;right:8px;}
+  .compare-tray-items {max-height:96px;overflow:auto;}
+  .compare-tray-actions > button {flex:1;}
+  .compare-tray-actions small {display:none;}
+  .panel-head .jipfit-brand small {display:none;}
+  .panel-head .jipfit-brand img {width:30px;height:30px;}
+  .panel-head .jipfit-brand {font-size:20px;gap:6px;}
+}
+@media(pointer:coarse) {.list-home-actions button,.forecast-periods button,.compare-tray-items button {min-height:44px;}}
+.local-preview #root {display:flex;flex-direction:column;height:100dvh;}
+.local-preview .app {height:auto;flex:1;min-height:0;}
+.local-preview .entry-page {min-height:0;flex:1;}
+.local-preview-banner {flex:none;padding:10px 18px;background:#fff3d6;color:#60481b;font-size:12px;line-height:1.6;}

@@ -6,7 +6,9 @@ const methods = {
   "/api/account/find-username": "POST", "/api/account/send-reset-code": "POST",
   "/api/account/reset-password": "POST", "/api/account/change-password": "POST",
   "/api/account/comparison": "POST", "/api/account/note": "POST", "/api/account/seen": "POST",
-  "/api/account/logout": "POST", "/api/account/favorite": "POST"
+  "/api/account/logout": "POST", "/api/account/favorite": "POST",
+  "/api/account/preferences": "POST", "/api/account/comparison-list": "POST",
+  "/api/account/comparison-list/delete": "POST"
 };
 
 export default {

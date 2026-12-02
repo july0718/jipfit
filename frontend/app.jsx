@@ -11,6 +11,8 @@ import ComplexDetail from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
+import { Brand, Entry, CompareTray, preferenceFilters } from "./Experience";
+import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
 import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
 import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
@@ -21,7 +23,7 @@ const LIST_STEP = 100;
 const REFRESH_MS = 5 * 60 * 1000;
 // A picked region keeps its name while the map center stays this close (degrees) to where it was sent.
 const REGION_HOLD = 0.003;
-const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "관심·알림"};
+const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "내 집핏"};
 
 // Rows of every district requested so far; staticData.js keeps the five-minute cache.
 function useDistrictStore() {
@@ -43,6 +45,8 @@ function useDistrictStore() {
 }
 
 function App() {
+  const [entryScreen, setEntryScreen] = useState(true);
+  const [conditionScope, setConditionScope] = useState(null);
   const [districts, setDistricts] = useState([]);
   const [attempt, setAttempt] = useState(0);
   const [listError, setListError] = useState("");
@@ -53,7 +57,7 @@ function App() {
   const [selection, setSelection] = useState(null);
   const [panel, setPanel] = useState({view: "list", open: true, sheet: "peek"});
   const [sort, setSort] = useState("count");
-  const [horizon, setHorizon] = useState(6);
+  const [horizon, setHorizon] = useState(12);
   const [showBadges, setShowBadges] = useState(false);
   const [shown, setShown] = useState(LIST_STEP);
   const [hovered, setHovered] = useState(null);
@@ -65,6 +69,12 @@ function App() {
   const [noteOpen, setNoteOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const account = useAccount();
+  const pendingAccountAction = useRef(null);
+  const previousUsername = useRef(null);
+  useEffect(() => {
+    if (previousUsername.current && !account.profile.username) pendingAccountAction.current = null;
+    previousUsername.current = account.profile.username;
+  }, [account.profile.username]);
   const map = useRef(null);
   const request = useRef(0);
   const heldRegion = useRef(null);
@@ -145,10 +155,12 @@ function App() {
     map.current?.fitBounds(bounds, DISTRICT_ZOOM + 1, maxZoom);
   }
   const pickDistrict = name => {
+    if (conditionScope !== null) setConditionScope(name);
     const bounds = districts.find(d => d.name === name)?.bounds;
     if (bounds) moveTo(name, "", bounds);
   };
   async function pickDong(district, dong) {
+    setConditionScope(null);
     try {
       const complexes = positionedComplexes(groupComplexes(await load(district)))
         .filter(c => dongOf(c.complex_id) === dong);
@@ -159,8 +171,9 @@ function App() {
     }
   }
 
-  const zoomedOut = Boolean(mapView) && mapView.zoom <= DISTRICT_ZOOM;
-  const scope = zoomedOut ? [] : districtNames(districts, mapView?.bounds);
+  const zoomedOut = conditionScope === null && Boolean(mapView) && mapView.zoom <= DISTRICT_ZOOM;
+  const scope = conditionScope !== null ? (conditionScope ? [conditionScope] : districts.map(d => d.name))
+    : zoomedOut ? [] : districtNames(districts, mapView?.bounds);
   const scopeKey = scope.join("|");
   const selectedDistrict = selection ? districtOf(selection.complexId) : "";
   const wantedKey = [...new Set([...scope, selectedDistrict].filter(Boolean))].join("|");
@@ -194,13 +207,13 @@ function App() {
     .filter(complex => complex?.marker), [scopeKey, complexesOf, filters]);
   const listOrder = useRef({key: "", ids: []});
   const listed = useMemo(() => {
-    const inView = mapView ? mapped.filter(c => insideBounds(c, mapView.bounds)) : mapped;
+    const inView = mapView && conditionScope === null ? mapped.filter(c => insideBounds(c, mapView.bounds)) : mapped;
     const key = JSON.stringify([sort, horizon, filters]);
     const prevIds = listOrder.current.key === key ? listOrder.current.ids : [];
     const next = stabilizeList(inView, prevIds, list => sortComplexes(list, sort, horizon), listLoading);
     listOrder.current = {key, ids: next.map(c => c.complex_id)};
     return next;
-  }, [mapped, mapView, sort, horizon, filters, listLoading]);
+  }, [mapped, mapView, conditionScope, sort, horizon, filters, listLoading]);
   const horizons = useMemo(() => [...new Set(mapped.flatMap(c => c.groups.flatMap(g =>
     Object.keys(g.returns || {}).map(Number))))].sort((a, b) => a - b), [mapped]);
   useEffect(() => {
@@ -264,15 +277,31 @@ function App() {
   const favorite = Boolean(account.profile.username && home &&
     account.profile.favorites.some(f => f.complex_id === home.complex_id && f.area_group === home.area_group));
   const currentNote = home ? (account.profile.notes || []).find(n => n.complex_id === home.complex_id)?.note || "" : "";
-  const requireLogin = () => {
-    account.setNotice("로그인 후 이용할 수 있습니다.");
-    setNotice("로그인 후 이용할 수 있습니다.");
+  const requireLogin = action => {
+    pendingAccountAction.current = action || null;
+    account.setNotice("로그인 후 저장을 이어갈 수 있어요. 고른 후보는 그대로 유지됩니다.");
+    setNotice("탐색과 비교는 비회원도 이용할 수 있어요. 저장하려면 로그인해 주세요.");
     showView("account");
   };
-  const toggleFavorite = () => {
-    if (!account.profile.username) return requireLogin();
-    if (!home) return;
-    account.submit("/favorite", {complex_id: home.complex_id, area_group: home.area_group, save: !favorite});
+  useEffect(() => {
+    const action = pendingAccountAction.current;
+    if (!account.profile.username || account.busy || account.onboarding || !action) return;
+    pendingAccountAction.current = null;
+    if (action.compare) {
+      const compatible = comparisonRequest(action.body.items, action.body.months, action.body.name, account.profile);
+      if (!compatible) {setNotice("현재는 두 단지 조합을 저장할 수 있어요. 4개 후보 비교는 계속 이용할 수 있어요."); openCompare(); return;}
+      Object.assign(action, compatible);
+    }
+    account.submit(action.path, action.body).then(ok => {
+      if (ok) {setNotice("선택한 항목을 저장했어요."); if (action.compare) openCompare();}
+    });
+  }, [account.profile.username, account.busy, account.onboarding]);
+  const favoriteOf = row => Boolean(account.profile.favorites.some(f => f.complex_id === row.complex_id && f.area_group === row.area_group));
+  const toggleFavorite = (row = home) => {
+    if (!row) return;
+    const action = {path: "/favorite", body: {complex_id: row.complex_id, area_group: row.area_group, save: !favoriteOf(row)}};
+    if (!account.profile.username) return requireLogin(action);
+    account.submit(action.path, action.body).then(ok => {if (ok) setNotice(action.body.save ? "관심 단지에 저장했어요." : "관심 단지에서 해제했어요.");});
   };
   const toggleNote = () => {
     if (!account.profile.username) return requireLogin();
@@ -283,8 +312,9 @@ function App() {
     setNotice(item.name + "을 비교에서 뺐습니다.");
   };
   function toggleCompared(row) {
-    if (saved?.area_group === row.area_group) return removeCompared(row);
-    if (saved) setCompared(previous => previous.map(c => c.complex_id === row.complex_id ? row : c));
+    const existing = compared.find(c => c.complex_id === row.complex_id);
+    if (existing?.area_group === row.area_group) return removeCompared(row);
+    if (existing) setCompared(previous => previous.map(c => c.complex_id === row.complex_id ? row : c));
     else if (compared.length < MAX_COMPARED) setCompared(previous => [...previous, row]);
     else return setNotice("최대 네 단지를 비교합니다. 비교 창에서 한 단지를 빼 주세요.");
     setNotice(row.name + " " + groupPyeongLabel(row) + "을 비교에 담았습니다.");
@@ -307,12 +337,39 @@ function App() {
   }, [openCompare]);
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
+  function explore(preferences) {
+    setEntryScreen(false);
+    setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
+    setConditionScope(preferences ? preferences.district : null);
+    showView("list");
+    if (preferences?.district) pickDistrict(preferences.district);
+    else if (preferences && districts.some(d => d.bounds)) {
+      const bounds = districts.filter(d => d.bounds).map(d => d.bounds);
+      map.current?.fitBounds([Math.min(...bounds.map(b => b[0])), Math.min(...bounds.map(b => b[1])),
+        Math.max(...bounds.map(b => b[2])), Math.max(...bounds.map(b => b[3]))], DISTRICT_ZOOM);
+    }
+  }
+  async function saveComparison(name) {
+    const action = {path: "/comparison-list", body: {name, months: horizon,
+      items: compared.map(({complex_id, area_group}) => ({complex_id, area_group}))}, compare: true};
+    if (!account.profile.username) {
+      closeCompare(); requireLogin(action); return false;
+    }
+    const compatible = comparisonRequest(compared, horizon, name, account.profile);
+    if (!compatible) {setNotice("현재는 두 단지 조합을 저장할 수 있어요."); return false;}
+    const ok = await account.submit(compatible.path, compatible.body);
+    if (ok) setNotice("비교 목록을 저장했어요. 내 집핏에서 다시 열 수 있어요.");
+    return ok;
+  }
 
-  return <div className="app">
+  return <>{window.JIPFIT_LOCAL_PREVIEW && <div className="local-preview-banner" role="status">
+    <strong>로컬 화면 확인 모드</strong> · 거래·예측은 공개 서비스에서 조회하며 계정 저장은 이 실행 중에만 유지됩니다.<br/>
+    테스트 로그인: <b>preview_user / preview-only-2026</b> · 가입 인증번호: <b>123456</b> · 실제 개인정보는 입력하지 마세요.
+  </div>}<div className="app" hidden={entryScreen}>
     <aside className={"side-panel sheet-" + panel.sheet + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
         <div className="panel-head">
-          <span className="brand">집핏</span>
+          <Brand onClick={() => setEntryScreen(true)}/>
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
           <button type="button" className="sheet-toggle"
@@ -325,13 +382,16 @@ function App() {
         </div>
         <div className="panel-body">
           <div className={paneClass("list")}>
+            {conditionScope !== null && <p className="list-note" role="status">{conditionScope || "서울 전체"} 조건 검색 결과
+              <button type="button" onClick={() => setConditionScope(null)}>지도 범위로 보기</button></p>}
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
             <ComplexList items={listed} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
               zoomedOut={zoomedOut} loading={listLoading}
               error={listError} retry={() => setAttempt(n => n + 1)} sort={sort} setSort={setSort}
               horizon={horizon} horizons={horizons} setHorizon={setHorizon}
               showBadges={showBadges} setShowBadges={setShowBadges} selectedId={selection?.complexId}
-              onSelect={selectComplex} onHover={setHovered}/>
+              onSelect={selectComplex} onHover={setHovered} compared={compared} onToggleCompare={toggleCompared}
+              favoriteOf={favoriteOf} onToggleFavorite={toggleFavorite}/>
           </div>
           {selection && <div key={selection.complexId} className={paneClass("detail")}>
             {home ? <ComplexDetail complex={selectedComplex} home={home} onBack={closeDetail}
@@ -339,7 +399,7 @@ function App() {
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
                 showFacilities={showFacilities} setShowFacilities={setShowFacilities}
                 report={report} onOpenPerformance={openPerformance}
-                favorite={favorite} onToggleFavorite={toggleFavorite}
+                favorite={favorite} onToggleFavorite={() => toggleFavorite()}
                 noteOpen={noteOpen && Boolean(account.profile.username)} onToggleNote={toggleNote}
                 noteSlot={account.profile.username && <NoteEditor
                   key={JSON.stringify([account.profile.username, home.complex_id, currentNote])}
@@ -350,7 +410,8 @@ function App() {
           </div>}
           <div className={paneClass("account")}>
             <Account account={account} home={home} homes={allRows} resolveHome={resolveHome} onSelect={selectSaved}
-              compared={compared} horizon={horizon} onOpenComparison={openSavedComparison}/>
+              compared={compared} horizon={horizon} onOpenComparison={openSavedComparison}
+              districts={districts} onApplyPreferences={explore}/>
           </div>
         </div>
       </div>
@@ -365,21 +426,24 @@ function App() {
           setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
           onPickComplex={complex => goTo(complex.complex_id)}/>
         <div className="top-actions">
+          <button type="button" onClick={() => setEntryScreen(true)}>찾는 방법 바꾸기</button>
           <button type="button" onClick={openPerformance}>예측 성능</button>
           <button type="button" aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>
-            {account.profile.username || "관심·알림"}</button>
+            {account.profile.username ? "내 집핏" : "로그인 · 회원가입"}</button>
         </div>
       </div>
       {!panel.open && <button type="button" className="panel-handle"
         onClick={() => setPanel(p => ({...p, open: true}))}>{panel.view === "list" ? "목록" : PANEL_TITLES[panel.view]} ›</button>}
-      {compared.length > 0 && <button type="button" className="compare-bar"
-        onClick={openCompare}>비교하기 ({compared.length}/{MAX_COMPARED})</button>}
+      {compared.length > 0 && <CompareTray items={compared} remove={removeCompared}
+        clear={() => setCompared([])} open={openCompare}/>}
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}
-      close={closeCompare}/>}
+      close={closeCompare} save={saveComparison} busy={account.busy} error={account.message}
+      saveLimit={account.profile.username && !supportsComparisonLists(account.profile) ? 2 : 4}/>}
     {performanceOpen && <Performance close={closePerformance}/>}
-  </div>;
+  </div>{entryScreen && <Entry districts={districts} onExplore={explore}
+    onAccount={() => {setEntryScreen(false); showView("account");}}/>}</>;
 }
 
 createRoot(document.getElementById("root")).render(<App/>);
