@@ -150,6 +150,66 @@
 ### C-5. 소유 파일
 `model_lab/conformal.py`, `model_lab/summarize.py`(필요 시 한 열), `operations/model-promotion.md`(한 단락), `test_conformal.py`.
 
+### C-6. 잔차 시점 차단(엠바고) — 12-03 C 검토 후 추가 (구현 6f3f33d 위에)
+
+**문제.** C-2의 "앞선 폴드의 잔차"는 폴드 이름으로만 거른다. 그런데 앞선 폴드 시험 행의 정답이 실현되는 기간이
+뒤 폴드의 시험 기간과 겹친다. F2021 시험 행(2021-04~09)의 12개월 정답은 2022-04~09에 실현되는데(알려지는 때는
++2개월인 2022-06~11), F2022의 학습 시점은 2022-04이고 시험 기간도 2022-04~09다. 그래서 F2022의 12개월 구간에
+2022년 하락기의 오차가 미리 들어간다. 오차의 큰 부분이 국면 공통 성분이므로(M0 분해) 12개월 포함률이 실제보다
+좋게 나올 수 있다. 시험 행 정보를 직접 쓰는 누출은 아니지만, 폴드 k 시점에 알 수 없는 정보를 쓴다.
+
+**규칙.** 학습 데이터와 같은 성숙 규칙을 잔차에도 적용한다(`model_lab/folds.py` 머리말: 학습은 `m + h + 2 <= cutoff`인 목표만 쓴다).
+- 폴드 k의 구간: 앞선 폴드(<k)의 잔차 행 중 `month + h + 2 <= cutoff_k`(월 단위 Period 서수)인 행만 쓴다
+- `--final`: 모든 폴드의 잔차 행 중 `month + h + 2 <= 서비스 산출물의 cutoff`인 행만 쓴다
+- 폴드 일정으로 계산한 결과(참고, 구현은 일정을 하드코딩하지 않고 위 식으로 계산한다):
+
+  | 폴드(cutoff) | 3개월 | 6개월 | 12개월 | 구간 |
+  |---|---|---|---|---|
+  | F2021(2021-04) | 앞선 폴드 없음 | | | 없음 |
+  | F2022(2022-04) | F2021 6개월 전부 | F2021 5개월분(2021-04~08) | **0행** | 없음 |
+  | F2023(2023-04) | F2021·F2022 | F2021·F2022(일부) | F2021 | 있음 |
+  | F2024·F2025 | 앞선 폴드 대부분 | | | 있음 |
+
+  즉 구간 판정은 **F2023~F2025 3개 회차**의 합산 포함률로 한다(기존 F2022~F2025에서 줄어듦)
+
+**설계(`model_lab/conformal.py`).**
+1. `known_residuals(residuals, cutoff)`(신규): `pd.PeriodIndex(residuals.month, freq="M").asi8 + residuals.horizon + 2 <= pd.Period(cutoff, freq="M").ordinal`인 행만 돌려준다
+2. `fold_offsets(residuals, folds, horizons, min_rows)`: 둘째 인자를 폴드 이름 목록에서 `Fold` 객체 목록으로 바꾼다
+   (이름과 `cutoff`가 필요). 폴드 k의 표본 = `known_residuals(앞선 폴드 행, fold_k.cutoff)`.
+   - 어느 기간이든 표본이 `min_rows` 미만이면 **중단하지 않고** 그 폴드를 구간 없음(`None`)으로 둔다.
+     사유를 `{fold: {horizon: 쓴 행 수}}`로 따로 돌려주거나 기록할 수 있게 한다(아래 3번)
+   - 기간 일부만 구간을 두는 방식은 쓰지 않는다: `compare_models`의 포함률 계산이 한 폴드의 모든 기간에 분위수가 있어야 하므로,
+     한 기간이라도 모자라면 그 폴드 전체를 구간 없음으로 둔다(F2022는 3·6개월 표본이 있어도 구간 없음)
+3. `run`: 구간 있는 폴드가 `MIN_JUDGED_FOLDS = 2`개 미만이면 아무 파일도 쓰기 전에 `ValueError`로 중단한다
+   (`--min-rows`를 크게 잡은 경우 등). 로그의 폴드별 줄에 구간 없음 사유를 적는다
+   (예: `F2022: 구간 없음(학습 시점까지 알려진 12개월 잔차 0행 < 200)`)
+4. `conformal.json`: 다음을 더한다
+   - `"embargo": "a residual row counts for fold k only when month + h + 2 <= cutoff of k (the training maturity rule)"`
+   - 폴드별·기간별로 앞선 폴드 행 수와 그중 차단된 행 수(`"available"`, `"embargoed"`), 구간 없음 사유
+   - `note` 문구를 실제 `judged_folds`에 맞게(첫 폴드만이 아니라 구간 없는 폴드 전부를 적는다)
+   - 로그 마지막 줄 "회차 …만 구간이 있습니다 (F2021는 구간 없음)"도 구간 없는 폴드 전부를 적게 고친다
+5. `run_final`: `pooled_offsets(known_residuals(residuals, service["cutoff"]), …)`. 여기서는 기간별 표본이 `min_rows` 미만이면
+   지금처럼 중단한다(승격 산출물은 모든 기간에 구간이 있어야 한다). `conformal.json`의 `final`에 차단된 행 수를 더한다
+6. 모듈 docstring과 `operations/model-promotion.md`의 컨포멀 단락을 새 규칙에 맞게 고친다: "회차 k의 구간은 앞선 회차의 잔차 중
+   회차 k 학습 시점에 정답이 알려진 행만으로 만든다. 그래서 F2021·F2022는 구간이 없고(F2022는 12개월 정답이 아직 없음),
+   구간 판정과 `coverage_by_fold.csv`의 합산 행은 F2023~F2025 기준이다."
+7. `coverage_table`은 이미 구간 있는 폴드만 합산하므로 바꾸지 않는다(합산 행 이름이 `F2023-F2025`가 되는지만 확인)
+
+**바꾸지 않는 것.** `ConformalModel`, `build_artifact`, 점 예측 확인, 잔차 계산(`fold_residuals`)과 `residuals.parquet` 내용
+(차단은 잔차를 쓸 때만 적용하므로 저장 내용은 전 행 그대로), `summarize.py`.
+
+**테스트(`test_conformal.py`, 합성 데이터).** 기존 `residual_table`에 `month` 열을 더하고(폴드마다 실제 일정처럼 시험 월 6개),
+폴드는 `model_lab.folds.SHORT_FOLDS`를 그대로 쓴다.
+- 폴드 k 구간은 `month + h + 2 > cutoff_k`인 앞선 폴드 행을 바꿔도 안 바뀌고, `<= cutoff_k`인 행을 바꾸면 바뀐다
+- 실제 일정에서 F2021·F2022는 구간 없음, F2023~F2025는 구간 있음. F2022의 사유에 12개월 0행이 적힌다
+- F2023의 12개월 표본 수 = F2021 12개월 행 수(F2022 12개월 행은 전부 차단)
+- `--min-rows`를 크게 해 구간 있는 폴드가 2개 미만이면 아무 파일도 쓰지 않고 중단
+- `--final`: 서비스 cutoff 뒤에야 알려지는 행을 바꿔도 최종 구간이 안 바뀐다
+- 기존 테스트 중 "앞선 폴드 잔차만 쓴다", "표본 부족이면 중단", 통합 실행(포함률 = 잔차로 센 값)은 새 규칙에 맞게 기대값을 고친다.
+  "폴드 자신·뒤 폴드 잔차를 바꿔도 안 바뀐다"는 그대로 통과해야 한다
+
+**소유 파일.** `model_lab/conformal.py`, `test_conformal.py`, `operations/model-promotion.md`(컨포멀 단락만), 이 설계서.
+
 ---
 
 ## 묶음 D. 장기(24~60개월) 모델 관련 로컬 파일 정리
