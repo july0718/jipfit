@@ -1,21 +1,9 @@
 name: Forecast chart checks
 
 on:
+  # Every pull request, with no path filter: main requires the frontend and backend checks, and a required
+  # check that never starts would block a documentation-only pull request forever.
   pull_request:
-    paths:
-      - "frontend/**"
-      # Every backend file: the tests import most modules (lifecycle_check/, inference, features, …), so a
-      # per-file list misses changes.
-      - "backend/**"
-      # Files outside backend/ that the backend tests read.
-      - "compose.yaml"
-      - ".env.example"
-      - ".gitignore"
-      - "development/tools/export_historical_reference.py"
-      - "development/tools/test_export_historical_reference.py"
-      - ".github/workflows/feature19-checks.yml"
-      - ".github/workflows/deploy-pages.yml"
-      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
