@@ -340,7 +340,7 @@ thead th { color:var(--muted); font-size:12px; }
 .entry-actions {display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px;}
 .entry-actions > span {color:var(--muted);font-size:13px;}
 .primary-button {background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;padding:11px 20px;min-height:44px;}
-.list-home-actions {display:flex;gap:8px;padding:0 10px 14px;}
+.list-home-actions {display:flex;gap:8px;padding:10px 10px 18px;}
 .list-home-actions button {flex:1;font-size:12px;min-height:38px;}
 .list-home-actions button[aria-pressed=true] {color:var(--accent);background:var(--accent-soft);border-color:var(--accent);}
 .compare-tray {position:absolute;left:12px;right:12px;bottom:16px;z-index:1000;background:var(--paper);padding:14px 18px;border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 16px #172f2b26;max-width:800px;margin:0 auto;}
@@ -487,3 +487,7 @@ thead th { color:var(--muted); font-size:12px; }
   .outlook-section-heading { align-items:start; flex-direction:column; gap:5px; }
   .outlook-candidate { padding:15px; }
 }
+
+/* Separate the condition summary from its map action without changing search behavior. */
+.panel-view > .list-note[role="status"]:has(> button) { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--accent-soft); font-size:12px; }
+.panel-view > .list-note[role="status"] > button { margin-left:auto; flex-shrink:0; min-height:34px; padding:6px 10px; font-size:12px; white-space:nowrap; }
