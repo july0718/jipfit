@@ -32,6 +32,13 @@ export function districtNames(districts, bounds) {
     (box[0] <= north && box[2] >= south && box[1] <= east && box[3] >= west)).map(d => d.name);
 }
 
+// The districts whose complexes load. On the first view and right after a district or dong is picked only that
+// district loads (`pinned`); once the user moves the map, every district whose box touches the view loads.
+export function loadScope(districts, bounds, pinned) {
+  if (pinned) return districts.filter(d => d.name === pinned).map(d => d.name);
+  return districtNames(districts, bounds);
+}
+
 // At this zoom and below, districts are shown by name instead of loading their complexes.
 export const DISTRICT_ZOOM = 11;
 
