@@ -301,8 +301,8 @@ class Pace:
             if pauses == self.pauses:
                 return
 
-    def throttled(self):
-        """HTTP 429: half the rate and a pause, which the calls already waiting take too."""
+    def throttled(self, reason="HTTP 429"):
+        """HTTP 429 or the like: half the rate and a pause, which the calls already waiting take too."""
         with self.lock:
             before = self.rate
             self.rate = after = max(self.floor, before / 2)
@@ -310,7 +310,7 @@ class Pace:
             self.next_at = time.monotonic() + PAUSE
             self.pauses += 1
             self.successes = 0
-        self.report(before, after, "HTTP 429")
+        self.report(before, after, reason)
 
     def succeeded(self):
         with self.lock:
@@ -387,13 +387,21 @@ def paced_call(name, send, throttled):
             if not throttled(exc):
                 pace.failed()
                 raise
-            pace.throttled()
+            pace.throttled(throttle_reason(exc))
             if not delay:
                 raise
             time.sleep(delay)
         else:
             pace.succeeded()
             return result
+
+
+def throttle_reason(exc):
+    """What a refusal was, for the log line: HTTP 429, or the API's own code (K-apt portal error 04)."""
+    if isinstance(exc, HTTPError):
+        return f"HTTP {exc.code}"
+    code = getattr(exc, "code", None)
+    return f"{type(exc).__name__} {code}" if code else type(exc).__name__
 
 
 def rate_line():

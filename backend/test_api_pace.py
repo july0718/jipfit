@@ -86,8 +86,10 @@ class KaptTests(PacedCallTests):
                 return exc, len(calls)
 
     def test_portal_error_04_and_http_429_slow_down_and_retry(self):
-        body, calls = self.ask(portal("04"), HTTPError("u", 429, "", {}, None), ok())
+        with patch.object(sources, "print", create=True) as said:
+            body, calls = self.ask(portal("04"), HTTPError("u", 429, "", {}, None), ok())
         self.assertEqual((body, calls), ({"item": {}}, 3))
+        self.assertIn("(KaptPortalError 04)", said.call_args_list[0].args[0])
         self.assertEqual(sources.api_pace("AptBasisInfoServiceV5").rate, 1.0)
 
     def test_quota_and_other_portal_errors_are_not_retried(self):

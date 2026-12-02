@@ -159,7 +159,28 @@ def _parse_float(value):
         return None
 
 
+# TbSeoulRedevStatus gives the district apart and a lot address like "문래동3가8-2" or "목2동523-45번지일대".
+_LOT_DONG = re.compile(r"([가-힣]+(?:\d+가|\d*동)?)\s*(.*)")
+
+
+def _seoul_lot(row):
+    """(dong, "서울특별시 <구> <동> <지번>") of a TbSeoulRedevStatus row, or ("", "") for other shapes."""
+    gu, lot = _first_text(row, "DISTRICT"), _first_text(row, "JIBUN_ADDR")
+    if not (gu.endswith("구") and lot):
+        return "", ""
+    lot = lot.replace(" ", "").removeprefix("서울특별시").removeprefix("서울시").removeprefix(gu)
+    matched = _LOT_DONG.fullmatch(lot)
+    if not matched:
+        return "", ""
+    dong, number = matched.groups()
+    number = re.sub(r"(번지)?(일대|일원|외\d*필지)?$", "", number)
+    return dong, " ".join(part for part in ("서울특별시", gu, dong, number) if part)
+
+
 def _row_address(row):
+    seoul = _seoul_lot(row)[1]
+    if seoul:
+        return seoul
     addr = _first_text(
         row, "ADDR", "REP_ADDR", "LOC_ADDR", "LCTN_ADDR",
         "JIBUN_ADDR", "ROAD_ADDR", "ADDRESS", "address",
@@ -249,15 +270,18 @@ def _approved_fields(row, published_on):
     households = _parse_int(_first_text(
         row, "HSHLD_CNT", "PLAN_HSHLD_CNT", "TOT_HSHLD_CNT",
         "BUILD_HSHLD_CNT", "SUP_HSHLD_CNT", "HSHLD_CO", "PLND_HSHLD_CNT",
-        "planned_households",
+        "TOT_BUILT_HOUSEHOLDS", "planned_households",
     ))
     project_approved = _parse_date(_first_text(
         row, "BIZ_APPR_YMD", "BSNS_APPR_YMD", "IMPL_APPR_YMD",
-        "SGG_APPR_YMD", "PRJCT_APPR_YMD", "BIZ_IMPL_YMD", "project_approved_on",
+        "SGG_APPR_YMD", "PRJCT_APPR_YMD", "BIZ_IMPL_YMD",
+        # TbSeoulRedevStatus: the first approval is when the plan became known; later ones are amendments.
+        "BIZ_IMPLEMENTATION_INIT_YMD", "BIZ_IMPLEMENTATION_LAST_YMD", "project_approved_on",
     ), published_on)
     management_disposal = _parse_date(_first_text(
         row, "MGMT_DISP_YMD", "MNG_DISP_YMD", "DISP_APPR_YMD",
-        "MNGMNT_DSPSL_YMD", "management_disposal_on",
+        "MNGMNT_DSPSL_YMD", "MGMT_DISPOSITION_INIT_YMD", "MGMT_DISPOSITION_LAST_YMD",
+        "management_disposal_on",
     ), published_on)
     if not households or households <= 0 or (project_approved is None and management_disposal is None):
         return None
@@ -266,10 +290,10 @@ def _approved_fields(row, published_on):
 
 def _project_identity(row):
     name = _first_text(row, "CAFE_NM", "BIZ_NM", "ZONE_NM", "REDEV_NM", "BSNS_NM", "NAME", "name")
-    dong = _first_text(row, "BJDONG_NM", "DONG_NM", "EMD_NM", "ADONG_NM", "dong")
+    dong = _first_text(row, "BJDONG_NM", "DONG_NM", "EMD_NM", "ADONG_NM", "dong") or _seoul_lot(row)[0]
     addr = _row_address(row)
     project_id = _first_text(
-        row, "CAFE_ID", "BIZ_CD", "ZONE_CD", "REDEV_CD",
+        row, "CAFE_ID", "BIZ_CD", "ZONE_CD", "REDEV_CD", "CODE",
         "MNG_NO", "BSNS_PK", "BSNS_CD", "ID", "project_id",
     )
     if not project_id:

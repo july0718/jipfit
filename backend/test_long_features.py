@@ -351,6 +351,25 @@ class CollectorHelperTests(unittest.TestCase):
         self.assertFalse(cov_47_of_50)
         self.assertTrue(cov_48_of_50)
 
+    def test_redevelopment_reads_the_real_tbseoulredevstatus_fields(self):
+        # Field names as the Seoul Open API sends them (probe of 2026-12-02).
+        row = {"CODE": "2730", "SEQ_NO": "350", "ZONE_NM": "대선제분1구역5지구", "DISTRICT": "영등포구",
+               "JIBUN_ADDR": "문래동3가8-2", "ROAD_ADDR": "영신로23길17", "TOT_BUILT_HOUSEHOLDS": "300",
+               "BIZ_IMPLEMENTATION_INIT_YMD": "2025-06-19", "BIZ_IMPLEMENTATION_LAST_YMD": "",
+               "MGMT_DISPOSITION_INIT_YMD": "2026-03-16", "BIZ_STAGE": "관리처분"}
+        address = "서울특별시 영등포구 문래동3가 8-2"
+        projects, _ = redevelopment.normalize_api_projects([row], date(2026, 12, 1), {address: (37.51, 126.89)})
+        self.assertEqual(len(projects), 1)
+        project = projects[0]
+        self.assertEqual((project["project_id"], project["dong"], project["planned_households"]),
+                         ("2730", "문래동3가", 300))
+        self.assertEqual((project["project_approved_on"], project["management_disposal_on"]),
+                         ("2025-06-19", "2026-03-16"))
+        for lot, gu, expected in (("목2동523-45번지일대", "양천구", ("목2동", "서울특별시 양천구 목2동 523-45")),
+                                  ("양천구목동903", "양천구", ("목동", "서울특별시 양천구 목동 903")),
+                                  ("신설동91-1일원", "동대문구", ("신설동", "서울특별시 동대문구 신설동 91-1"))):
+            self.assertEqual(redevelopment._seoul_lot({"DISTRICT": gu, "JIBUN_ADDR": lot}), expected)
+
     def test_redevelopment_geocode_addresses_skips_http_on_cache_hit(self):
         db = MagicMock()
         db.execute.return_value.fetchall.return_value = [("광진구 구의동 1", 37.54, 127.08)]
