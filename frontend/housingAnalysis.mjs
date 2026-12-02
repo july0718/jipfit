@@ -5,7 +5,8 @@ export const SCHOOL_LEVELS = ["초등학교", "중학교", "고등학교"];
 
 export const EMPTY_FILTERS = {
   pyeongBands: [], exclusiveBands: [], priceBands: [], yearMin: "", yearMax: "",
-  households: "", parking: "", station: "", school: "", schoolLevel: SCHOOL_LEVELS[0], onlyReady: false
+  households: "", parking: "", station: "", school: "", schoolLevel: SCHOOL_LEVELS[0], onlyReady: false,
+  priceMin: "", priceMax: ""
 };
 
 export function inRange(value, min, max) {
@@ -28,7 +29,9 @@ function matchesComplexFacts(complex, filters) {
 // Chips on one line are alternatives; the lines must all hold for the same area group.
 const matchesGroup = (group, filters) => (!filters.onlyReady || group.predictable) &&
   inPyeongBand(group, filters.pyeongBands) && inExclusiveBand(group, filters.exclusiveBands) &&
-  inPriceBand(group, filters.priceBands);
+  inPriceBand(group, filters.priceBands) && inRange(group.marker_price_manwon,
+    filters.priceMin === "" || filters.priceMin == null ? "" : Number(filters.priceMin) * 10000,
+    filters.priceMax === "" || filters.priceMax == null ? "" : Number(filters.priceMax) * 10000);
 
 // The complex with only its passing area groups, or null when none passes.
 export function matchingComplex(complex, filters) {
@@ -60,6 +63,8 @@ export function activeFilters(filters) {
     }
   }
   const {yearMin, yearMax} = filters;
+  if (filters.priceMin || filters.priceMax) add("complex", "budget",
+    `예산 ${filters.priceMin || "0"}~${filters.priceMax || "제한 없음"}억`, () => ({priceMin: "", priceMax: ""}));
   if (yearMin !== "" || yearMax !== "") {
     const label = yearMin === "" ? yearMax + "년 이전" : yearMax === "" ? yearMin + "년 이후" : yearMin + "~" + yearMax + "년";
     add("complex", "year", label + " 준공", () => ({yearMin: "", yearMax: ""}));

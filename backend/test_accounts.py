@@ -212,7 +212,7 @@ class FakeConnection:
                     return FakeCursor([{"id": u["id"], "username": u["username"], "email": u["email"]}])
             return FakeCursor([])
 
-        if "FROM favorites f" in s or "FROM saved_comparisons" in s or "FROM complex_notes" in s:
+        if "FROM favorites f" in s or "FROM saved_comparisons" in s or "FROM complex_notes" in s or "FROM user_preferences" in s or "FROM saved_comparison_lists" in s:
             return FakeCursor([])
 
         raise AssertionError(f"Unhandled SQL in FakeConnection: {s}")

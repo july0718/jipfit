@@ -103,7 +103,7 @@ function useTrades(complexId, areaGroup) {
   return { rows, error, retry: () => setAttempt(n => n + 1) };
 }
 
-function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance }) {
+function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
 
@@ -114,7 +114,8 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
       ? (groups.find(g => g.key === groupKey)?.forecasts || data.forecasts)
       : data.forecasts;
 
-  const refHorizon = data?.forecasts?.some(f => f.months === 6) ? 6 : data?.forecasts?.[0]?.months;
+  const refHorizon = months;
+  const selectedForecast = data?.forecasts.find(f => f.months === months);
   const mae = refHorizon != null ? pastError(report, refHorizon) : null;
   const official = report?.backtest?.official;
   const pastErrorText = mae != null
@@ -126,7 +127,7 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
 
   return <section className="forecast-card" aria-label="매매가 예측">
     <div className="latest-trade-line">
-      <span>최근 실거래</span>
+      <span>최근 실거래가</span>
       {home.marker_price_manwon
         ? <><strong>{formatEok(home.marker_price_manwon)}</strong>
             <small>{[home.last_contract_date, markerPyeongLabel(home)].filter(Boolean).join(" · ")}</small></>
@@ -134,18 +135,30 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
     </div>
 
     {data === null ? <p className="forecast-empty">
-      최근 12개월 거래가 3건 미만이거나 최근 6개월 거래가 없어 예측하지 않습니다.
+      선택한 면적군의 예측을 제공할 수 없어요. 거래가 부족하거나 모델 입력이 없는 경우에 해당할 수 있어요. 과거 거래는 계속 확인할 수 있어요.
     </p> : error ? <p role="alert">
       예측 요청 실패 · {error} <button type="button" onClick={retry}>다시 예측</button>
     </p> : !data ? <p className="forecast-loading">예측값을 계산하고 있습니다.</p> : <>
       {data.confidence_tier === "medium" &&
         <p className="confidence-badge" role="note">최근 거래 적음 · 참고용</p>}
       <div className="reference">
-        <span>모델 기준가 · 기준월 {data.as_of}</span>
+        <span>예측 기준 가격 · {data.as_of} 기준</span>
         <strong>{formatWon(data.reference_price_manwon)}</strong>
-        <small>최근 6개월 거래 중앙값(구 지수 보정)</small>
+        <small>가격 전망을 계산하는 출발점</small>
       </div>
+      <div className="forecast-periods" aria-label="미래 전망 기간">{data.forecasts.map(f =>
+        <button type="button" key={f.months} aria-pressed={months === f.months}
+          onClick={() => setMonths(f.months)}>{horizonLabel(f.months)} 후</button>)}</div>
+      {selectedForecast && <div className="forecast-summary" aria-live="polite">
+        <span>{horizonLabel(months)} 후 예상 가격 · {targetMonth(data.as_of, months)}</span>
+        <strong>{formatWon(selectedForecast.price_manwon)}</strong>
+        <small>예측 기준 대비 {formatChange(selectedForecast.return_percent)} · {formatWon(selectedForecast.price_manwon - data.reference_price_manwon)}</small>
+      </div>}
+      <details className="forecast-explanation"><summary>최근 실거래가와 예측 기준 가격은 왜 다른가요?</summary>
+        <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
+      </details>
 
+      <details className="forecast-all-periods"><summary>전체 기간의 예상 가격 보기</summary>
       {groups && <div className="horizon-tabs" role="tablist" aria-label="예측 기간 구분">
         <button type="button" role="tab" aria-selected={groupKey === "all"}
           onClick={() => setGroupKey("all")}>전체</button>
@@ -179,7 +192,10 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
           </tr>)}</tbody>
         </table>
       </div>
+      </details>
       {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
+      {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
+      <p className="forecast-caveat">금리·정책·거래량 등 시장 변화에 따라 실제 가격과 차이가 날 수 있어요. 과거 거래와 생활 조건도 함께 살펴보세요.</p>
     </>}
 
     <div className="forecast-meta">
@@ -213,6 +229,12 @@ export default function ComplexDetail({
 
   const [years, setYears] = useState(3);
   const [page, setPage] = useState(0);
+  const [forecastMonths, setForecastMonths] = useState(12);
+  useEffect(() => {
+    if (forecast && !forecast.forecasts.some(f => f.months === forecastMonths)) setForecastMonths(forecast.forecasts[0]?.months || 12);
+  }, [forecast, forecastMonths]);
+  const visibleForecast = useMemo(() => forecast ? {...forecast,
+    forecasts: forecast.forecasts.filter(f => f.months <= forecastMonths)} : forecast, [forecast, forecastMonths]);
   useEffect(() => { setPage(0); }, [home.complex_id, home.area_group, years]);
 
   const visibleRows = useMemo(() => {
@@ -276,14 +298,16 @@ export default function ComplexDetail({
     </div>
 
     <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
-      lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}/>
+      lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
+      months={forecastMonths} setMonths={setForecastMonths}/>
 
-    <div className="range-bar" role="group" aria-label="조회 기간">
+    <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
+    <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
       {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
         aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
     </div>
 
-    <ForecastTimeline rows={visibleRows || []} forecast={forecast}/>
+    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>
 
     <section className="trade-history" aria-label="실거래 이력">
       <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>
