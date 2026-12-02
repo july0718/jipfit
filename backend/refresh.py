@@ -1578,6 +1578,7 @@ class DbAttemptStore:
         next_slot = next_slot or (slot_start + timedelta(days=1))
         raw_remaining = (next_slot - now).total_seconds()
         remaining = max(1, raw_remaining)
+        # A DB outage is not a failed job: keep the attempt count, never turn the slot into "exhausted".
         mem = self._fallback.peek(worker, slot_start, now)
         if mem:
             att, st, nxt, _, *_ = mem
@@ -1585,14 +1586,12 @@ class DbAttemptStore:
                 return ("skip", remaining)
             if st == "deferred" and nxt is not None and nxt > now:
                 return ("skip", min(remaining, max(1, (nxt - now).total_seconds())))
-            new_att = att + 1
         else:
-            new_att = 1
-        if new_att < max_attempts and raw_remaining > retry_delay:
+            att = 0
+        if raw_remaining > retry_delay:
             next_at = now + timedelta(seconds=retry_delay)
-            self._fallback.sync(worker, slot_start, new_att, "deferred", next_at, None, None)
-            return ("skip", retry_delay)
-        self._fallback.sync(worker, slot_start, new_att, "exhausted", None, None, None)
+            self._fallback.sync(worker, slot_start, att, "deferred", next_at, None, None)
+            return ("skip", min(retry_delay, remaining))
         return ("skip", remaining)
 
     def claim_attempt(
@@ -1756,6 +1755,18 @@ def worker_names(district=None, metadata_dir=None):
     base_meta = f"metadata:{district}" if district else "metadata"
     metadata_key = base_meta if metadata_dir else f"{base_meta}:auto-only"
     return daily_key, metadata_key
+
+
+def sleep_until_due(wait, *, now=lambda: datetime.now(KST), sleep=None):
+    """Sleep ``wait`` seconds of wall-clock time in short steps, so a PC that slept or hibernated wakes the
+    worker on time instead of finishing the old monotonic sleep."""
+    sleep = sleep or clock.sleep
+    deadline = now() + timedelta(seconds=max(1, wait))
+    while True:
+        left = (deadline - now()).total_seconds()
+        if left <= 0:
+            return
+        sleep(min(60, left))
 
 
 def run_slot(
@@ -1957,7 +1968,7 @@ def main():
 
         while True:
             wait = run_slot(daily_worker_name, job, store=store, max_retries=3, retry_delay=600)
-            clock.sleep(max(1, wait))
+            sleep_until_due(wait)
 
     # 2. 월간 메타데이터·검증배치·멸실·재건축 판정 전용 반복문
     def metadata_worker():
@@ -2001,7 +2012,7 @@ def main():
                 next_slot=m_next,
                 retention_days=65,
             )
-            clock.sleep(max(1, wait))
+            sleep_until_due(wait)
 
     ensure_schema()
     seed_facilities()

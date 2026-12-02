@@ -13,6 +13,7 @@ from district_summary import district_summaries
 from facilities import SOURCES as FACILITY_SOURCES
 
 from complex_list import load_home_rows
+import molit
 from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint
 from performance_report import load_performance
 from unit_types import group_pyeongs, pyeong, supply_statuses
@@ -115,12 +116,20 @@ def complex_detail(complex_id: str = Query(min_length=1)):
         for group in detail["area_groups"]:
             group["pyeong_min"], group["pyeong_max"] = pyeongs.get((complex_id, group["area_group"]), (None, None))
         detail["supply_status"] = supply_statuses(db, "complex_id = %s", (complex_id,)).get(complex_id)
-        detail["unit_types"] = [
-            {**row, "pyeong": pyeong(row["supply_area"]), "area_group": int(round(float(row["exclusive_area"]) / 5)) * 5}
-            for row in db.execute("""
-                SELECT exclusive_area, supply_area, units FROM complex_unit_types
-                WHERE complex_id = %s ORDER BY exclusive_area
-            """, (complex_id,)).fetchall()]
+        # The area group of the trades at this exact area; the rounded area is only the fallback for a type
+        # without trades (62.50 m2 is group 60, but a 62.504 m2 trade is group 65).
+        unit_rows = db.execute("""
+            SELECT u.exclusive_area, u.supply_area, u.units,
+                   (SELECT t.area_group FROM trades t
+                    WHERE t.complex_id = u.complex_id AND round(t.area, 2) = u.exclusive_area
+                    GROUP BY t.area_group ORDER BY count(*) DESC, t.area_group LIMIT 1) AS trade_area_group
+            FROM complex_unit_types u WHERE u.complex_id = %s ORDER BY u.exclusive_area
+        """, (complex_id,)).fetchall()
+        detail["unit_types"] = []
+        for row in unit_rows:
+            trade_group = row.pop("trade_area_group")
+            group = trade_group if trade_group is not None else molit.area_group(float(row["exclusive_area"]))
+            detail["unit_types"].append({**row, "pyeong": pyeong(row["supply_area"]), "area_group": group})
         # Every district, 광진구 included, records its successful runs here.
         code = next((k for k, v in DISTRICTS.items() if v == complex_id.split(" ")[1]), None)
         detail["last_sync_at"] = db.execute("SELECT max(finished_at) AS ts FROM district_refresh_runs WHERE district=%s",
@@ -138,8 +147,11 @@ def list_trades(complex_id: str = Query(min_length=1), area_group: int = Query(g
             WHERE t.complex_id = %s AND t.area_group = %s
             ORDER BY t.contract_date DESC, t.trade_id DESC
         """, (complex_id, area_group)).fetchall()
+        # One 평형 per area group (the largest traded supply area); without one, each trade's own.
+        group = group_pyeongs(db, "complex_id = %s AND area_group = %s", (complex_id, area_group)).get(
+            (complex_id, area_group), (None, None))[1]
         for row in rows:
-            row["pyeong"] = pyeong(row["supply_area"])
+            row["pyeong"] = group if group is not None else pyeong(row["supply_area"])
         return rows
 
 

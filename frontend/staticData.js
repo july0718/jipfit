@@ -23,8 +23,11 @@ export function invalidateHomesCache() {
 async function readJSON(url, options) {
   const response = await fetch(url, {cache: "no-store", ...options});
   if (!response.ok) {
-    const error = new Error("데이터 조회 실패 (HTTP " + response.status + "): " + url);
+    const body = await response.json().catch(() => null);
+    const error = new Error(typeof body?.detail === "string" ? body.detail
+      : "데이터를 불러오지 못했습니다 (HTTP " + response.status + ")");
     error.status = response.status;
+    error.url = url;
     throw error;
   }
   return response.json();

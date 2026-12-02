@@ -13,8 +13,7 @@ BEGIN
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'app_users' AND column_name = 'email'
     ) THEN
-        TRUNCATE TABLE app_users CASCADE;
-        ALTER TABLE app_users ADD COLUMN email text NOT NULL;
+        RAISE EXCEPTION 'app_users has no email column: this is a pre-email dump. Migrate the accounts by hand (operations/backup.md) before starting api or updater.';
     END IF;
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS app_users_email_lower_idx ON app_users (lower(email));

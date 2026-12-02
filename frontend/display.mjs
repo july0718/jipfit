@@ -31,7 +31,7 @@ export function groupPyeongLabel(group) {
   return exclusiveLabel(group?.representative_area) ?? "평형 미상";
 }
 
-// The marker names the size of the very trade whose price it shows.
+// The marker names the area group's representative 평형 (the largest supply area traded in it).
 export function markerPyeongLabel(row) {
   if (positive(row?.last_pyeong)) return row.last_pyeong + "평";
   return exclusiveLabel(row?.last_area) ?? groupPyeongLabel(row);

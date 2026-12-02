@@ -752,7 +752,8 @@ class ImportAndReportTests(DatabaseCase):
             with redirect_stdout(StringIO()) as output:
                 self.assertEqual(import_backtest.main(arguments), 0)
         self.assertIn("Imported official: 192 rows", output.getvalue())
-        self.assertIn(" 3m seoul MAE 7.634%p", output.getvalue())
+        mae_3m = json.loads(PUBLISHED.read_text(encoding="utf-8"))["horizons"][0]["mae_pp"]
+        self.assertIn(f" 3m seoul MAE {mae_3m:.3f}%p", output.getvalue())
 
     def test_empty_tables_give_an_empty_report(self):
         self.assertEqual(self.report(), {

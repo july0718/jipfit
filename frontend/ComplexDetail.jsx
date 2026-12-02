@@ -197,7 +197,7 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
       {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
       {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
       <div className="forecast-caveat">
-        <p className="past-error-line">{data.as_of} 거래까지 반영{data.calculated_at ? " · 계산 " + seoulTime(data.calculated_at) : ""}</p>
+        <p className="past-error-line">{targetMonth(data.as_of, -2)} 계약 거래까지 반영{data.calculated_at ? " · 계산 " + seoulTime(data.calculated_at) : ""}</p>
         <p className="past-error-line">과거 실거래, 금리, 구별 지수로 만든 통계 모델의 추정치입니다.{" "}
           {onOpenPerformance && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}</p>
         <p className="past-error-line">실제 거래 가격을 보장하지 않으며 투자 권유가 아닙니다.</p>
@@ -228,9 +228,9 @@ function TradeSummary({ rows }) {
       </div>}
       {peak && <div className="latest-trade-line">
         <span>최고 월 대비</span>
-        {peak.change >= 0 ? <strong>최고 수준</strong>
-          : <strong className={tone(peak.change)}>{formatChange(peak.change)}</strong>}
-        <small>({peak.month})</small>
+        {peak.change >= 0
+          ? <><strong>최고 수준</strong><small>(이전 최고 {peak.month} 이상)</small></>
+          : <><strong className={tone(peak.change)}>{formatChange(peak.change)}</strong><small>({peak.month})</small></>}
       </div>}
       <div className="latest-trade-line">
         <span>거래량</span>

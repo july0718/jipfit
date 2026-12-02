@@ -175,20 +175,37 @@ def _cagr(return_percent, months):
     return 100.0 * (ratio ** (12.0 / months) - 1.0)
 
 
-def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None):
-    """The API response of one input row and its predicted log growth per horizon."""
+def _served_log_current(row):
     indexed = row.get("indexed_log_current")
-    log_current = row["log_current"]
     if indexed_reference_enabled() and indexed is not None and math.isfinite(indexed):
-        log_current = indexed
-    area = float(row["representative_area"])
-    reference = math.exp(log_current) * area
-    original_log = row["log_current"]
+        return indexed
+    return row["log_current"]
+
+
+def _reference_logs(row, months):
+    """(log_current of the served reference price, log the forecast of ``months`` starts from) of one row."""
+    log_current = _served_log_current(row)
     gangnam_prefix = f"서울특별시 {DISTRICTS['11680']} "
     district = "11680" if row["complex_id"].startswith(gangnam_prefix) else ""
+    forecast_log = log_current if uses_indexed_reference(district, months) else row["log_current"]
+    return log_current, forecast_log
+
+
+def forecast_log_offset(row, months):
+    """forecast_log - log_current of _served_forecast: 0 except where a district/horizon keeps the
+    original reference (강남 12m) while the indexed reference is on."""
+    log_current, forecast_log = _reference_logs(row, months)
+    return forecast_log - log_current
+
+
+def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None):
+    """The API response of one input row and its predicted log growth per horizon."""
+    log_current = _served_log_current(row)
+    area = float(row["representative_area"])
+    reference = math.exp(log_current) * area
     forecasts = []
     for idx, (months, rate) in enumerate(zip(horizons, growth, strict=True)):
-        forecast_log = log_current if uses_indexed_reference(district, months) else original_log
+        _, forecast_log = _reference_logs(row, months)
         ret_pct = 100.0 * math.expm1(forecast_log - log_current + rate)
         item = {
             "months": int(months),

@@ -7,12 +7,13 @@ import math
 
 from districts import DISTRICTS
 
-# One index value per district and month; the column keeps its legacy name.
+# One index value per district and month; the column keeps its legacy name. Each district uses its own served
+# month, so a district whose refresh is ahead of or behind the others still gets its summary.
 INDEX_SQL = """
-    SELECT split_part(complex_id, ' ', 2) AS name, month,
-           max(gwangjin_apt_index_change_3m) AS change_3m, max(gwangjin_apt_index_change_12m) AS change_12m
-    FROM model_inputs
-    WHERE month = (SELECT max(month) FROM model_inputs)
+    SELECT split_part(m.complex_id, ' ', 2) AS name, m.month,
+           max(m.gwangjin_apt_index_change_3m) AS change_3m, max(m.gwangjin_apt_index_change_12m) AS change_12m
+    FROM model_inputs m
+    JOIN district_input_months d ON d.district = split_part(m.complex_id, ' ', 2) AND d.month = m.month
     GROUP BY 1, 2
 """
 

@@ -43,7 +43,7 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
     {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>
-      {loading && !items.length && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
+      {loading && !items.length && !error && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
       {!loading && !error && !items.length &&
         <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
       <ul>{items.slice(0, shown).map(c => <li key={c.complex_id}>

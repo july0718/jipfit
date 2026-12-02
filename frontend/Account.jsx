@@ -10,9 +10,10 @@ async function accountRequest(action, body) {
     headers: body ? {"Content-Type": "application/json", "X-Jipfit-Action": "1"} : {},
     body: body ? JSON.stringify(body) : undefined
   });
-  const result = await response.json();
+  const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(typeof result.detail === "string" ? result.detail : "입력 형식을 확인해 주세요.");
+    const fallback = response.status >= 500 ? "서버에 잠시 연결할 수 없습니다. 잠시 후 다시 시도해 주세요." : "입력 형식을 확인해 주세요.";
+    const error = new Error(typeof result.detail === "string" ? result.detail : fallback);
     error.status = response.status;
     throw error;
   }
@@ -79,7 +80,7 @@ export function NoteEditor({ initial, busy, save, label }) {
     <button disabled={busy}>메모 저장</button></form>;
 }
 
-function Account({account, home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison, districts, onApplyPreferences}) {
+function Account({account, home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison, onAddCompared, districts, onApplyPreferences}) {
   const {profile, setProfile, busy, setBusy, message, setMessage, notice, setNotice, submit: submitAccount} = account;
   const [mode, setMode] = useState("");
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -535,7 +536,13 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
               <button disabled={busy || (compared.length >= 4 && !compared.some(c => c.complex_id === f.complex_id))}
                 onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => {
                   const included = compared.some(c => c.complex_id === item.complex_id);
-                  onOpenComparison(included ? compared.map(c => c.complex_id === item.complex_id ? item : c) : [...compared, item], horizon);
+                  const next = included ? compared.map(c => c.complex_id === item.complex_id ? item : c) : [...compared, item];
+                  // One home is not a comparison yet: put it in the tray and keep the comparison window closed.
+                  if (next.length < 2) {
+                    if (!compared.some(c => c.complex_id === item.complex_id && c.area_group === item.area_group)) onAddCompared(item);
+                    return;
+                  }
+                  onOpenComparison(next, horizon);
                 })}>비교 담기</button>
               <button className="account-secondary-action" disabled={busy} onClick={() => submit("/favorite", {complex_id: f.complex_id, area_group: f.area_group, save: false})}>관심 해제</button>
             </div></li>)}</ul>}

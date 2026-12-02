@@ -296,6 +296,7 @@ thead th { color:var(--muted); font-size:12px; }
   .side-panel.closed { top:auto; right:0; height:52%; transform:translateY(101%); }
   .panel-head { padding:6px 12px; }
   .panel-handle { left:50%; top:auto; bottom:0; transform:translateX(-50%); border-radius:10px 10px 0 0; padding:8px 18px; }
+  .panel-handle.with-tray { top:120px; bottom:auto; left:0; transform:none; border-radius:0 10px 10px 0; }
   .compare-bar { bottom:52px; }
   .map-status { max-width:60%; }
   .search-bar { flex-basis:100%; max-width:none; }
@@ -315,6 +316,7 @@ thead th { color:var(--muted); font-size:12px; }
   .side-panel { transition:flex-basis .18s ease, height .18s ease; }
   .side-panel.sheet-peek { flex:0 0 32vh; height:32vh; }
   .side-panel.sheet-full { flex:0 0 88vh; height:88vh; }
+  .side-panel.sheet-full { position:relative; z-index:40; }
   .side-panel.closed { height:32vh; }
 }
 

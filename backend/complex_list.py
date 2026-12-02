@@ -2,7 +2,7 @@ import json
 from math import expm1, isfinite
 
 from feature_registry import CORE_NAMES
-from inference import load_model, predict_growth
+from inference import forecast_log_offset, load_model, predict_growth
 from model_contract import artifact_horizons
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -70,7 +70,8 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         horizons = artifact_horizons(active_model)
         for row, rates in zip(inputs, predict_growth(active_model, inputs), strict=True):
             returns[row["complex_id"], row["area_group"]] = {
-                horizon: 100 * expm1(float(rate)) for horizon, rate in zip(horizons, rates, strict=True)
+                horizon: 100 * expm1(forecast_log_offset(row, horizon) + float(rate))
+                for horizon, rate in zip(horizons, rates, strict=True)
                 if isfinite(float(rate))
             }
     # sort_returns keeps its old meaning for existing clients: the smallest area group that has inputs.
@@ -87,8 +88,9 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         row["last_contract_date"] = last.get("contract_date") if priced else None
         row["last_area"] = last.get("area") if priced else None
         row["last_supply_area"] = last.get("supply_area") if priced else None
-        row["last_pyeong"] = pyeong(row["last_supply_area"])
         row["pyeong_min"], row["pyeong_max"] = group_pyeong.get(key, (None, None))
+        # The marker names the same 평형 as its area group; without one, the latest trade's own.
+        row["last_pyeong"] = row["pyeong_max"] if row["pyeong_max"] is not None else pyeong(row["last_supply_area"])
         row["supply_status"] = statuses.get(cid)
         stat = stats.get(cid, {})
         row.update(trade_count=stat.get("trade_count", 0), last_trade=stat.get("last_trade"),

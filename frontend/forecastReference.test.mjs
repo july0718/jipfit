@@ -31,6 +31,18 @@ test("Seoul holdout residual percent points apply to forecast returns, not price
   assert.equal(bands[1].upper, 10000);
   assert.equal(bands[2].lower, 2500);
 });
+test("the reference is accepted for any valid as_of month, not just the first one", () => {
+  for (const asOf of ["2026-11", "2026-12", "2027-01"]) {
+    const sample = fixture();
+    sample.historical_reference.as_of = asOf;
+    assert.equal(referenceBandPoints(sample).length, 3, asOf);
+  }
+  for (const asOf of ["2026-13", "2026-00", "2026-1", "202612", "", null, undefined]) {
+    const sample = fixture();
+    sample.historical_reference.as_of = asOf;
+    assert.deepEqual(referenceBandPoints(sample), [], String(asOf));
+  }
+});
 test("rejects historical Gwangjin reference and model provenance mismatch", () => {
   const sample = fixture();
   sample.historical_reference.kind = "gwangjin_historical_model";

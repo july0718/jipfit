@@ -2,7 +2,8 @@
 
 The API shows a 평형 only where the building register confirms it:
   - a trade has one when its exclusive area is a mapped housing type of its complex;
-  - an area group has a 평형 range only when every exclusive area traded in it is mapped.
+  - an area group has one 평형 only when every exclusive area traded in it is mapped: the 평형 of the
+    largest supply area among the traded housing types (면적군 평형 = 공급면적 최대값의 평형).
 Everything else stays null, and the screens show the exclusive area instead.
 """
 PYEONG = 3.305785  # m² per 평
@@ -14,6 +15,7 @@ def pyeong(supply_area):
 
 
 # {(complex_id, area_group): (min supply, max supply)} for groups whose traded areas are all mapped.
+# Only the maximum is shown; the minimum stays in the query for inspection.
 GROUP_SUPPLY = """
     SELECT t.complex_id, t.area_group, min(u.supply_area) AS low, max(u.supply_area) AS high
     FROM (SELECT DISTINCT complex_id, area_group, round(area, 2) AS area FROM trades
@@ -25,8 +27,9 @@ GROUP_SUPPLY = """
 
 
 def group_pyeongs(db, where, params):
-    """{(complex_id, area_group): (pyeong_min, pyeong_max)}; where filters trades (no alias)."""
-    return {(r["complex_id"], r["area_group"]): (pyeong(r["low"]), pyeong(r["high"]))
+    """{(complex_id, area_group): (pyeong, pyeong)}: the 평형 of the largest supply area traded in the group, in
+    both fields (pyeong_min/pyeong_max stay in the API for compatibility); where filters trades (no alias)."""
+    return {(r["complex_id"], r["area_group"]): (pyeong(r["high"]), pyeong(r["high"]))
             for r in db.execute(GROUP_SUPPLY.format(where=where), params)}
 
 
