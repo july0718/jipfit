@@ -230,6 +230,16 @@ docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --nam
 docker compose run --rm lab python -u -m model_lab.ensemble --lab /audit --name W8_avg_gbdt --members W2_hl48 W8_lgbm W8_cat
 ```
 
+**컨포멀 구간(W6)** 은 학습된 후보의 점 예측은 그대로 두고 80% 구간(`q10`·`q90`)만 얹습니다. 회차 k의 구간은 앞선 회차의 시험 잔차만으로 만들므로 첫 회차(F2021)는 구간이 없고, 구간 판정과 `reports/<이름>/coverage_by_fold.csv`의 포함률은 나머지 회차 기준입니다. 래핑 전후 점 예측이 같은지 도구가 회차마다 100행으로 확인합니다. 승격에는 `--final` 산출물을 씁니다: 같은 이름으로 한 번 더 실행하면 기준 후보의 서비스 산출물(`candidates/<기준>-<기준월>.joblib` 한 개)을 전체 회차 잔차로 감싸 `candidates/<이름>-<기준월>.joblib`을 만들고, 이 파일을 `--service`로, `candidates/<이름>`을 `--fold-dir`로 승격합니다. 승격 뒤 화면은 바뀌지 않습니다(80% 범위는 값이 올 때만 보임).
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.conformal --lab /audit --name W6_hl48 --base W2_hl48
+```
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.conformal --lab /audit --name W6_hl48 --base W2_hl48 --final
+```
+
 **LSTM** 은 GPU가 있는 PC의 가상환경에서 돌립니다(이미지에는 torch가 없음). 처음 한 번 `backend` 폴더에서 만듭니다(Python 3.14, CUDA 13.2를 지원하는 NVIDIA 드라이버).
 
 ```powershell
