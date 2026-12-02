@@ -153,7 +153,7 @@ thead th { color:var(--muted); font-size:12px; }
 .reference span { font-size:12px; color:var(--muted); }
 .reference strong { font-size:20px; }
 .reference small { font-size:11px; }
-.positive { color:#176448; } .negative { color:var(--warn); }
+.positive { color:var(--up); } .negative { color:var(--down); }
 .horizon-tabs { display:flex; flex-wrap:wrap; gap:6px; }
 .horizon-tabs button { padding:4px 10px; font-size:12px; }
 .horizon-tabs button[aria-selected=true] { background:var(--accent); border-color:var(--accent); color:#fff; }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
+import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
   formatWon, groupPyeongLabel, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
   markerGroup, markerPyeongLabel, perPyeong, pyeongBasis, targetMonth, targetWindow, tradePyeongLabel,
   unitTypeLines } from "./display.mjs";
@@ -134,4 +134,10 @@ test("amounts and changes follow the compact and full formats", () => {
   assert.equal(formatChange(null), "—");
   assert.deepEqual([1.746, -3, 0.49, -0.49, 0.5].map(changeTone), ["up", "down", "flat", "flat", "up"]);
   assert.equal(changeTone(null), null);
+});
+
+test("changeClass colours only changes that show as non-zero", () => {
+  assert.deepEqual([0.004, 0.005, -0.003, -0.005, 1.5, -2, 0].map(changeClass),
+    ["", "positive", "", "negative", "positive", "negative", ""]);
+  assert.deepEqual([null, undefined, NaN, "x"].map(changeClass), ["", "", "", ""]);
 });

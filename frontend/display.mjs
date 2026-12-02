@@ -169,6 +169,12 @@ const missingNumber = value => value == null || !Number.isFinite(Number(value));
 
 export const formatChange = percent => missingNumber(percent) ? EMPTY : change.format(Number(percent)) + "%";
 
+// CSS class of a change in a text panel (the map pins use changeTone). Values that read as 0.00% have none.
+export function changeClass(percent) {
+  if (missingNumber(percent) || Math.abs(Number(percent)) < 0.005) return "";
+  return Number(percent) > 0 ? "positive" : "negative";
+}
+
 export function changeTone(percent) {
   if (missingNumber(percent)) return null;
   return Math.abs(percent) < 0.5 ? "flat" : percent > 0 ? "up" : "down";

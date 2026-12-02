@@ -10,6 +10,7 @@ import {
   formatChange,
   formatEok,
   formatWon,
+  changeClass,
   groupPyeongLabel,
   horizonGroups,
   horizonLabel,
@@ -183,7 +184,7 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
               <small>{targetWindow(data.as_of, f.months)} 거래 기준</small>
             </td>
             <td>{formatWon(f.price_manwon)}</td>
-            <td className={f.return_percent >= 0 ? "positive" : "negative"}>
+            <td className={changeClass(f.return_percent)}>
               <span>{formatChange(f.return_percent)}</span>
               {f.months >= 24 && f.cagr_percent != null &&
                 <small>연평균 {formatChange(f.cagr_percent)}</small>}
@@ -212,8 +213,6 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
   </section>;
 }
 
-const tone = percent => percent >= 0 ? "positive" : "negative";
-
 function TradeSummary({ rows }) {
   const summary = useMemo(() => tradeSummary(rows), [rows]);
   const { recentMedian, change1y, peak, count1y, count3y } = summary;
@@ -224,13 +223,13 @@ function TradeSummary({ rows }) {
         <span>최근 3개월 중앙값</span><strong>{formatWon(recentMedian)}</strong>
       </div>}
       {change1y != null && <div className="latest-trade-line">
-        <span>1년 전 대비</span><strong className={tone(change1y)}>{formatChange(change1y)}</strong>
+        <span>1년 전 대비</span><strong className={changeClass(change1y)}>{formatChange(change1y)}</strong>
       </div>}
       {peak && <div className="latest-trade-line">
         <span>최고 월 대비</span>
         {peak.change >= 0
           ? <><strong>최고 수준</strong><small>(이전 최고 {peak.month} 이상)</small></>
-          : <><strong className={tone(peak.change)}>{formatChange(peak.change)}</strong><small>({peak.month})</small></>}
+          : <><strong className={changeClass(peak.change)}>{formatChange(peak.change)}</strong><small>({peak.month})</small></>}
       </div>}
       <div className="latest-trade-line">
         <span>거래량</span>
