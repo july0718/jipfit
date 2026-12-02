@@ -296,6 +296,12 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m mod
    docker compose run --rm --no-deps -v "${PWD}/backend/model_lab:/app/model_lab" updater python -m model_lab.check_golden --artifact joint_model.joblib --base-url http://api:8000
    ```
 
+   이어서 25개 구의 목록이 모두 열리는지(상태 200, 행 1개 이상) 확인합니다. 실패한 구와 상태가 표로 나오고, 하나라도 실패하면 종료 코드가 1입니다.
+
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend/model_lab:/app/model_lab" updater python -m model_lab.check_golden --all-districts --base-url http://api:8000
+   ```
+
 3. [예측 성능 화면 운영 안내](forecast-performance.md)의 "과거 검증"을 **F2025 회차 산출물**(`candidates/x/*-2025-04.joblib`)로 실행합니다(1단계 학습은 생략). 평가 → 공개 기준 JSON 교체 → `--role official` 가져오기 순서입니다.
 4. `main`에 병합해 배포합니다.
 

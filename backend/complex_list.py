@@ -2,7 +2,7 @@ import json
 from math import expm1, isfinite
 
 from feature_registry import CORE_NAMES
-from inference import forecast_log_offset, load_model, predict_growth, servable
+from inference import forecast_log_offset, load_model, predict_growth, report_unserved, servable
 from model_contract import artifact_horizons
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -65,11 +65,15 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     """, (blanked, *scope)).fetchall()
     # Expected change (%) per area group and horizon, from the same input month as /api/predict.
     returns = {}
+    unserved = set()
     if inputs:
         active_model = model if model is not None else load_model()
         horizons = artifact_horizons(active_model)
         # A row without a required value has no forecast; the other area groups and complexes are served.
         served = servable(active_model, inputs)
+        report_unserved("home list", active_model, inputs, served)
+        unserved = ({(row["complex_id"], row["area_group"]) for row in inputs}
+                    - {(row["complex_id"], row["area_group"]) for row in served})
         for row, rates in zip(served, predict_growth(active_model, served) if served else [], strict=True):
             returns[row["complex_id"], row["area_group"]] = {
                 horizon: 100 * expm1(forecast_log_offset(row, horizon) + float(rate))
@@ -84,6 +88,10 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         cid = row["complex_id"]
         key = cid, row["area_group"]
         last = last_trades.get(key) or {}
+        if key in unserved:
+            # The row has an input but no forecast: it must not be listed as predictable.
+            row["predictable"] = False
+            row["confidence_tier"] = None
         price = last.get("price_manwon")
         priced = price is not None and isfinite(float(price))
         row["marker_price_manwon"] = price if priced else None

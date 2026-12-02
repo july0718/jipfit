@@ -1,6 +1,7 @@
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
+import logging
 import math
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, hor
 from sequence_inputs import from_records
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
+log = logging.getLogger(__name__)
 
 
 def load_model():
@@ -118,6 +120,23 @@ def servable(model, rows):
     if not names:
         return rows
     return [row for row in rows if _first_missing(expand_row(row), names) is None]
+
+
+def report_unserved(context, model, rows, served):
+    """Log the rows servable() left out: a warning with their count and the first missing feature, an error when
+    nothing is left (usually a feature column or provider that is missing, not a few empty values)."""
+    rows, served = list(rows), list(served)
+    left = len(rows) - len(served)
+    if left <= 0:
+        return
+    kept = {id(row) for row in served}
+    first = next(row for row in rows if id(row) not in kept)
+    message = "%s: input rejected for %d of %d rows (first missing feature: %s)"
+    arguments = (context, left, len(rows), required_missing(model, first))
+    if served:
+        log.warning(message, *arguments)
+    else:
+        log.error(message + "; every row is left out", *arguments)
 
 
 def check_inputs(model, rows):

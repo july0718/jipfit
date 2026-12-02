@@ -14,7 +14,7 @@ import psycopg
 
 from districts import DISTRICTS
 from features import horizon_target_ppm, monthly_ppm, target_ppm, valid_trades
-from inference import HORIZONS, forecast_many, indexed_reference_enabled, load_model, model_fingerprint, servable
+from inference import HORIZONS, forecast_many, indexed_reference_enabled, load_model, model_fingerprint, report_unserved, servable
 from model_contract import ALL_HORIZONS
 
 ROOT = Path(__file__).resolve().parent
@@ -59,7 +59,12 @@ def save_snapshots(db, model, fingerprint):
     """)
     rows = [row for row in rows if row["complex_id"].split(" ")[1] in codes]
     # A row without a required value leaves no snapshot; the others are saved.
-    rows = servable(model, rows)
+    candidates = rows
+    rows = servable(model, candidates)
+    report_unserved("snapshots", model, candidates, rows)
+    kept = {(row["complex_id"], row["area_group"]) for row in rows}
+    rejected = [(row["month"], row["complex_id"], row["area_group"]) for row in candidates
+                if (row["complex_id"], row["area_group"]) not in kept]
     indexed = indexed_reference_enabled()
     header_values = []
     horizon_values = []
@@ -117,6 +122,11 @@ def save_snapshots(db, model, fingerprint):
                               WHERE m.month = s.month AND m.complex_id = s.complex_id
                                 AND m.area_group = s.area_group)
         """)
+        # A row that is still in the inputs but cannot be served now (e.g. a required value is empty) must not keep
+        # the snapshot an earlier run of the same month saved for it.
+        if rejected:
+            cursor.executemany("DELETE FROM forecast_snapshots WHERE month = %s AND complex_id = %s AND area_group = %s",
+                               rejected)
     return len(header_values)
 
 

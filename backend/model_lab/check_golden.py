@@ -1,10 +1,12 @@
 """Check an artifact, and optionally the API serving it, against the golden cases (plan-model-lab §8).
 
     python -m model_lab.check_golden --artifact PATH [--base-url http://127.0.0.1:8000]
+    python -m model_lab.check_golden --all-districts --base-url http://127.0.0.1:8000
 
 Offline: the recorded input row is predicted with PATH. The artifact the cases were recorded with must give the
 recorded values; another artifact prints its new expected values. Online: the API serving PATH must answer the
-same values, and must not predict the unpredictable case.
+same values, and must not predict the unpredictable case. --all-districts (online only) asks the home list of
+every district and fails when one does not answer 200 with rows.
 """
 import argparse
 import json
@@ -101,24 +103,59 @@ def check_online(base_url, offline, golden_path=GOLDEN):
         raise ValueError("The home list must show the unpredictable case with predictable=false")
 
 
+def check_all_districts(base_url):
+    """Failures of /api/complexes over the districts /api/districts lists: [(district, status, rows)]."""
+    status, districts = request(base_url, "/api/districts", {})
+    if status != 200 or not districts:
+        raise ValueError(f"/api/districts answered {status}")
+    failures = []
+    for district in districts:
+        name = district["name"]
+        # include_sort=true as the site asks it: only then does the list run the model (and can fail).
+        status, homes = request(base_url, "/api/complexes", {"include_sort": "true", "district": name})
+        rows = len(homes) if status == 200 and isinstance(homes, list) else 0
+        if status != 200 or rows == 0:
+            failures.append((name, status, rows))
+    return failures, len(districts)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--artifact", required=True, type=Path)
+    parser.add_argument("--artifact", type=Path)
     parser.add_argument("--base-url")
     parser.add_argument("--golden", type=Path, default=GOLDEN)
+    parser.add_argument("--all-districts", action="store_true",
+                        help="online only: every district's home list must answer 200 with rows")
     args = parser.parse_args(argv)
+    if args.all_districts and not args.base_url:
+        parser.error("--all-districts needs --base-url")
+    if not args.artifact and not args.all_districts:
+        parser.error("--artifact is required unless --all-districts is the only check")
     try:
-        offline = check_offline(args.artifact, args.golden)
-        if offline["same_artifact"]:
-            print("Offline: the recorded values are reproduced.")
-        else:
-            print(f"Offline: new artifact {offline['model_version']}; expected values:")
-            print(json.dumps({"growth": offline["growth"], **offline["expected"]}, ensure_ascii=False, indent=2))
-        if args.base_url:
-            check_online(args.base_url, offline, args.golden)
-            print("Online: the API matches, and the unpredictable case is not predicted.")
+        if args.artifact:
+            offline = check_offline(args.artifact, args.golden)
+            if offline["same_artifact"]:
+                print("Offline: the recorded values are reproduced.")
+            else:
+                print(f"Offline: new artifact {offline['model_version']}; expected values:")
+                print(json.dumps({"growth": offline["growth"], **offline["expected"]}, ensure_ascii=False, indent=2))
+            if args.base_url:
+                check_online(args.base_url, offline, args.golden)
+                print("Online: the API matches, and the unpredictable case is not predicted.")
     except ValueError as error:
         raise SystemExit(f"Golden check failed: {error}")
+    if args.all_districts:
+        try:
+            failures, total = check_all_districts(args.base_url)
+        except ValueError as error:
+            raise SystemExit(f"District check failed: {error}")
+        if failures:
+            print("District  Status  Rows")
+            for name, status, rows in failures:
+                print(f"{name}  {status}  {rows}")
+            raise SystemExit(f"District check failed: {len(failures)} of {total} districts: "
+                             f"{', '.join(name for name, _, _ in failures)}")
+        print(f"Districts: all {total} home lists answer 200 with rows.")
 
 
 if __name__ == "__main__":
