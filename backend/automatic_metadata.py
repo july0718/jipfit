@@ -301,7 +301,7 @@ def kapt_interval():
 
 
 def kapt_body(endpoint, key, **params):
-    time.sleep(0.05)
+    time.sleep(kapt_interval())
     try:
         payload = read_json(
             MOLIT_URL + "/" + endpoint,
