@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_FILTERS, activeFilters, matchingComplex, changePercent, searchComplexes, searchRegions }
+import { comparisonHighlights, EMPTY_FILTERS, activeFilters, matchingComplex, changePercent, searchComplexes, searchRegions }
   from "./housingAnalysis.mjs";
 
 const small = {area_group: 60, representative_area: 59.98, marker_price_manwon: 152500, predictable: true,
@@ -98,4 +98,28 @@ test("name search ignores spaces and lists the busiest complexes first", () => {
     [{district: "중구", dong: ""}, {district: "중랑구", dong: ""}]);
   assert.deepEqual(searchRegions(["중구"], list, "신당"), [{district: "중구", dong: "신당동"}]);
   assert.equal(searchRegions(["가동", "나동", "다동", "라동", "마동", "바동"], list, "동").length, 5);
+});
+
+const comparisonHome = (name, price, area) => ({item: {name, representative_area: area}, latest: {price_manwon: price}});
+test("comparison highlights use observed prices and selected exclusive areas independently", () => {
+  const rows = [comparisonHome("A",100000,59), comparisonHome("B",120000,85)];
+  rows[0].forecast = {forecasts: [{price_manwon: 99999999}]};
+  const result = comparisonHighlights(rows);
+  assert.match(result[0], /A의 최근 실거래가/);
+  assert.match(result[1], /B의 선택한 전용면적/);
+  assert.equal(result.length,2);
+});
+test("incomplete or failed comparisons do not declare a best candidate", () => {
+  assert.deepEqual(comparisonHighlights([comparisonHome("A",100000,59),null]),[]);
+  assert.deepEqual(comparisonHighlights([comparisonHome("A",100000,59),{error:"offline"}]),[]);
+});
+test("missing prices cannot win and equal values do not create a false distinction", () => {
+  assert.deepEqual(comparisonHighlights([comparisonHome("A",100000,59),comparisonHome("B",null,59)]),[]);
+  assert.deepEqual(comparisonHighlights([comparisonHome("A",100000,59),comparisonHome("B",100000,59)]),[]);
+});
+test("four-candidate comparisons preserve tied observed leaders", () => {
+  const rows = [comparisonHome("A",100000,59),comparisonHome("B",100000,85),comparisonHome("C",120000,70),comparisonHome("D",150000,85)];
+  const result = comparisonHighlights(rows);
+  assert.match(result[0], /A · B의/);
+  assert.match(result[1], /B · D의/);
 });

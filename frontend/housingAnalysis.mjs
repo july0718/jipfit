@@ -1,4 +1,4 @@
-import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, dongOf, inExclusiveBand, inPriceBand, inPyeongBand }
+import { formatWon, EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, dongOf, inExclusiveBand, inPriceBand, inPyeongBand }
   from "./display.mjs";
 
 export const SCHOOL_LEVELS = ["초등학교", "중학교", "고등학교"];
@@ -100,4 +100,23 @@ export function searchRegions(districtNames, complexes, query, limit = 5) {
   }
   const sorted = [...dongs.keys()].sort((a, b) => a.localeCompare(b, "ko")).map(key => dongs.get(key));
   return [...districts, ...sorted].slice(0, limit);
+}
+
+// Compare only complete, observed candidate facts; never turn forecasts into a buy ranking.
+export function comparisonHighlights(rows) {
+  if (rows.length < 2 || rows.some(row => !row || row.error)) return [];
+  const result = [];
+  for (const [read, choose, describe] of [
+    [row => row.latest?.price_manwon, Math.min, (names, value) => `${names}의 최근 실거래가가 비교 후보 중 가장 낮아요 (${formatWon(value)}).`],
+    [row => row.item?.representative_area, Math.max, (names, value) => `${names}의 선택한 전용면적이 가장 넓어요 (${Number(value).toLocaleString("ko-KR")}㎡).`]
+  ]) {
+    const values = rows.map(read);
+    if (values.some(value => value == null || !Number.isFinite(Number(value)) || Number(value) <= 0)) continue;
+    const numbers = values.map(Number);
+    if (new Set(numbers).size === 1) continue;
+    const selected = choose(...numbers);
+    const names = rows.filter((_, i) => numbers[i] === selected).map(row => row.item.name).join(" · ");
+    result.push(describe(names, selected));
+  }
+  return result;
 }
