@@ -6,7 +6,7 @@ import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, groupComplexes, insi
   positionedComplexes, stabilizeList } from "./mapData";
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
-import ComplexList, { sortComplexes } from "./ComplexList";
+import ComplexList, { DistrictSummary, sortComplexes } from "./ComplexList";
 import ComplexDetail from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
@@ -192,6 +192,9 @@ function App() {
     : zoomedOut ? [] : loadScope(districts, mapView?.bounds, pinned);
   const scopeKey = scope.join("|");
   const selectedDistrict = selection ? districtOf(selection.complexId) : "";
+  // The district whose market summary sits above the list: the condition search's district, else the map's.
+  const summaryName = conditionScope !== null ? conditionScope : zoomedOut ? "" : region.district;
+  const summaryDistrict = summaryName ? districts.find(d => d.name === summaryName) : null;
   const wantedKey = [...new Set([...scope, selectedDistrict].filter(Boolean))].join("|");
   const [stale, setStale] = useState(false);
 
@@ -217,25 +220,28 @@ function App() {
 
   // Complexes of the districts in view, each with the passing area groups and the group its marker shows.
   const listLoading = !zoomedOut && (!scope.length || scope.some(name => !rows[name]));
+  // Showing change badges only makes sense for groups that have a forecast, so the map and the list agree.
+  const effectiveFilters = useMemo(
+    () => showBadges ? {...filters, onlyReady: true} : filters, [filters, showBadges]);
   const mapped = useMemo(() => positionedComplexes(scope.flatMap(name => complexesOf(name) || []))
-    .map(complex => matchingComplex(complex, filters))
+    .map(complex => matchingComplex(complex, effectiveFilters))
     .map(complex => complex && {...complex, marker: markerGroup(complex.groups)})
-    .filter(complex => complex?.marker), [scopeKey, complexesOf, filters]);
+    .filter(complex => complex?.marker), [scopeKey, complexesOf, effectiveFilters]);
   const listOrder = useRef({key: "", ids: []});
   const listed = useMemo(() => {
     const inView = mapView && conditionScope === null ? mapped.filter(c => insideBounds(c, mapView.bounds)) : mapped;
-    const key = JSON.stringify([sort, horizon, filters]);
+    const key = JSON.stringify([sort, horizon, effectiveFilters]);
     const prevIds = listOrder.current.key === key ? listOrder.current.ids : [];
     const next = stabilizeList(inView, prevIds, list => sortComplexes(list, sort, horizon), listLoading);
     listOrder.current = {key, ids: next.map(c => c.complex_id)};
     return next;
-  }, [mapped, mapView, conditionScope, sort, horizon, filters, listLoading]);
+  }, [mapped, mapView, conditionScope, sort, horizon, effectiveFilters, listLoading]);
   const horizons = useMemo(() => [...new Set(mapped.flatMap(c => c.groups.flatMap(g =>
     Object.keys(g.returns || {}).map(Number))))].sort((a, b) => a - b), [mapped]);
   useEffect(() => {
     if (horizons.length && !horizons.includes(horizon)) setHorizon(horizons.includes(6) ? 6 : horizons[0]);
   }, [horizons]);
-  useEffect(() => { setShown(LIST_STEP); }, [sort, horizon, filters]);
+  useEffect(() => { setShown(LIST_STEP); }, [sort, horizon, effectiveFilters]);
 
   const selectedComplex = selection &&
     complexesOf(selectedDistrict)?.find(c => c.complex_id === selection.complexId);
@@ -404,6 +410,9 @@ function App() {
             {conditionScope !== null && <p className="list-note" role="status">{conditionScope || "서울 전체"} 조건 검색 결과
               <button type="button" onClick={() => setConditionScope(null)}>지도 범위로 보기</button></p>}
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
+            <DistrictSummary district={summaryDistrict}/>
+            {showBadges && !filters.onlyReady && <p className="list-note" role="status">
+              변화율 표시 중 · 예측 가능한 단지만 보여요</p>}
             <ComplexList items={listed} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
               zoomedOut={zoomedOut} loading={listLoading}
               error={listError} retry={() => setAttempt(n => n + 1)} sort={sort} setSort={setSort}

@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Query
 from account_api import router
 from database import connect
 from districts import DISTRICTS
+from district_summary import district_summaries
 from facilities import SOURCES as FACILITY_SOURCES
 
 from complex_list import load_home_rows
@@ -68,8 +69,9 @@ def list_districts():
             WHERE latitude BETWEEN 33 AND 39 AND longitude BETWEEN 124 AND 132
             GROUP BY 1
         """).fetchall()
+        summaries = district_summaries(db)
     bounds = {row["name"]: [row[k] for k in ("south", "west", "north", "east")] for row in areas}
-    return [{"code": code, "name": name, "bounds": bounds.get(name)}
+    return [{"code": code, "name": name, "bounds": bounds.get(name), "summary": summaries.get(name)}
             for code, name in DISTRICTS.items()]
 
 

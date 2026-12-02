@@ -30,11 +30,13 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
           <span className="list-progress" role="status">불러오는 중…</span>}
       </div>
       <div className="list-controls">
-        <label>정렬<select value={sort} onChange={e => setSort(e.target.value)}>
-          {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        {(sort === "return" || showBadges) && horizons.length > 0 &&
-          <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
-            {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
+        <div className="list-controls-row">
+          <label>정렬<select value={sort} onChange={e => setSort(e.target.value)}>
+            {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          {(sort === "return" || showBadges) && horizons.length > 0 &&
+            <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
+              {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
+        </div>
         <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
           onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
       </div>
@@ -67,6 +69,34 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
       {items.length > shown && <button type="button" className="list-more" onClick={onMore}>
         더 보기 ({shown}/{items.length})</button>}
     </>}
+  </section>;
+}
+
+const tone = percent => percent >= 0 ? "positive" : "negative";
+const count = value => Number(value || 0).toLocaleString("ko-KR");
+
+// Market summary of one district from /api/districts; hidden without a summary (older API, static fallback).
+export function DistrictSummary({ district }) {
+  const summary = district?.summary;
+  if (!summary) return null;
+  const { apt_index_change_3m: apt3, apt_index_change_12m: apt12, jeonse_index_change_12m: jeonse } = summary;
+  return <section className="district-summary" aria-label={district.name + " 시장 요약"}>
+    <h3>{district.name} 시장 요약</h3>
+    {(apt3 != null || apt12 != null) && <div className="latest-trade-line">
+      <span>아파트 매매지수</span>
+      <strong>{apt3 != null && <>3개월 <b className={tone(apt3)}>{formatChange(apt3)}</b></>}
+        {apt3 != null && apt12 != null && " · "}
+        {apt12 != null && <>12개월 <b className={tone(apt12)}>{formatChange(apt12)}</b></>}</strong>
+    </div>}
+    {jeonse != null && <div className="latest-trade-line">
+      <span>아파트 전세지수</span>
+      <strong>12개월 <b className={tone(jeonse)}>{formatChange(jeonse)}</b> <small>({summary.jeonse_month})</small></strong>
+    </div>}
+    <div className="latest-trade-line">
+      <span>거래량</span><strong>최근 1년 {count(summary.trades_1y)}건 · 3년 {count(summary.trades_3y)}건</strong>
+    </div>
+    <p className="past-error-line">한국부동산원 지수{summary.index_month ? "(예측 입력 " + summary.index_month + " 기준)" : ""}와
+      취소를 뺀 실거래 건수입니다.</p>
   </section>;
 }
 
