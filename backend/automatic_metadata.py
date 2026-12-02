@@ -16,7 +16,6 @@ from datetime import date, datetime, time as dt_time, timedelta, timezone
 from hashlib import sha256
 import json
 import os
-import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -25,6 +24,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from districts import DISTRICTS, KAPT_LOCK_BASE, lock_district_writes
+from lifecycle_check import sources
 from lifecycle_results import apply_lifecycle_results, empty_lifecycle_provider
 from refresh_metadata import ROOT, update_complex
 
@@ -291,26 +291,44 @@ def geocode(today, headers, districts):
     )
 
 
+class KaptPortalError(ValueError):
+    """The portal's own error envelope; code is its short numeric reason."""
+
+    def __init__(self, code):
+        super().__init__("K-apt portal error")
+        self.code = code
+
+
+# Refusals that mean "too fast": slowing down is worth it. 22 (daily quota) is not one of them.
+KAPT_THROTTLE_CODES = {"04"}
+
+
+def kapt_throttled(error):
+    if isinstance(error, HTTPError):
+        return error.code == 429
+    return isinstance(error, KaptPortalError) and error.code in KAPT_THROTTLE_CODES
+
+
 def kapt_body(endpoint, key, **params):
-    time.sleep(0.05)
+    def send():
+        payload = read_json(MOLIT_URL + "/" + endpoint, {"serviceKey": key, **params})
+        if "OpenAPI_ServiceResponse" in payload:
+            header = payload["OpenAPI_ServiceResponse"].get("cmmMsgHeader", {})
+            code = str(header.get("returnReasonCode", ""))
+            # Only log a short numeric reason code; never log the credentialed URL.
+            reason = code if code.isascii() and code.isdigit() and len(code) <= 3 else "unknown"
+            print(f"K-apt {endpoint}: portal error {reason}", flush=True)
+            raise KaptPortalError(reason)
+        return payload
+
     try:
-        payload = read_json(
-            MOLIT_URL + "/" + endpoint,
-            {"serviceKey": key, **params}
-        )
+        payload = sources.paced_call(endpoint.split("/")[0], send, kapt_throttled)
     except HTTPError as error:
         if error.code in (401, 403):
             raise KaptAuthenticationError(
                 f"HTTP_{error.code}"
             ) from error
         raise
-    if "OpenAPI_ServiceResponse" in payload:
-        header = payload["OpenAPI_ServiceResponse"].get("cmmMsgHeader", {})
-        code = str(header.get("returnReasonCode", ""))
-        # Only log a short numeric reason code; never log the credentialed URL.
-        reason = code if code.isascii() and code.isdigit() and len(code) <= 3 else "unknown"
-        print(f"K-apt {endpoint}: portal error {reason} after 1 request(s)", flush=True)
-        raise ValueError("K-apt portal error")
     response = payload["response"]
     if str(response["header"]["resultCode"]) not in {"0", "00", "000", "0000"}:
         raise ValueError("K-apt API returned an error")
@@ -462,14 +480,14 @@ def refresh_kapt_district(month, key, district):
                     )
                 """, (batch,)).fetchone()[0]
                 if not has_due:
-                    has_retryable = db.execute("""
-                        SELECT EXISTS (
-                            SELECT 1 FROM kapt_metadata_pending
-                            WHERE batch = %s AND status = 'pending'
-                              AND reason <> 'EMPTY_DETAIL'
-                        )
-                    """, (batch,)).fetchone()[0]
-                    return "partial" if has_retryable else "empty_detail_only"
+                    retryable, waiting, until = db.execute("""
+                        SELECT count(*) FILTER (WHERE reason <> 'EMPTY_DETAIL'), count(*), min(next_retry_at)
+                        FROM kapt_metadata_pending
+                        WHERE batch = %s AND status = 'pending'
+                    """, (batch,)).fetchone()
+                    when = until.astimezone(KST).strftime("%m-%d %H:%M") if until else "?"
+                    print(f"K-apt {district} {month}: skipped, {waiting} pending until {when} KST", flush=True)
+                    return "partial" if retryable else "empty_detail_only"
     source = []
     codes, code_dongs = kapt_listing(district, key)
     retryable_deferred = []

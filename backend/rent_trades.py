@@ -16,7 +16,6 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import json
 import os
-import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -26,6 +25,7 @@ import pandas as pd
 import psycopg
 
 from districts import DISTRICTS
+from lifecycle_check import sources
 from refresh import _conflicts_with_demolition, _match_period_decision, resolve_decisions
 
 ENDPOINT = "https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
@@ -33,7 +33,6 @@ KST = timezone(timedelta(hours=9))
 FIRST_MONTH = pd.Period("2011-01", freq="M")
 PAGE_SIZE = 1000
 QUOTA_CODE = "22"       # LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR
-RATE_PER_SECOND = 2
 MAX_NO_AREA = 10        # Contracts without an area tolerated in a small district-month.
 LOCK = 1121509          # One collection or linking at a time (1121508 is the supply sync's).
 TABLES_SQL = (
@@ -106,22 +105,26 @@ def parse_page(content):
 
 
 class Client:
-    """Pages of the API within a call budget and a request rate."""
+    """Pages of the API within a call budget, paced like every other public API (lifecycle_check.sources)."""
 
     def __init__(self, key, limit=None):
-        self.key, self.limit, self.calls, self.last = key, limit, 0, 0.0
+        self.key, self.limit, self.calls = key, limit, 0
 
     def page(self, district, month, number):
-        if self.limit is not None and self.calls >= self.limit:
-            raise QuotaExceeded(f"Call limit of this run reached ({self.limit})")
-        time.sleep(max(0.0, self.last + 1 / RATE_PER_SECOND - time.monotonic()))
         query = urlencode(dict(serviceKey=self.key, LAWD_CD=district, DEAL_YMD=month, pageNo=number,
                                numOfRows=PAGE_SIZE))
-        self.calls += 1
-        self.last = time.monotonic()
-        try:
+
+        def send():
+            if self.limit is not None and self.calls >= self.limit:
+                raise QuotaExceeded(f"Call limit of this run reached ({self.limit})")
+            self.calls += 1
             with urlopen(ENDPOINT + "?" + query, timeout=45) as response:
                 return parse_page(response.read())
+
+        try:
+            # HTTP 429 halves the rate and is tried again; only a 429 that persists stops the run.
+            return sources.paced_call("RTMSDataSvcAptRent", send,
+                                      lambda exc: isinstance(exc, HTTPError) and exc.code == 429)
         except HTTPError as exc:
             if exc.code == 429:
                 raise QuotaExceeded("Daily call quota reached (HTTP 429)") from None

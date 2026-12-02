@@ -13,6 +13,9 @@ threads, and slower after HTTP 429 (the 1 second K-apt interval of the original,
 
   JIPFIT_LIFECYCLE_RATE       most calls per second to one API (2)
   JIPFIT_LIFECYCLE_RATE_MIN   lowest rate HTTP 429 can bring it down to (1)
+
+K-apt (automatic_metadata.py) and rent trades (rent_trades.py) are paced by the same settings through
+paced_call, each API on its own.
 """
 import errno
 import hashlib
@@ -348,16 +351,49 @@ def call_rate(name, default):
     return rate
 
 
+def _limits():
+    limit = call_rate("JIPFIT_LIFECYCLE_RATE", RATE)
+    # A rate set below the minimum is also the minimum, so HTTP 429 never raises it.
+    return limit, min(call_rate("JIPFIT_LIFECYCLE_RATE_MIN", RATE_MIN), limit)
+
+
 def paces():
     """The pace of every API, made from the settings on first use."""
     with _paces_lock:
-        if not _paces:
-            limit = call_rate("JIPFIT_LIFECYCLE_RATE", RATE)
-            # A rate set below the minimum is also the minimum, so HTTP 429 never raises it.
-            floor = min(call_rate("JIPFIT_LIFECYCLE_RATE_MIN", RATE_MIN), limit)
+        if not any(name in _paces for name in map(api_of, SERVICES)):
+            limit, floor = _limits()
             for name in map(api_of, SERVICES):
                 _paces.setdefault(name, Pace(name, limit, floor))
         return _paces
+
+
+def api_pace(name):
+    """The pace of any other public API (K-apt, rent trades), with the same settings as the lifecycle APIs."""
+    with _paces_lock:
+        if name not in _paces:
+            _paces[name] = Pace(name, *_limits())
+        return _paces[name]
+
+
+def paced_call(name, send, throttled):
+    """send() at the pace of API name. When throttled(error) says the API refused for speed (HTTP 429 or the
+    like), the rate halves, the API pauses and the call is tried twice more; any other error is raised."""
+    pace = api_pace(name)
+    for delay in (1.2, 2.5, 0.0):
+        pace.wait()
+        try:
+            result = send()
+        except Exception as exc:
+            if not throttled(exc):
+                pace.failed()
+                raise
+            pace.throttled()
+            if not delay:
+                raise
+            time.sleep(delay)
+        else:
+            pace.succeeded()
+            return result
 
 
 def rate_line():

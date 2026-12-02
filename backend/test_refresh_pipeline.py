@@ -606,6 +606,34 @@ class RefreshPipelineTests(unittest.TestCase):
         self.assertEqual(list(c3.values())[0][3], 2020)
         self.assertEqual(list(c4.values())[0][3], 2020)
 
+    def test_molit_skips_row_whose_aptseq_belongs_to_another_district(self):
+        import molit
+
+        def item(day, name, apt_seq):
+            return (f"<item><sggCd>11215</sggCd><aptSeq>{apt_seq}</aptSeq><umdNm>구의동</umdNm><jibun>631-1</jibun>"
+                    f"<aptNm>{name}</aptNm><dealYear>2026</dealYear><dealMonth>10</dealMonth><dealDay>{day}</dealDay>"
+                    f"<excluUseAr>84.97</excluUseAr><dealAmount>120,000</dealAmount>"
+                    f"<buildYear>2000</buildYear><floor>5</floor></item>")
+
+        payload = ("<response><header><resultCode>000</resultCode></header><body><totalCount>2</totalCount>"
+                   "<pageNo>1</pageNo><items>" + item(1, "현대", "11215-1") + item(2, "타구단지", "11740-2573")
+                   + "</items></body></response>").encode("utf-8")
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return payload
+
+        with patch.dict(os.environ, {"MOLIT_SERVICE_KEY": "k"}), patch.object(molit, "urlopen", return_value=FakeResp()):
+            complexes, trades = molit.fetch_month("202610", "11215")
+        self.assertEqual([v[1] for v in complexes.values()], ["현대"])
+        self.assertEqual(sum(trades.values()), 1)
+
     def test_next_kapt_morning_aligns_to_0600_kst(self):
         afternoon = datetime(2026, 11, 25, 14, 18, tzinfo=KST)
         self.assertEqual(am.next_kapt_morning(afternoon), datetime(2026, 11, 26, 6, 0, tzinfo=KST))
@@ -661,6 +689,9 @@ class RefreshPipelineTests(unittest.TestCase):
                 if q.startswith("SELECT checksum FROM complex_metadata_runs"):
                     val = state["runs"].get(params[0])
                     return FakeRes([(val,)] if val else [])
+                if q.startswith("SELECT count(*) FILTER (WHERE reason <> 'EMPTY_DETAIL'), count(*), min(next_retry_at)"):
+                    reasons = list(state["pending"].values())
+                    return FakeRes([(sum(r != "EMPTY_DETAIL" for r in reasons), len(reasons), None)])
                 if q.startswith("SELECT EXISTS ( SELECT 1 FROM kapt_metadata_pending"):
                     if "reason <> 'EMPTY_DETAIL'" in q:
                         has_retryable = any(r != "EMPTY_DETAIL" for r in state["pending"].values())
@@ -897,6 +928,9 @@ class RefreshPipelineTests(unittest.TestCase):
                 if q.startswith("SELECT checksum FROM complex_metadata_runs"):
                     val = state["runs"].get(params[0])
                     return FakeRes([(val,)] if val else [])
+                if q.startswith("SELECT count(*) FILTER (WHERE reason <> 'EMPTY_DETAIL'), count(*), min(next_retry_at)"):
+                    reasons = list(state["pending"].values())
+                    return FakeRes([(sum(r != "EMPTY_DETAIL" for r in reasons), len(reasons), None)])
                 if q.startswith("SELECT EXISTS ( SELECT 1 FROM kapt_metadata_pending"):
                     if "reason <> 'EMPTY_DETAIL'" in q:
                         return FakeRes([(any(r != "EMPTY_DETAIL" for r in state["pending"].values()),)])
