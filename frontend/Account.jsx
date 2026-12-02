@@ -72,10 +72,10 @@ export function useAccount() {
 }
 
 export function NoteEditor({ initial, busy, save, label }) {
-  return <form onSubmit={e => {
+  return <form className="note-editor" onSubmit={e => {
     e.preventDefault();
     save(new FormData(e.currentTarget).get("note"));
-  }}><label>{label}<textarea name="note" defaultValue={initial} maxLength={2000} rows={2}/></label>
+  }}><label>{label}<textarea name="note" defaultValue={initial} maxLength={2000} rows={3}/></label>
     <button disabled={busy}>메모 저장</button></form>;
 }
 
@@ -323,8 +323,8 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
     <div className="account-row">
       <h2>{profile.username ? "내 집핏" : "로그인 · 회원가입"}</h2>
       {profile.username ? <>
-        {profile.email && <small>{profile.email}</small>}
-        <button type="button" disabled={busy} aria-pressed={pwOpen} onClick={() => {
+        <div className="account-identity"><strong>{profile.username}님</strong>{profile.email && <small>{profile.email}</small>}</div>
+        <div className="account-session-buttons"><button type="button" disabled={busy} aria-pressed={pwOpen} onClick={() => {
           setPwOpen(!pwOpen);
           setCurrentPw("");
           setNewPw("");
@@ -332,7 +332,7 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
           setMessage("");
           setNotice("");
         }}>비밀번호 변경</button>
-        <button type="button" disabled={busy} onClick={() => submit("/logout", {})}>로그아웃</button>
+        <button type="button" disabled={busy} onClick={() => submit("/logout", {})}>로그아웃</button></div>
       </> : [
         ["login", "로그인"],
         ["register", "회원가입"],
@@ -522,56 +522,73 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
                 onClick={() => submitAccount("/preferences", emptyPreferences)}>선호 정보 지우기</button></div>
           </>}
       </section>}
-      <h3>관심 단지</h3>
-      {home && <button disabled={busy} onClick={() => submit("/favorite", {
-        complex_id: home.complex_id, area_group: home.area_group, save: !saved
-      })}>{home.name} {groupPyeongLabel(home)} {saved ? "관심 해제" : "관심 등록"}</button>}
-      {profile.favorites.length === 0 ? <p>단지와 평형을 선택해 관심 목록에 저장하세요.</p>
-        : <ul>{profile.favorites.map(f => {
-          return <li key={JSON.stringify([f.complex_id, f.area_group])}><button disabled={busy}
-            onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => onSelect(item))}>{f.name} · {areaLabel(f.complex_id, f.area_group)}</button> <small>{f.address}</small>
-            <button disabled={busy || (compared.length >= 4 && !compared.some(c => c.complex_id === f.complex_id))}
-              onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => {
-                const included = compared.some(c => c.complex_id === item.complex_id);
-                onOpenComparison(included ? compared.map(c => c.complex_id === item.complex_id ? item : c) : [...compared, item], horizon);
-              })}>비교에 담기</button>
-            <button disabled={busy} onClick={() => submit("/favorite", {complex_id: f.complex_id, area_group: f.area_group, save: false})}>관심 해제</button></li>;
-        })}</ul>}
-      <h3>단지 메모</h3>
-      {home && <NoteEditor key={JSON.stringify([profile.username, home.complex_id, note])} initial={note} busy={busy}
-        label={home.name + " 메모"} save={text => submit("/note", {complex_id: home.complex_id, note: text})}/>}
-      {notes.map(n => <p key={n.complex_id}><button disabled={busy}
-        onClick={() => openSaved([[n.complex_id]], ([item]) => onSelect(item))}>{lookup(n.complex_id)?.name || n.complex_id}</button> {n.note}</p>)}
-      <h3>저장한 비교</h3>
-      {(profile.comparison_lists || []).map(list => <div className="saved-comparison" key={list.id}>
-        <strong>{list.name}</strong><small>{list.items.length}개 단지 · {horizonLabel(list.months)} 전망</small>
-        <button type="button" disabled={busy} onClick={() => openSaved(list.items.map(item => [item.complex_id, item.area_group]),
-          items => onOpenComparison(items, list.months))}>다시 비교하기</button>
-        <button type="button" disabled={busy} onClick={() => submitAccount("/comparison-list/delete", {id: list.id})}>비교 삭제</button>
-      </div>)}
-      {compared.length === 2 ? <button disabled={busy} onClick={() => submit("/comparison", {
-        left_id: compared[0].complex_id, left_area: compared[0].area_group,
-        right_id: compared[1].complex_id, right_area: compared[1].area_group, months: horizon
-      })}>현재 비교 저장 · {horizonLabel(horizon)}</button>
-        : compared.length > 2 ? <p>비교 저장은 두 단지를 비교할 때만 이용할 수 있습니다.</p>
-        : !profile.comparisons?.length && <p>두 단지를 비교에 담으면 현재 조합을 저장할 수 있습니다.</p>}
-      {(profile.comparisons || []).map(c => {
-        const left = lookup(c.left_id, c.left_area), right = lookup(c.right_id, c.right_area);
-        return <div className="saved-comparison" key={JSON.stringify([profile.username, c.left_id, c.left_area, c.right_id, c.right_area, c.months])}>
-          <button disabled={busy} onClick={() => openSaved([[c.left_id, c.left_area], [c.right_id, c.right_area]], items => onOpenComparison(items, c.months))}>
-            {left?.name || c.left_id} {areaLabel(c.left_id, c.left_area)} · {right?.name || c.right_id} {areaLabel(c.right_id, c.right_area)} · {horizonLabel(c.months)} 열기</button>
-          <button disabled={busy} onClick={() => submit("/comparison", {...c, save: false})}>비교 삭제</button>
-          <NoteEditor key={c.note} label="비교 메모" initial={c.note} busy={busy}
-            save={text => submit("/comparison", {...c, note: text})}/>
-        </div>;
-      })}
-      <h3>관심 단지 갱신 알림</h3>
-      {notifications.length === 0 && <p>새 알림이 없습니다.</p>}
-      {notifications.map(f => <p key={JSON.stringify([f.complex_id, f.area_group])}>
-        {f.name} {areaLabel(f.complex_id, f.area_group)} · {[f.new_trades > 0 && "새 거래 " + f.new_trades + "건",
-          f.new_month && "새 전망 기준월 " + f.new_month].filter(Boolean).join(" · ")}{" "}
-        <button disabled={busy} onClick={() => submit("/seen", {complex_id: f.complex_id, area_group: f.area_group,
-          latest_trade_id: f.latest_trade_id, new_month: f.new_month})}>읽음</button></p>)}
+      <section className="account-section" aria-labelledby="saved-homes-title">
+        <div className="account-section-heading"><h3 id="saved-homes-title">관심 단지</h3><span>{profile.favorites.length}개</span></div>
+        {home && <button className="account-wide-action" disabled={busy} onClick={() => submit("/favorite", {
+          complex_id: home.complex_id, area_group: home.area_group, save: !saved
+        })}>{home.name} {groupPyeongLabel(home)} {saved ? "관심 해제" : "관심 등록"}</button>}
+        {profile.favorites.length === 0 ? <p className="account-empty">마음에 드는 단지를 관심 목록에 담아보세요.</p>
+          : <ul className="account-card-list">{profile.favorites.map(f => <li className="account-item-card" key={JSON.stringify([f.complex_id, f.area_group])}>
+            <strong>{f.name}</strong><small>{areaLabel(f.complex_id, f.area_group)} · {f.address}</small>
+            <div className="account-card-actions">
+              <button disabled={busy} onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => onSelect(item))}>단지 보기</button>
+              <button disabled={busy || (compared.length >= 4 && !compared.some(c => c.complex_id === f.complex_id))}
+                onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => {
+                  const included = compared.some(c => c.complex_id === item.complex_id);
+                  onOpenComparison(included ? compared.map(c => c.complex_id === item.complex_id ? item : c) : [...compared, item], horizon);
+                })}>비교 담기</button>
+              <button className="account-secondary-action" disabled={busy} onClick={() => submit("/favorite", {complex_id: f.complex_id, area_group: f.area_group, save: false})}>관심 해제</button>
+            </div></li>)}</ul>}
+      </section>
+      <section className="account-section" aria-labelledby="saved-comparisons-title">
+        <div className="account-section-heading"><h3 id="saved-comparisons-title">저장한 비교</h3><span>{(profile.comparison_lists?.length || 0) + (profile.comparisons?.length || 0)}개</span></div>
+        {compared.length === 2 ? <button className="account-wide-action" disabled={busy} onClick={() => submit("/comparison", {
+          left_id: compared[0].complex_id, left_area: compared[0].area_group,
+          right_id: compared[1].complex_id, right_area: compared[1].area_group, months: horizon
+        })}>현재 2개 후보 저장 · {horizonLabel(horizon)}</button>
+          : compared.length > 2 && !profile.comparison_lists ? <p className="account-section-note">저장은 2개 단지까지, 화면 비교는 최대 4개까지 가능해요.</p> : null}
+        {!profile.comparisons?.length && !profile.comparison_lists?.length && <p className="account-empty">비교 화면에서 목록을 저장하면 여기에 모여요.</p>}
+        <div className="account-card-list">
+          {(profile.comparison_lists || []).map(list => <div className="account-item-card saved-comparison" key={list.id}>
+            <strong>{list.name}</strong><small>{list.items.length}개 단지 · {horizonLabel(list.months)} 전망</small>
+            <div className="account-card-actions"><button type="button" disabled={busy} onClick={() => openSaved(list.items.map(item => [item.complex_id, item.area_group]),
+              items => onOpenComparison(items, list.months))}>다시 비교하기</button>
+              <button type="button" className="account-secondary-action" disabled={busy} onClick={() => submitAccount("/comparison-list/delete", {id: list.id})}>비교 삭제</button></div>
+          </div>)}
+          {(profile.comparisons || []).map(c => {
+            const left = lookup(c.left_id, c.left_area), right = lookup(c.right_id, c.right_area);
+            return <div className="account-item-card saved-comparison" key={JSON.stringify([profile.username, c.left_id, c.left_area, c.right_id, c.right_area, c.months])}>
+              <div className="saved-home-pair"><p><strong>{left?.name || c.left_id}</strong><small>{areaLabel(c.left_id, c.left_area)}</small></p>
+                <p><strong>{right?.name || c.right_id}</strong><small>{areaLabel(c.right_id, c.right_area)}</small></p></div>
+              <span className="account-horizon-tag">{horizonLabel(c.months)} 전망</span>
+              <div className="account-card-actions"><button disabled={busy} onClick={() => openSaved([[c.left_id, c.left_area], [c.right_id, c.right_area]], items => onOpenComparison(items, c.months))}>다시 비교하기</button>
+                <button className="account-secondary-action" disabled={busy} onClick={() => submit("/comparison", {...c, save: false})}>비교 삭제</button></div>
+              <details className="account-memo-details"><summary>비교 메모 {c.note ? "수정" : "추가"}</summary>
+                <NoteEditor key={c.note} label="비교 메모" initial={c.note} busy={busy}
+                  save={text => submit("/comparison", {...c, note: text})}/></details>
+            </div>;
+          })}
+        </div>
+      </section>
+      <section className="account-section" aria-labelledby="saved-notes-title">
+        <div className="account-section-heading"><h3 id="saved-notes-title">단지 메모</h3><span>{notes.length}개</span></div>
+        {home && <NoteEditor key={JSON.stringify([profile.username, home.complex_id, note])} initial={note} busy={busy}
+          label={home.name + " 메모"} save={text => submit("/note", {complex_id: home.complex_id, note: text})}/>}
+        {!home && notes.length === 0 && <p className="account-empty">단지 상세에서 남긴 메모를 여기서 확인할 수 있어요.</p>}
+        <div className="account-card-list">{notes.map(n => <div className="account-item-card" key={n.complex_id}>
+          <strong>{lookup(n.complex_id)?.name || n.complex_id}</strong><p className="account-note-text">{n.note}</p>
+          <div className="account-card-actions"><button disabled={busy} onClick={() => openSaved([[n.complex_id]], ([item]) => onSelect(item))}>단지 보기</button></div>
+        </div>)}</div>
+      </section>
+      <section className="account-section" aria-labelledby="saved-alerts-title">
+        <div className="account-section-heading"><h3 id="saved-alerts-title">관심 단지 알림</h3><span>{notifications.length}개</span></div>
+        {notifications.length === 0 && <p className="account-empty">새로운 거래나 전망이 생기면 알려드려요.</p>}
+        <div className="account-card-list">{notifications.map(f => <div className="account-item-card" key={JSON.stringify([f.complex_id, f.area_group])}>
+          <strong>{f.name}</strong><small>{areaLabel(f.complex_id, f.area_group)}</small>
+          <p className="account-note-text">{[f.new_trades > 0 && "새 거래 " + f.new_trades + "건", f.new_month && "새 전망 기준월 " + f.new_month].filter(Boolean).join(" · ")}</p>
+          <div className="account-card-actions"><button disabled={busy} onClick={() => submit("/seen", {complex_id: f.complex_id, area_group: f.area_group,
+            latest_trade_id: f.latest_trade_id, new_month: f.new_month})}>읽음으로 표시</button></div></div>)}</div>
+      </section>
     </>}
     {notice && <p className="account-hint ok" role="status">{notice}</p>}
     {message && <p role="alert">{message}</p>}
