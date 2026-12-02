@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { groupPyeongLabel, horizonLabel } from "./display.mjs";
+import { PreferenceEditor, emptyPreferences } from "./Experience";
 
 const guest = {username: null, email: null, favorites: []};
 
@@ -23,6 +24,7 @@ export function useAccount() {
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
+  const [onboarding, setOnboarding] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -66,7 +68,7 @@ export function useAccount() {
     }
   }, []);
 
-  return {profile, setProfile, busy, setBusy, message, setMessage, notice, setNotice, submit};
+  return {profile, setProfile, busy, setBusy, message, setMessage, notice, setNotice, submit, onboarding, setOnboarding};
 }
 
 export function NoteEditor({ initial, busy, save, label }) {
@@ -77,9 +79,15 @@ export function NoteEditor({ initial, busy, save, label }) {
     <button disabled={busy}>메모 저장</button></form>;
 }
 
-function Account({account, home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison}) {
+function Account({account, home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison, districts, onApplyPreferences}) {
   const {profile, setProfile, busy, setBusy, message, setMessage, notice, setNotice, submit: submitAccount} = account;
   const [mode, setMode] = useState("");
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  useEffect(() => {
+    if (profile.username && profile.preferences === undefined && account.onboarding) {
+      setPreferencesOpen(false); account.setOnboarding(false); setNotice("가입을 완료했어요. 관심 단지를 저장해보세요.");
+    }
+  }, [profile.username, profile.preferences, account.onboarding]);
 
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPw, setLoginPw] = useState("");
@@ -141,6 +149,7 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
 
   async function submit(action, body) {
     if (await submitAccount(action, body)) {
+      if (action === "/logout") {setPreferencesOpen(false); account.setOnboarding(false);}
       setMode("");
       resetTempStates();
       setLoginUsername("");
@@ -188,12 +197,13 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
       setMessage("비밀번호가 일치하지 않습니다.");
       return;
     }
-    await submit("/register", {
+    const ok = await submitAccount("/register", {
       username: regUsername,
       email: regEmail,
       code: regCode,
       password: regPw,
     });
+    if (ok) {setMode(""); resetTempStates(); setPreferencesOpen(true); account.setOnboarding(true);}
   }
 
   async function handleFindUsername(event) {
@@ -311,7 +321,7 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
 
   return <section className="account panel" aria-label="내 관심 단지">
     <div className="account-row">
-      <h2>{profile.username ? profile.username + "님의 관심 단지" : "내 관심 단지"}</h2>
+      <h2>{profile.username ? "내 집핏" : "로그인 · 회원가입"}</h2>
       {profile.username ? <>
         {profile.email && <small>{profile.email}</small>}
         <button type="button" disabled={busy} aria-pressed={pwOpen} onClick={() => {
@@ -331,7 +341,7 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
         onClick={() => switchMode(key)}>{label}</button>)}
     </div>
 
-    {!profile.username && !mode && <p>로그인하면 관심 단지·메모·비교 조합을 저장하고 새 거래 알림을 받을 수 있습니다.</p>}
+    {!profile.username && !mode && <p>검색·비교·가격 전망은 비회원도 이용할 수 있어요. 로그인하면 관심 단지와 비교 목록을 저장하고 다음에도 이어서 볼 수 있어요.</p>}
 
     {!profile.username && mode === "login" && <form key="login" onSubmit={handleLogin}>
       <label>아이디
@@ -389,7 +399,8 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
         {regPwMatched ? "비밀번호가 일치합니다." : "비밀번호가 일치하지 않습니다."}
       </p>}
 
-      <button disabled={busy || (regPwConfirm.length > 0 && !regPwMatched)}>가입하고 로그인</button>
+      <p>가입 후 선호 조건을 선택적으로 설정할 수 있어요. 입력을 건너뛰어도 괜찮아요.</p>
+      <button disabled={busy || (regPwConfirm.length > 0 && !regPwMatched)}>가입 후 선호 정보 선택</button>
     </form>}
 
     {!profile.username && mode === "find" && <div className="account-find">
@@ -492,6 +503,26 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
     </form>}
 
     {profile.username && <>
+      {profile.preferences !== undefined && <section className="member-preferences" aria-label="내 선호 조건">
+        {preferencesOpen ? <PreferenceEditor key={profile.username} initial={profile.preferences} districts={districts}
+          busy={busy} onSkip={() => {setPreferencesOpen(false); account.setOnboarding(false);}}
+          onSave={async value => {if (await submitAccount("/preferences", value)) {
+            setPreferencesOpen(false); account.setOnboarding(false); setNotice("선호 정보를 저장했어요.");
+          }}}/> : <>
+            <h3>내 선호 조건</h3>
+            <p>{Object.values(profile.preferences || {}).some(v => v != null && v !== "")
+              ? [profile.preferences.district || "서울 전체", profile.preferences.purpose,
+                  profile.preferences.price_min != null && `${profile.preferences.price_min}억 이상`,
+                  profile.preferences.price_max != null && `${profile.preferences.price_max}억 이하`,
+                  ({small: "60㎡ 이하", medium: "60~85㎡", large: "85㎡ 초과"})[profile.preferences.size]].filter(Boolean).join(" · ")
+              : "아직 설정하지 않았어요. 필요할 때 추가할 수 있어요."}</p>
+            <div className="account-preference-actions"><button type="button" disabled={busy} onClick={() => setPreferencesOpen(true)}>수정하기</button>
+              <button type="button" disabled={busy} onClick={() => onApplyPreferences({...emptyPreferences, ...profile.preferences})}>내 조건으로 집 찾기</button>
+              <button type="button" disabled={busy || !Object.keys(profile.preferences || {}).length}
+                onClick={() => submitAccount("/preferences", emptyPreferences)}>선호 정보 지우기</button></div>
+          </>}
+      </section>}
+      <h3>관심 단지</h3>
       {home && <button disabled={busy} onClick={() => submit("/favorite", {
         complex_id: home.complex_id, area_group: home.area_group, save: !saved
       })}>{home.name} {groupPyeongLabel(home)} {saved ? "관심 해제" : "관심 등록"}</button>}
@@ -512,6 +543,12 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
       {notes.map(n => <p key={n.complex_id}><button disabled={busy}
         onClick={() => openSaved([[n.complex_id]], ([item]) => onSelect(item))}>{lookup(n.complex_id)?.name || n.complex_id}</button> {n.note}</p>)}
       <h3>저장한 비교</h3>
+      {(profile.comparison_lists || []).map(list => <div className="saved-comparison" key={list.id}>
+        <strong>{list.name}</strong><small>{list.items.length}개 단지 · {horizonLabel(list.months)} 전망</small>
+        <button type="button" disabled={busy} onClick={() => openSaved(list.items.map(item => [item.complex_id, item.area_group]),
+          items => onOpenComparison(items, list.months))}>다시 비교하기</button>
+        <button type="button" disabled={busy} onClick={() => submitAccount("/comparison-list/delete", {id: list.id})}>비교 삭제</button>
+      </div>)}
       {compared.length === 2 ? <button disabled={busy} onClick={() => submit("/comparison", {
         left_id: compared[0].complex_id, left_area: compared[0].area_group,
         right_id: compared[1].complex_id, right_area: compared[1].area_group, months: horizon
