@@ -11,7 +11,7 @@ import ComplexDetail from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
-import { Brand, Entry, CompareTray, preferenceFilters } from "./Experience";
+import { Brand, Entry, AccountActions, CompareTray, preferenceFilters } from "./Experience";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
 import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
@@ -263,6 +263,9 @@ function App() {
   const closePerformance = useCallback(() => closeLayer("performance", () => setPerformanceOpen(false)), [closeLayer]);
   const showView = view => setPanel(p => ({...p, view, open: true}));
   const backFromAccount = () => showView(selection ? "detail" : "list");
+  const logout = async () => {
+    if (await account.submit("/logout", {})) account.setOnboarding(false);
+  };
   const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
   const openCompare = useCallback(() => {
     pushNav("compare");
@@ -428,8 +431,8 @@ function App() {
         <div className="top-actions">
           <button type="button" onClick={() => setEntryScreen(true)}>찾는 방법 바꾸기</button>
           <button type="button" onClick={openPerformance}>예측 성능</button>
-          <button type="button" aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>
-            {account.profile.username ? "내 집핏" : "로그인 · 회원가입"}</button>
+          <AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
+            active={panel.open && panel.view === "account"}/>
         </div>
       </div>
       {!panel.open && <button type="button" className="panel-handle"
@@ -439,10 +442,10 @@ function App() {
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}
-      close={closeCompare} save={saveComparison} busy={account.busy} error={account.message}
+      close={closeCompare} save={saveComparison} busy={account.busy} error={account.message} signedIn={Boolean(account.profile.username)}
       saveLimit={account.profile.username && !supportsComparisonLists(account.profile) ? 2 : 4}/>}
     {performanceOpen && <Performance close={closePerformance}/>}
-  </div>{entryScreen && <Entry districts={districts} onExplore={explore}
+  </div>{entryScreen && <Entry districts={districts} onExplore={explore} account={account} onLogout={logout}
     onAccount={() => {setEntryScreen(false); showView("account");}}/>}</>;
 }
 

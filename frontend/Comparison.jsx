@@ -26,7 +26,7 @@ function useComparedHome(item) {
     retry: () => setAttempt(n => n + 1) };
 }
 
-export default function Comparison({ items, months, setMonths, remove, close, save, busy, error, saveLimit = 4 }) {
+export default function Comparison({ items, months, setMonths, remove, close, save, busy, error, signedIn = false, saveLimit = 4 }) {
   const dialog = useRef(null);
   const [onlyDifferent, setOnlyDifferent] = useState(false);
   const [name, setName] = useState("관심 후보 비교");
@@ -65,8 +65,11 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
     return [...found].sort((a, b) => a - b);
   }, [columns, months]);
   return <dialog ref={dialog} className="compare-dialog" aria-labelledby="compare-title" onClose={close}>
-    <div className="compare-heading"><div><h2 id="compare-title">후보별 차이를 살펴보세요</h2><p>가격·면적·생활 조건을 같은 항목으로 비교해요.</p></div><button onClick={() => dialog.current.close()}>후보 추가·변경</button></div>
-    {items.length === 0 ? <p>단지 상세에서 평형을 고른 뒤 ‘비교 담기’를 누르세요.</p> : <>
+    <div className="compare-heading"><div><h2 id="compare-title">후보별 차이를 살펴보세요</h2><p>가격·면적·생활 조건을 같은 항목으로 비교해요.</p></div><div className="compare-heading-actions">
+      <button type="button" onClick={() => dialog.current.close()}>후보 추가·변경</button>
+      <button type="button" className="compare-close" aria-label="비교 화면 닫기" onClick={() => dialog.current.close()}>닫기 ×</button>
+    </div></div>
+    <div className="compare-body">{items.length === 0 ? <p>단지 상세에서 평형을 고른 뒤 ‘비교 담기’를 누르세요.</p> : <>
       <label>같은 예측 기간으로 보기<select value={months} onChange={e => setMonths(Number(e.target.value))}>
         {compareHorizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>
       <label className="compare-differences"><input type="checkbox" checked={onlyDifferent}
@@ -82,8 +85,8 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
       <form className="comparison-save" onSubmit={async e => {e.preventDefault(); if (await save(name.trim())) setSaved(true);}}>
         <label>비교 목록 이름<input maxLength={80} required value={name} onChange={e => {setName(e.target.value); setSaved(false);}}/></label>
         <button className="primary-button" disabled={busy || items.length < 2 || items.length > saveLimit || !name.trim() || saved}>{saved ? "저장했어요" : "비교 목록 저장"}</button>
-        <small>{items.length > saveLimit ? "현재 계정은 두 단지 조합을 저장할 수 있어요. 4개 후보 비교는 계속 이용할 수 있어요." : "로그인하면 이 후보들을 다음에도 다시 비교할 수 있어요."}</small>
+        <small>{items.length > saveLimit ? "현재 저장은 2개 단지까지 지원해요. 화면에서는 최대 4개를 비교할 수 있어요." : signedIn ? "저장한 목록은 내 집핏에서 다시 열 수 있어요." : "로그인하면 이 후보들을 다음에도 다시 비교할 수 있어요."}</small>
         {saved && <p role="status">내 집핏에 저장했어요.</p>}{error && <p role="alert">{error}</p>}
-      </form></>}
+      </form></>}</div>
   </dialog>;
 }
