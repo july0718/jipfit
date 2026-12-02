@@ -1,8 +1,9 @@
 name: Forecast chart checks
 
 on:
-  # Every pull request, with no path filter: main requires the frontend and backend checks, and a required
-  # check that never starts would block a documentation-only pull request forever.
+  # Every pull request starts the workflow: main requires the frontend and backend checks, and a required
+  # check that never starts would block the pull request forever. The changes job below decides which
+  # suite actually runs; a job skipped by its `if` still counts as passed for branch protection.
   pull_request:
   workflow_dispatch:
 
@@ -10,7 +11,39 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.diff.outputs.frontend }}
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Which suites the change touches
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            # Manual run: test everything.
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE"...HEAD)
+          echo "$files"
+          # Changes to the CI itself run both suites.
+          ci='^\.github/(workflows/feature19-checks\.yml|scripts/)'
+          front="^frontend/|$ci"
+          # Every backend file (the tests import most modules), files outside backend/ that its tests or
+          # the steps below read, and the Pages deploy workflow.
+          back="^backend/|^compose\.yaml$|^\.env\.example$|^\.gitignore$|^development/tools/|^frontend/public/metadata/|^\.github/workflows/deploy-pages\.yml$|$ci"
+          echo "frontend=$(grep -Eq "$front" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "backend=$(grep -Eq "$back" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +61,8 @@ jobs:
       - name: Frontend Docker build
         run: docker build frontend -t jipfit-feature19-web
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     # A disposable server for the PostgreSQL tests: same major version as compose.yaml, no password (the
     # tests' pg_dump call passes host, port, user and database only).
