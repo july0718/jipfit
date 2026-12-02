@@ -17,11 +17,7 @@
 
 ## 배포
 
-05:30~07:30(KST)은 일간 갱신 시간이므로 피합니다. 저장소 루트에서 실행합니다.
-
-```powershell
-cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
-```
+05:30~07:30(KST)은 일간 갱신 시간이므로 피합니다. 저장소 루트(`compose.yaml`이 있는 폴더)에서 실행합니다.
 
 ```powershell
 .\operations\backup.ps1
@@ -49,11 +45,7 @@ api 재빌드를 마친 뒤 실행합니다. 운영 DB를 읽기 전용으로 �
 
 **걸리는 시간(추정, 운영 DB로 측정하지 않음):** 학습 약 1.5~2시간, 평가 약 10분, 확장 평가 약 15분, 가져오기 1분 이내. 포함된 광진구 표본 자료로 이 PC(CPU 2스레드)에서 잰 입력 생성 속도(약 5ms/행)를 약 100만 행에 적용한 값입니다. 다음 06:00 일간 갱신 전에 끝나도록 07:30 이후에 시작합니다.
 
-결과 폴더는 저장소 밖에 둡니다. `*-seoul-residuals.csv`와 `*-detail.csv`가 함께 생기며, 특히 잔차 파일은 **단지별 값**이므로 Git·팀공유 폴더에 넣지 않습니다.
-
-```powershell
-cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
-```
+결과 폴더는 저장소 밖에 둡니다. `*-seoul-residuals.csv`와 `*-detail.csv`가 함께 생기며, 특히 잔차 파일은 **단지별 값**이므로 Git·팀공유 폴더에 넣지 않습니다. 저장소 루트(`compose.yaml`이 있는 폴더)에서 실행합니다.
 
 ```powershell
 $audit = (New-Item -ItemType Directory -Force ..\jipfit-audit).FullName

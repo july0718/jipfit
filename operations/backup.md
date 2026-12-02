@@ -13,11 +13,7 @@ DB의 `complex_lifecycle_*` 표와 `lifecycle-data/reference/`는 함께 다음 
 
 ## 백업
 
-운영 PC에서 db 컨테이너가 떠 있을 때 실행합니다. DB와 원본 폴더는 바꾸지 않습니다.
-
-```powershell
-cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
-```
+운영 PC에서 db 컨테이너가 떠 있을 때 실행합니다. DB와 원본 폴더는 바꾸지 않습니다. 저장소 루트(`compose.yaml`이 있는 폴더)에서 실행합니다.
 
 ```powershell
 .\operations\backup.ps1

@@ -31,7 +31,7 @@ updater의 월간 작업이 매달 1일 06:00(KST)에 K-apt 갱신과 검증 메
 
 | 변수 | 기본값 | 뜻 |
 | :--- | ---: | :--- |
-| `JIPFIT_LIFECYCLE_AUTO` | `0` | `1`일 때만 월간 작업이 판정합니다 |
+| `JIPFIT_LIFECYCLE_AUTO` | `.env.example` 1 (줄이 없으면 0) | `1`일 때만 월간 작업이 판정합니다 |
 | `JIPFIT_LIFECYCLE_MAX_AUTO` | `20` | 한 달 자동 확정 한도. 넘으면 그 달 확정을 모두 `대량확정보류`로 둡니다 |
 | `JIPFIT_LIFECYCLE_COLLECT_MINUTES` | `90` | 한 번의 시도에서 수집에 쓰는 시간 |
 | `JIPFIT_LIFECYCLE_READ_ONCE` | `1` | 한 번의 실행은 같은 캐시 파일을 디스크에서 한 번만 읽습니다. `0`은 문제 해결용으로, 매번 다시 읽습니다 |
@@ -71,7 +71,7 @@ python backend/lifecycle_admin.py import-reference --from <jipfit_lifecycle>/sou
 
 ### 3. updater 재빌드 (06:00 전후는 피함)
 
-`.env`의 `JIPFIT_LIFECYCLE_AUTO`는 아직 넣지 않습니다.
+기준 자료를 준비하기 전에는 `.env`의 `JIPFIT_LIFECYCLE_AUTO`를 0으로 둡니다(`.env.example`을 복사했다면 1을 0으로 바꿉니다).
 
 ```powershell
 docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater

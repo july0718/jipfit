@@ -8,15 +8,11 @@
 | `backend/model_manifest.json` | 지금 모델(version, sha256, cutoff, 승격 시각, 보고서)과 이전 이력 |
 | `backend/model_archive/<model_version>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
 | `backend/model_lab/golden_cases.json` | 연동 검수 2건(정상, 예측 불가) |
-| `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행) |
+| `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행, 첫 `compare_models` 실행 때 생김) |
 
 평가 회차는 `backend/model_lab/folds.py`의 표 하나입니다. F2021~F2024는 후보 선정, F2025는 퇴보 확인용입니다.
 
-아래 명령은 모두 저장소 루트에서 실행합니다. `docker compose run --no-deps`는 떠 있는 서비스를 다시 시작하지 않습니다.
-
-```powershell
-cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
-```
+아래 명령은 모두 저장소 루트(`compose.yaml`이 있는 폴더)에서 실행합니다. `docker compose run --no-deps`는 떠 있는 서비스를 다시 시작하지 않습니다.
 
 ## 최초 준비 (한 번)
 
@@ -260,7 +256,7 @@ LSTM 산출물은 `torch 2.15.0+cu132`를 요구하므로 비교·요약·LSTM�
 
 모델 담당자의 PR에는 레시피 코드(`backend/models/`), spec, 회차별 산출물 5개와 service 산출물, `report.json`, `model_lab/holdout-ledger.csv`의 새 줄이 있어야 합니다. 경로는 `backend/` 기준입니다.
 
-판정(결과를 보기 전에 고정): ① 선정 4회차 합산에서 3·6·12개월 모두 MAE와 |Bias|가 기준보다 나빠지지 않고, ② 어느 선정 회차·기간에서도 MAE 악화가 0.5%p 이하이며, ③ F2025도 MAE 악화가 0.5%p 이하여야 합니다. 보고서 첫 줄은 12개월 |Bias| 변화입니다.
+판정(결과를 보기 전에 고정): ① 선정 4회차 합산 MAE가 3·6·12개월 모두 기준 이하이고, 선정 회차별 |Bias| 평균이 기준 이하이며(합산 |Bias|는 보고만), ② 어느 선정 회차·기간에서도 MAE 악화가 0.5%p 이하이며, ③ F2025도 MAE 악화가 0.5%p 이하여야 합니다. 보고서 첫 줄은 12개월 |Bias| 변화입니다.
 
 먼저 필요한 것:
 

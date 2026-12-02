@@ -29,10 +29,10 @@
 | 대분류 | 번호 | 상세 기능 | 상세 내용 | 대표 함수·역할 | 상태 |
 |---|---:|---|---|---|---|
 | 갱신기 | 23 | 일일 자동 실행 | 매일 06:00 KST 거래·좌표·개별 승인·미반영 생애주기 묶음·시설을 처리합니다. 실패는 10분 간격으로 최대 3회 재시도합니다. | `refresh.py`의 `daily_worker()`가 일간 작업을 호출하고, `run_slot()`과 `DbAttemptStore.claim_attempt()`가 회차와 재시도를 관리합니다. | **구현** |
-| 갱신기 | 47 | 단지·시설 정보 정기 갱신 | 매월 1일 06:00 KST에 K-apt 점검·검증 메타데이터·시설 원자료를 갱신합니다. 일간 작업은 신규 검증 파일·좌표와 단지별 시설 계산을 반영합니다. 역·학교 갱신에는 출처별 키가 필요합니다. | `refresh.py`의 `monthly_slot_start()`가 회차를 계산하고 `metadata_worker()`가 월간 작업을 호출합니다. `facilities.py`의 `refresh_sources()`가 시설 자료를 갱신합니다. | **구현 · 출처별 설정 필요** |
+| 갱신기 | 47 | 단지·시설 정보 정기 갱신 | 매월 1일 06:00 KST에 K-apt 점검·검증 메타데이터·시설 원자료를 갱신합니다. 일간 작업은 신규 검증 파일·좌표와 단지별 시설 계산을 반영합니다. 공동주택·정비사업·역·학교 갱신에는 출처별 키가 필요합니다. | `refresh.py`의 `monthly_slot_start()`가 회차를 계산하고 `metadata_worker()`가 월간 작업을 호출합니다. `facilities.py`의 `refresh_sources()`가 시설 자료를 갱신합니다. | **구현 · 출처별 설정 필요** |
 | 갱신기 | 54 | 과거 계약월 재점검·승인 재시도 | 자치구별 과거 월을 다시 조회하고, 승인된 식별·정정 결정을 반영합니다. 실패한 승인 건의 재시도 시점을 기록합니다. | `refresh.py`의 `recheck_history()`가 과거 월을 조회하고, `replay_approved_month()`가 승인분을 재처리합니다. `record_approval_failure()`가 재시도를 관리합니다. | **구현** |
 | 수집기 | 21 | 국토부 실거래 수집 | 국토부 API에서 자치구·계약월별 거래를 페이지 단위로 수집·검증해 적재합니다. 별도 과거 적재 도구는 구·월별 완료 지점에서 재개할 수 있습니다. | `molit.py`의 `fetch_month()`가 구·월 단위로 수집하고, `refresh.py`의 `refresh_many()`가 구별 작업을 순회합니다. 과거 적재는 79번입니다. | **구현** |
-| 수집기 | 55 | 기준금리·지역 가격지수 수집 | 한국은행·한국부동산원 공개 자료에서 월별 기준금리와 서울 자치구별 매매가격지수를 추출합니다. | `fetch_macro.py`의 `download()`가 자료를 내려받고, `extract_rates()`·`extract_all_seoul_indexes()`가 지표를 추출합니다. | **구현** |
+| 수집기 | 55 | 기준금리·지역 가격지수 수집 | 한국은행·한국부동산원 공개 자료에서 월별 기준금리와 서울 자치구별 매매가격지수를 추출합니다. | `fetch_macro.py`의 `ecos_policy_rate_events()`가 기준금리를, `kosis_seoul_indexes()`가 구별 매매가격지수를 가져옵니다. | **구현** |
 | 수집기 | 56 | K-apt 변경 후보 수집 | 구별 단지 목록과 상세 정보를 조회하고, 기존 단지 정보와 다른 항목을 운영자 검토 후보로 기록합니다. | `automatic_metadata.py`의 `refresh_kapt_district()`가 구별 자료를 비교하고, `record_metadata_candidate()`가 후보를 기록합니다. | **구현 · 출처 설정 필요** |
 | 수집기 | 40 | 서울 단지 좌표 수집·저장 | 기존 좌표 자료를 보존하고 신규·주소 변경 단지의 좌표를 검증 자료 또는 네이버 지오코딩으로 보완합니다. 좌표가 없는 단지도 목록·거래로 조회할 수 있습니다. | `automatic_metadata.py`의 `geocode()`가 신규·주소 변경 등 좌표 재확인이 필요한 단지를 보완합니다. | **구현** |
 | 가공기 | 57 | 신규·재건축 단지 식별 | 실거래의 주소·별칭으로 기존 단지를 찾고 신규 단지를 등록합니다. 별도 식별이 필요한 재건축 단지에는 새 ID를 만들고, 판단이 어려운 건은 보류합니다. | `refresh.py`의 `reconcile()`이 기존 단지와 거래를 맞추고, `issue_rebuild_complex_id()`가 재건축 단지의 새 ID를 만듭니다. | **구현** |
@@ -70,7 +70,7 @@
 | 예측기 | 5 | 운영 모델 로드 | FastAPI가 시작할 때 `backend/joint_model.joblib`을 로드하고 서울 25개 구가 모두 포함됐는지 검증합니다. | `main.py`의 `lifespan()`은 시작 시 `inference.py`의 `load_model()`을 호출해 운영 모델을 로드하고 지원 범위를 확인합니다. | **구현** |
 | 예측기 | 8 | 실시간 예측 API | `GET /api/predict`: 최신 모델 입력을 기반으로 3·6·12개월 예상가격·수익률 계산 | `main.py`의 `predict()`가 최신 입력을 읽고, `inference.py`의 `forecast()`와 `JointCurve.predict()`가 전망을 계산합니다. | **구현** |
 | 예측기 | 63 | 지역 가격지수 기반 기준가 보정 | 공표된 지역지수로 거래가격의 시점 차이를 보정한 기준가를 사용합니다. | `indexed_reference.py`의 `published_index()`가 지수를 읽고, `indexed_log_current()`가 시점 보정을 계산합니다. | **선택 옵션 · 설정 필요** |
-| 계정 | 30 | 회원가입·로그인·로그아웃 | 비밀번호 해시·세션 쿠키·로그인 시도 제한 등을 갖춘 계정 기능 | `account_api.py`의 `register()`·`login()`·`logout()`이 요청을 처리하고, `accounts.py`의 `authenticate()`와 세션 함수들이 인증을 관리합니다. | **구현** |
+| 계정 | 30 | 회원가입·로그인·로그아웃 | 비밀번호 해시·세션 쿠키·로그인 시도 제한·이메일 인증번호(SMTP) 등을 갖춘 계정 기능 | `account_api.py`의 `register()`·`login()`·`logout()`이 요청을 처리하고, `accounts.py`의 `authenticate()`와 세션 함수들이 인증을 관리합니다. | **구현** |
 | 계정 | 64 | 현재 계정 조회·세션 확인 | 세션으로 현재 회원을 찾고 프로필을 반환합니다. 계정 변경 요청에 필요한 표식을 확인합니다. | `account_api.py`의 `get_profile()`·`require_action()`이 프로필 조회와 요청 표식 확인을, `accounts.py`의 `current_user()`가 세션 조회를 담당합니다. | **구현** |
 | 계정 | 31 | 관심 단지 저장 | 사용자별 관심 단지와 면적군 저장·해제·재조회 | `account_api.py`의 `favorite()`이 요청을 받고, `accounts.py`의 `set_favorite()`와 `profile()`이 저장과 조회를 담당합니다. | **구현** |
 | 계정 | 32 | 비교 조합 저장 | 서로 다른 2개 단지/면적군·선택 전망기간 조합 저장·복원 | `account_api.py`의 `comparison()`이 조합을 저장하고, `app.jsx`의 `openSavedComparison()`이 화면에 복원합니다. | **구현** |
@@ -118,8 +118,8 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 | 배포기 | 68 | Quick Tunnel 주소 변경 복구 | 운영자가 새 주소를 확인해 Pages의 `API_ORIGIN`을 갱신하고 재배포한 뒤 공개 응답을 검증합니다. | `operations/check-pages.ps1`로 공개 연결을 점검하고, `operations/verify_public.py`의 `verify()`로 재배포 결과를 로컬과 대조합니다. | **수동 운영 절차** |
 | 배포기 | 69 | Caddy 게이트웨이 대안 구성 | 운영 PC에서 Caddy 게이트웨이를 통해 서비스를 공개할 수 있는 대안 Compose 구성입니다. | `deployment/alternatives/caddy/compose.deploy.yaml`과 같은 폴더의 `Caddyfile`이 대안 게이트웨이를 구성합니다. | **대안 구성 · 현재 미사용** |
 | 예측기 | 28 | 검증된 모델 교체 관리 | 후보 학습·비교·홀드아웃 평가·API 검수 도구와 승격·롤백 도구가 있습니다. 후보는 별도 파일로 저장하고, 운영 모델을 로드할 때 25개 구 범위와 라이브러리 버전을 검증합니다. 승격·롤백은 운영자가 [모델 승격 안내](operations/model-promotion.md)에 따라 실행합니다. | `model_lab/train_candidate.py`·`compare_models.py`가 후보를 만들고 비교하며, `evaluate_seoul_holdout.py`와 `model_lab/check_golden.py`가 평가·대조합니다. `model_lab/promote_model.py`의 `promote()`·`rollback()`이 운영 모델을 바꿉니다. | **도구 구현 · 수동 실행** |
-| 예측기 | 27 | 후보 모델 비교 검증 | 서울 통합·광진구 전이·가격 유지 등 비교 모델을 홀드아웃 표본에서 평가합니다. 운영 승격 관리는 28번을 참조하세요. | `evaluate_districts_holdout.py`의 `evaluate()`·`evaluate_seoul()`이 비교 평가를 진행하고, `score()`가 지표를 계산합니다. | **구현** |
-| 예측기 | 26 | 예측 오차 진단 | 과거 평가 자료에서 기간별 MAE·편향을 보고, 서울 홀드아웃의 구·월별 오차·방향 적중률·평가 범위를 분석합니다. 운영 예측 추적은 53번을 참조하세요. | `model_diagnostics.py`의 `summarize()`가 오차를 계산하고, `evaluate_seoul_holdout.py`의 `aggregate()`가 기간·지역별 지표를 집계합니다. | **구현** |
+| 예측기 | 27 | 후보 모델 비교 검증 | 서울 통합·광진구 전이·가격 유지 등 비교 모델을 홀드아웃 표본에서 평가합니다. 운영 승격 관리는 28번을 참조하세요. | `evaluate_districts_holdout.py`의 `evaluate()`·`evaluate_seoul()`이 비교 평가를 진행하고, `score()`가 지표를 계산합니다. 이 파일은 이미지에 없으므로 `docker compose run --rm --no-deps -v "${PWD}/backend:/app" api python <파일>`처럼 코드를 마운트해 실행합니다. | **구현** |
+| 예측기 | 26 | 예측 오차 진단 | 과거 평가 자료에서 기간별 MAE·편향을 보고, 서울 홀드아웃의 구·월별 오차·방향 적중률·평가 범위를 분석합니다. 운영 예측 추적은 53번을 참조하세요. | `model_diagnostics.py`의 `summarize()`가 오차를 계산하고, `evaluate_seoul_holdout.py`의 `aggregate()`가 기간·지역별 지표를 집계합니다. `model_diagnostics.py`는 이미지에 없으므로 `docker compose run --rm --no-deps -v "${PWD}/backend:/app" api python <파일>`처럼 코드를 마운트해 실행합니다. | **구현** |
 | 예측기 | 48 | 서울 통합 HGB 홀드아웃 검증 | 2025-04 학습 검증 모델의 2025-04~09 홀드아웃에서 오차를 집계하고, 3·6·12개월 오차의 10·90백분위를 참고용 JSON으로 제공합니다. | `evaluate_seoul_holdout.py`의 `main()`이 평가하고, `seoul_reference.py`의 `build_reference()`·`write_reference()`가 참고 범위를 계산해 저장합니다. | **검증 집계 포함** |
 | 예측기 | 77 | 광진구 과거 오차 참고자료 생성 | 과거 광진구 평가의 오차 분포를 요약해 정적 JSON을 생성합니다. 48번 서울 HGB 홀드아웃과 평가 대상이 다릅니다. 현재 화면은 이 파일을 읽지 않고, CI가 재현 여부만 확인합니다. | `development/tools/export_historical_reference.py`의 `export_reference()`가 `backend/audit.csv.gz`의 분포를 요약해 JSON을 생성합니다. | **과거 평가용 도구 구현** |
 | 운영 도구 | 70 | 생애주기 기준선·기준 자료 준비 | 기존 판정을 반영하기 전에 영향을 확인하고, 월간 판정에서 사용할 기준 자료와 초기 지문을 준비합니다. | `apply_lifecycle_baseline.py`의 `dry_run()`·`run_apply()`가 기준선 반영을 점검·적용하고, `lifecycle_admin.py`의 `import_reference()`·`seed_fingerprints()`가 비교 자료를 준비합니다. | **수동 도구 구현** |
@@ -128,7 +128,7 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 | 운영 도구 | 81 | 데이터 갱신 수동 실행 | 요청 범위의 갱신 작업을 한 번 실행하거나 시설 자료 관련 명령을 실행합니다. | `refresh.py`의 `run_once()`가 한 회차를 실행하고, `facilities.py`의 `main()`이 시설 관련 수동 명령을 처리합니다. | **수동 도구 구현** |
 | 운영 도구 | 71 | DB 상태·공개 연결 점검 | DB 응답을 검사하고 Pages·터널 연결 및 공개·로컬 응답의 일치 여부를 확인합니다. | `main.py`의 `health()`는 DB에 점검 쿼리를 실행합니다. `operations/check-pages.ps1`과 `operations/verify_public.py`가 외부 연결과 응답을 점검합니다. | **점검 도구 구현** |
 | 운영 도구 | 12 | 예측 재현·서비스 검증 | 동봉 기준값 또는 현재 DB와 모델로 API 예측값을 대조하고, 서비스 검사에서 거래·전망·동기화 시점을 확인합니다. | `validate_api.py`의 `validate()`가 API 예측을 기준값과 대조하고, `verify_service.py`의 `verify()`가 서비스 응답을 점검합니다. | **구현** |
-| 운영 도구 | 76 | 시범 지역·DB 현황 진단 | 시범 구의 거래와 API 예측을 재현하고, 구별 단지·거래·입력 현황을 진단합니다. | `validate.py`의 `validate()`, `verify_southern.py`의 `verify()`, `audit_seoul.sql`이 각 진단을 실행합니다. | **진단 도구 구현** |
+| 운영 도구 | 76 | 시범 지역·DB 현황 진단 | 시범 구의 거래와 API 예측을 재현하고, 구별 단지·거래·입력 현황을 진단합니다. | `validate.py`의 `validate()`, `verify_southern.py`의 `verify()`, `audit_seoul.sql`이 각 진단을 실행합니다. `audit_seoul.sql`은 이미지에 없으므로 저장소 루트에서 `Get-Content backend\audit_seoul.sql | docker compose exec -T db psql -U jipfit -d jipfit`처럼 파일 내용을 psql에 넘겨 실행합니다. | **진단 도구 구현** |
 | 운영 도구 | 72 | 단지 식별·거래 정정·메타데이터 수동 승인 | 운영자가 보류 대기열을 확인해 식별·누락·정정 결정을 입력하거나 검증 메타데이터 파일을 작성합니다. 승인 내용은 갱신기가 처리합니다. | 운영자가 `refresh_identity_pending`, `refresh_missing_trades`, `complex_metadata_candidates`를 확인합니다. `replay_approved_month()`와 `apply_metadata()`가 결정을 반영합니다. | **수동 운영 절차** |
 | 운영 도구 | 82 | 생애주기 수동 실행·보류 처리 | 월간 판정을 수동 실행하고, 보류 조회·개별 판정·묶음 확정·확정 되돌리기를 수행합니다. | `lifecycle_admin.py`의 `run` 명령으로 월간 판정을 시작하고, `holds()`·`resolve()`·`accept()`·`revert()`로 보류와 확정 내역을 관리합니다. | **수동 도구 구현** |
 | 운영 도구 | 51 | 운영 백업·복원 | 계정을 포함한 DB 전체와 생애주기 자료·검증 메타데이터·환경 설정을 같은 백업에 묶습니다. 월간 판정 잠금을 확인하고 완료된 백업만 최종 폴더명으로 바꿉니다. | `operations/backup.ps1`의 `Assert-NoMonthlyCheck()`가 잠금을 확인하고, `Copy-Folder()`가 관련 자료를 복사합니다. `pg_dump`·`pg_restore`가 덤프·검사·복원을 담당합니다. | **로컬 구현 · GitHub 반영 전** |
@@ -167,7 +167,7 @@ docker compose logs --tail 30 updater
 
 ## 광진구 지도 버전 실행
 
-Docker Desktop을 실행한 뒤 VSCode에서 compose.yaml이 들어 있는 jipfit 폴더를 엽니다. 처음 받은 폴더에서는 아래 명령으로 .env를 준비하고 POSTGRES_PASSWORD에 본인의 로컬 DB 비밀번호를 입력해 저장합니다.
+Docker Desktop을 실행한 뒤 VSCode에서 compose.yaml이 들어 있는 jipfit 폴더를 엽니다. 처음 받은 폴더에서는 아래 명령으로 .env를 준비하고 POSTGRES_PASSWORD에 본인의 로컬 DB 비밀번호를 입력해 저장합니다. 회원가입·비밀번호 재설정은 이메일 인증번호를 보내므로 `.env`의 `SMTP_USERNAME`·`SMTP_PASSWORD`·`SMTP_FROM`이 필요합니다. 비어 있으면 인증번호 요청이 503으로 끝납니다(Gmail은 앱 비밀번호).
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
@@ -236,7 +236,7 @@ backend/db/gwangjin은 기존 광진구 자료에서 추출한 단지·면적군
 
 ## 5단계 · 실거래 갱신과 검증
 
-공공데이터포털의 국토교통부 아파트 매매 실거래가 자료(15126469) 활용 신청 후 로컬 .env의 MOLIT_SERVICE_KEY에 일반 인증키(Decoding)를 저장합니다. 광진구 데이터가 준비된 상태에서 실행합니다.
+공공데이터포털의 국토교통부 아파트 매매 실거래가 자료(15126469) 활용 신청 후 로컬 .env의 MOLIT_SERVICE_KEY에 일반 인증키(Decoding)를 저장합니다. `ECOS_API_KEY`, `KOSIS_API_KEY`도 필수입니다(없으면 구마다 갱신이 실패). 광진구 데이터가 준비된 상태에서 실행합니다.
 
 ```powershell
 docker compose --profile updates up -d --build --wait web updater
@@ -247,14 +247,14 @@ docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM district_refre
 
 갱신 서비스는 최초 기동 시 당일 작업을 시도하고 이후 매일 한국시간 06시에 실행합니다. 컨테이너가 실행 중이어야 합니다.
 - **일일 실거래·신규 단지·좌표·개별 승인(`new-*.json`)**: 매일 KST 06:00 슬롯에서 최근 계약월 4개(`M-3 … M`)와 순환 과거월(구별 하루 1개 계약월), 미좌표·주소변경 대기 단지(회차당 최대 50개) 및 `new-*.json` 승인 파일을 처리하고, 마지막에 단지별 시설(`complex_facilities`)을 다시 계산합니다. 일시 장애 시 10분 간격으로 최대 3회(최초 포함 최대 4회) 재시도하며, 같은 슬롯에서 이미 완료된 구·계약월(`daily_trade_month_checkpoints`)과 처리된 주소는 건너뜁니다.
-- **월간 작업 순서**: ① K-apt 기본정보 점검 → ② `verified-metadata/` 반영 → ③ 시설 공공자료 갱신 → ④ 멸실·재건축 판정입니다. ③이 실패해도 ④는 실행합니다.
-- **시설 공공자료(세대수·주차·역·학교)**: updater를 시작할 때 DB 표가 비어 있으면 `backend/facilities_seed/`의 초기 사본을 적재합니다. 월간 작업은 출처별 공공자료를 받아 DB를 갱신합니다. 역·학교는 `.env`의 `TDATA_SUBWAY_API_KEY`, `NEIS_API_KEY`가 필요하고, 키가 없으면 저장된 자료를 유지합니다. 바로 갱신하는 방법은 [시설 자료 안내](backend/facilities_seed/README.md)를 따릅니다.
+- **월간 작업 순서**: ① K-apt 기본정보 점검 → ② `verified-metadata/` 반영 → ③ 시설 공공자료 갱신 → ④ 정비사업 스냅샷(`SEOUL_DATA_API_KEY`가 없으면 건너뜀) → ⑤ 멸실·재건축 판정입니다. ③·④가 실패해도 ⑤는 실행합니다.
+- **시설 공공자료(세대수·주차·역·학교)**: updater를 시작할 때 DB 표가 비어 있으면 `backend/facilities_seed/`의 초기 사본을 적재합니다. 월간 작업은 출처별 공공자료를 받아 DB를 갱신합니다. 공동주택 세대수·주차와 월간 정비사업 스냅샷은 `.env`의 `SEOUL_DATA_API_KEY`, 역·학교는 `TDATA_SUBWAY_API_KEY`, `NEIS_API_KEY`가 필요하고, 키가 없으면 저장된 자료를 유지합니다. 바로 갱신하는 방법은 [시설 자료 안내](backend/facilities_seed/README.md)를 따릅니다.
 - **월간 K-apt 기본정보 점검·멸실·재건축 판정**: 매월 첫 가용 KST 06:00 정기 슬롯에서 구별 기존 `kapt_verified_links`를 보존한 채 이름·주소·준공연도 변경 후보(`complex_metadata_candidates`)를 탐지한 뒤, `JIPFIT_LIFECYCLE_AUTO=1`이면 모든 단지의 존치를 판정해 반영합니다. 일시 장애 시 30분 간격으로 최대 3회(최초 포함 최대 4회) 재시도하며, 날이 바뀌거나 재기동되어도 같은 달의 시도 횟수는 초기화되지 않습니다. 한도 소진 또는 미확정 후보(`EMPTY_DETAIL`, 후보 보류)는 다음 월간 정기 점검에서 새 자료와 다시 대조합니다.
 - **보류 조회·승인·재개 방법**:
   - 단지 식별 보류: `SELECT * FROM refresh_identity_pending WHERE status IN ('pending', 'invalid_decision');`로 조회합니다. 일반 별칭이나 신규 단지 확정은 `refresh_identity_decisions(district, source_id, target_id)`에 기록하고, 같은 지번·이름을 재사용하는 재건축 분리는 `refresh_identity_period_decisions(district, source_id, built, valid_from, valid_to, target_id, ...)`에 적용 구간과 구분 준공연도(`built`), 고유 접미사 ID(`issue_rebuild_complex_id`, 예: `<원천키>#2026`)를 등록합니다. 잘못된 결정을 수정한 뒤에는 `UPDATE refresh_identity_pending SET status='pending' WHERE status='invalid_decision' AND source_id=...;`로 재개합니다.
   - 거래 누락·정정 보류: `refresh_missing_trades` 및 `refresh_revision_pending`에서 원본과 후보를 비교하고, 실제 삭제·대체가 확인된 건만 `UPDATE refresh_missing_trades SET approved=true WHERE trade_id=...;`로 승인합니다. 승인된 과거 계약월은 다음 일일 실행에서 자동 재처리합니다. 일시 장애는 같은 일일 슬롯에서 10분 간격으로 재시도합니다. 빈 거래 응답 등 안전하게 대조할 수 없는 승인 건은 `refresh_approval_failures`에 기록하고 1·3·7·14일 간격으로 재확인합니다.
   - 월간 기본정보 후보 승인: `SELECT * FROM complex_metadata_candidates WHERE status IN ('pending', 'held');`로 주소·준공연도 변경 후보를 확인한 뒤, `verified-metadata/YYYY-MM.json` 또는 `verified-metadata/new-*.json`에 `complex_id`, `expected_address`(필요 시 `expected_name`, `expected_built`), `evidence`, `changes`, 후보를 승인할 때 `expected_name`, `expected_built`, `candidate_id` 또는 `candidate_ids`와 필드별 `field_evidence`를 담아 배치합니다. 주소만 정정되면 기존 좌표가 즉시 비워지고 `complex_geocode_pending`을 통해 새 주소 좌표가 보완되며, 검증 좌표쌍(`latitude`, `longitude`)을 함께 넣으면 재조회 없이 즉시 반영됩니다. 준공연도 변경이나 예측 입력 창(`M-19 … M-2`) 내 거래 소속 이동은 건수 변화가 0건이어도 `refresh_publish_pending`을 통해 구별 모델 입력 재계산으로 이어집니다.
-- **멸실·재건축 판정**: 판정 코드는 `backend/lifecycle_check/`에 있고 기본값(`JIPFIT_LIFECYCLE_AUTO=0`)에서는 실행하지 않습니다. 판정 보류(`pending`)는 기존 상태와 가격 마커 표시 자격을 그대로 유지하며, 근거·기준일·버전을 갖춘 멸실 확정(`demolished`) 단지만 과거 거래·상세·관심단지를 보존한 채 지도 가격 마커에서 제외합니다. 운영자는 보류 단지만 처리합니다. 처음 켜는 절차, 보류 처리, 되돌리기는 [월간 판정 운영 안내](operations/lifecycle-monthly.md)를 따릅니다. 월간 `lifecycle_provider`는 같은 판정을 두 번 반영하지 않도록 빈 제공자(`empty_lifecycle_provider`)로 둡니다. 판정 한 번은 같은 캐시 파일을 디스크에서 한 번만 읽습니다. 문제 해결용으로 `.env`에 `JIPFIT_LIFECYCLE_READ_ONCE=0`을 넣고 updater를 다시 올리면 이를 끕니다(기본값 `1`). 수집은 API별로 초당 `JIPFIT_LIFECYCLE_RATE`회(기본 `2`) 이하로 호출하고, HTTP 429를 받으면 `JIPFIT_LIFECYCLE_RATE_MIN`(기본 `1`)까지 스스로 낮춥니다.
+- **멸실·재건축 판정**: 판정 코드는 `backend/lifecycle_check/`에 있고 `JIPFIT_LIFECYCLE_AUTO=1`일 때만 실행합니다(`.env.example`은 운영값 1, 줄이 없으면 compose 기본값 0). 판정 보류(`pending`)는 기존 상태와 가격 마커 표시 자격을 그대로 유지하며, 근거·기준일·버전을 갖춘 멸실 확정(`demolished`) 단지만 과거 거래·상세·관심단지를 보존한 채 지도 가격 마커에서 제외합니다. 운영자는 보류 단지만 처리합니다. 처음 켜는 절차, 보류 처리, 되돌리기는 [월간 판정 운영 안내](operations/lifecycle-monthly.md)를 따릅니다. 월간 `lifecycle_provider`는 같은 판정을 두 번 반영하지 않도록 빈 제공자(`empty_lifecycle_provider`)로 둡니다. 판정 한 번은 같은 캐시 파일을 디스크에서 한 번만 읽습니다. 문제 해결용으로 `.env`에 `JIPFIT_LIFECYCLE_READ_ONCE=0`을 넣고 updater를 다시 올리면 이를 끕니다(기본값 `1`). 수집은 API별로 초당 `JIPFIT_LIFECYCLE_RATE`회(기본 `2`) 이하로 호출하고, HTTP 429를 받으면 `JIPFIT_LIFECYCLE_RATE_MIN`(기본 `1`)까지 스스로 낮춥니다.
 
 공개된 금리와 각 구의 한국부동산원 매매가격지수(입력 열 이름은 `gwangjin_apt_index_*` 그대로)를 확인한 뒤 모델 입력을 다시 계산합니다. 모델의 거래 시차는 2개월입니다. 예를 들어 11월 기준 예측에는 9월 계약까지 사용합니다. 수집·지표 확인·입력 저장을 모두 마친 날만 구별로 `district_refresh_runs`에 기록하고, 단지 상세의 "거래 동기화" 시각도 이 표에서 읽습니다(`refresh_runs`는 광진구 기록을 함께 남기는 옛 표입니다). 앱은 가장 최근 공개 월에 입력이 있는 면적군을 예측합니다.
 
