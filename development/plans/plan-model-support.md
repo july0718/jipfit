@@ -185,7 +185,7 @@
 | `feature_providers/long_macro.py`, `supply_pipeline.py`(재개발 피처 포함) | `export_panel` 공급자 목록에 등록돼 있고, 공급 그룹 실험이 쓴다 |
 | `planned_stations.py`, `station_openings.py`, `feature_providers/stations.py`, `building_ledger.py`, `rent_trades.py`, `sequence_inputs.py`, `supply_areas.py` | 현재 모델 피처(역 거리, 건축 속성, 전세 비율)·LSTM 입력·평형 표시가 사용 |
 
-### D-4. 사용자 결정 필요: 재개발 수집
+### D-4. 재개발 수집 — **결정됨(12-03): (가) 유지**
 
 `backend/redevelopment.py`, 월간 갱신의 `refresh_redevelopment_snapshot`(`refresh.py`), 테이블 `redevelopment_project_snapshots`·`redevelopment_geocode_cache`(스냅샷 170건)가 대상이다. 장기 모델용으로 만들었지만:
 - 서울시 API가 현재 진행 중 사업만 주므로 **지난 월의 스냅샷은 다시 만들 수 없다**(삭제하면 되돌릴 수 없음).
@@ -197,7 +197,7 @@
 | (가) 유지 | 수집은 계속하고 모델 실험에서만 쓰지 않는다 | **권장**(비용 작고 되돌릴 수 없는 자산) |
 | (나) 삭제 | 수집기·월간 작업·테이블·피처를 모두 삭제 | 장기를 완전히 접기로 확정했다면 |
 
-(나)를 고르면 별도 설계가 필요하다(월간 작업 목록, `supply_pipeline` 피처 목록, 등록부 금지 목록, DB 테이블 삭제의 백업 선행). 이번 설계에서는 (가)로 두고 코드는 건드리지 않는다.
+(나)를 고르면 별도 설계가 필요하다(월간 작업 목록, `supply_pipeline` 피처 목록, 등록부 금지 목록, DB 테이블 삭제의 백업 선행). **사용자가 (가) 유지로 결정했다(12-03).** 코드·테이블·월간 작업은 건드리지 않고, 모델 실험에서는 재개발 피처를 쓰지 않는다(2027-01 이전 결측).
 
 ### D-5. 실행 절차와 검증
 1. 위 D-1·D-2를 **한 커밋**으로 한다(`git rm`).
