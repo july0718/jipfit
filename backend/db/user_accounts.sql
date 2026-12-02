@@ -67,3 +67,18 @@ UPDATE favorites f SET
     seen_month=COALESCE((SELECT max(month) FROM model_inputs m WHERE
         (m.complex_id,m.area_group)=(f.complex_id,f.area_group)),'')
 WHERE seen_trade IS NULL;
+
+-- Optional search preferences and named sets preserve the original two-home comparisons.
+CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id bigint PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+    preferences jsonb NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS saved_comparison_lists (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    name text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+    items jsonb NOT NULL CHECK (jsonb_array_length(items) BETWEEN 2 AND 4),
+    months integer NOT NULL CHECK (months IN (3,6,12,24,36,48,60)),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS saved_comparison_lists_user_idx ON saved_comparison_lists(user_id);
