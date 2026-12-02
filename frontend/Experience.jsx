@@ -63,9 +63,12 @@ export function Entry({districts, onExplore, onAccount, account, onLogout}) {
     <header><Brand/><AccountActions account={account} onAccount={onAccount} onLogout={onLogout}/></header>
     <section className="entry-content">
       {mode === "start" ? <>
-        <p className="entry-kicker">나에게 맞는 집을 찾는 시작</p>
-        <h1>어떤 방법으로<br/>집을 찾아볼까요?</h1>
-        <p>현재 가격을 비교하고, 앞으로의 가격 전망도 함께 살펴보세요.</p>
+        <p className="entry-kicker">내 조건에 맞는 집을 찾는 집핏</p>
+        <h1>지금 가격부터 미래 전망까지,<br/>나에게 맞는 집을 비교하세요.</h1>
+        <p className="entry-intro">실거래로 현재를 확인하고, 알고리즘의 가격 전망과 검증 근거를 함께 살펴보세요.</p>
+        <div className="entry-value-strip" aria-label="집핏으로 비교하는 순서">
+          <span><b>01</b> 내 조건으로 후보 찾기</span><span><b>02</b> 현재 가격·미래 전망 비교</span><span><b>03</b> 근거 확인 후 저장</span>
+        </div>
         <div className="entry-choices">
           <button type="button" onClick={() => setMode("conditions")}><span className="entry-choice-symbol">⌕</span>
             <strong>조건에 만족하는 집을<br/>보고 싶어요!</strong><span>예산과 면적을 정하고, 내 조건에 맞는 후보부터 찾아보세요.</span><b>조건 고르기 →</b></button>

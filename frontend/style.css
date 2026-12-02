@@ -449,3 +449,41 @@ thead th { color:var(--muted); font-size:12px; }
 .note-editor > button { justify-self:end; min-height:36px; font-size:12px; padding:6px 12px; }
 .account-note-text { margin:8px 0 0; white-space:pre-wrap; font-size:13px; line-height:1.7; }
 @media(pointer:coarse) { .account-card-actions button,.note-editor > button,.account-session-buttons button,.account-memo-details summary { min-height:44px; } }
+
+/* Make JipFit's current-to-future comparison visible before the detailed table. */
+.entry-value-strip { display:flex; gap:12px 24px; flex-wrap:wrap; margin:24px 0 6px; padding:16px 18px; border-radius:12px; background:var(--accent-soft); color:var(--ink); }
+.entry-value-strip span { display:flex; align-items:center; gap:8px; font-size:13px; }
+.entry-value-strip b { color:var(--accent); font-size:12px; }
+.entry-intro { max-width:640px; font-size:15px; line-height:1.8; }
+.outlook-overview { margin-top:24px; }
+.outlook-section-heading { display:flex; justify-content:space-between; align-items:end; gap:12px; margin-bottom:14px; }
+.outlook-section-heading h3 { margin:0; font-size:21px; letter-spacing:-.5px; }
+.outlook-section-heading .entry-kicker { margin:0 0 5px; }
+.outlook-section-heading > span { color:var(--muted); font-size:11px; }
+.outlook-candidates { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:12px; }
+.outlook-candidate { border:1px solid var(--line); border-radius:14px; padding:18px; min-width:0; background:var(--paper); }
+.outlook-candidate h4 { font-size:16px; margin:0; overflow-wrap:anywhere; }
+.outlook-area { margin:3px 0 16px; font-size:12px; }
+.outlook-price-path { margin:0; display:grid; gap:14px; }
+.outlook-price-path dt { color:var(--muted); font-size:12px; margin-bottom:4px; }
+.outlook-price-path dd { margin:0; font-weight:700; font-size:17px; }
+.outlook-price-path small { font-size:11px; line-height:1.6; margin-top:4px; }
+.outlook-price-path .outlook-future { background:var(--accent-soft); padding:14px; border-radius:10px; }
+.outlook-future dd { color:var(--accent); font-size:22px; }
+.outlook-future small { color:var(--accent); }
+.outlook-data-note,.outlook-caption { font-size:11px; line-height:1.7; margin:12px 0 0; }
+.outlook-evidence { border:1px solid #c9dbd0; background:#f5faf6; padding:16px 18px; border-radius:12px; margin-top:16px; }
+.outlook-evidence > strong { font-size:13px; }
+.outlook-evidence p { font-size:13px; margin:8px 0; }
+.outlook-evidence > small,.outlook-highlights small { font-size:11px; line-height:1.7; }
+.outlook-evidence summary { cursor:pointer; color:var(--accent); font-size:12px; padding:10px 0 2px; }
+.outlook-highlights { padding:16px 18px; margin-top:16px; border:1px solid var(--line); border-radius:12px; }
+.outlook-highlights h3 { margin:0; font-size:14px; }
+.outlook-highlights ul { margin:10px 0; padding-left:18px; font-size:13px; line-height:1.8; }
+.comparison-detail-title { margin-top:28px; padding-top:22px; border-top:1px solid var(--line); }
+@media(max-width:600px) {
+  .entry-value-strip { gap:10px; flex-direction:column; }
+  .entry-page .entry-content h1 { font-size:28px; line-height:1.5; }
+  .outlook-section-heading { align-items:start; flex-direction:column; gap:5px; }
+  .outlook-candidate { padding:15px; }
+}

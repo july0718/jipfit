@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { ComparisonChart } from "./PriceCharts";
+import { comparisonHighlights } from "./housingAnalysis.mjs";
+import { formatPp, pastError, readReportOnce } from "./performance.mjs";
 import { readTrades } from "./staticData";
 import { facilityFields, readApi, readForecast } from "./ComplexDetail";
-import { formatChange, formatWon, groupPyeongLabel, horizonLabel, tradePyeongLabel } from "./display.mjs";
+import { formatChange, formatWon, groupPyeongLabel, horizonLabel, targetMonth, tradePyeongLabel } from "./display.mjs";
 
 function useComparedHome(item) {
   const [result, setResult] = useState(null);
@@ -31,6 +33,14 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
   const [onlyDifferent, setOnlyDifferent] = useState(false);
   const [name, setName] = useState("관심 후보 비교");
   const [saved, setSaved] = useState(false);
+  const [report, setReport] = useState(null);
+  const [reportStatus, setReportStatus] = useState("loading");
+  useEffect(() => {
+    let active = true;
+    readReportOnce().then(value => {if (active) {setReport(value); setReportStatus("ready");}})
+      .catch(() => {if (active) setReportStatus("error");});
+    return () => {active = false;};
+  }, []);
   useEffect(() => setSaved(false), [items, months]);
   const columns = [useComparedHome(items[0]), useComparedHome(items[1]),
     useComparedHome(items[2]), useComparedHome(items[3])].filter(column => column.item);
@@ -64,14 +74,59 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
     }
     return [...found].sort((a, b) => a - b);
   }, [columns, months]);
+  const highlights = comparisonHighlights(columns.map(column => column.data));
+  const official = report?.backtest?.official;
+  const historicalError = pastError(report, months);
+  const flatError = official?.by_horizon?.find(row => Number(row.horizon) === Number(months) && row.model === "flat")?.mae_pp;
   return <dialog ref={dialog} className="compare-dialog" aria-labelledby="compare-title" onClose={close}>
-    <div className="compare-heading"><div><h2 id="compare-title">후보별 차이를 살펴보세요</h2><p>가격·면적·생활 조건을 같은 항목으로 비교해요.</p></div><div className="compare-heading-actions">
+    <div className="compare-heading"><div><h2 id="compare-title">후보별 차이를 살펴보세요</h2><p>현재 가격과 미래 전망, 근거까지 함께 비교해요.</p></div><div className="compare-heading-actions">
       <button type="button" onClick={() => dialog.current.close()}>후보 추가·변경</button>
       <button type="button" className="compare-close" aria-label="비교 화면 닫기" onClick={() => dialog.current.close()}>닫기 ×</button>
     </div></div>
     <div className="compare-body">{items.length === 0 ? <p>단지 상세에서 평형을 고른 뒤 ‘비교 담기’를 누르세요.</p> : <>
       <label>같은 예측 기간으로 보기<select value={months} onChange={e => setMonths(Number(e.target.value))}>
         {compareHorizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>
+      <section className="outlook-overview" aria-labelledby="outlook-title">
+        <div className="outlook-section-heading"><div><p className="entry-kicker">집핏 가격 전망 비교</p>
+          <h3 id="outlook-title">지금과 {horizonLabel(months)} 후를 나란히</h3></div><span>실거래 기반 단지 비교</span></div>
+        <div className="outlook-candidates">{columns.map(({item,data,retry}) => {
+          const prediction = data?.forecast?.forecasts.find(f => f.months === months);
+          return <article className="outlook-candidate" key={item.complex_id}>
+            <h4>{item.name}</h4><p className="outlook-area">{groupPyeongLabel(item)}</p>
+            {!data ? <p role="status">가격과 전망을 불러오는 중이에요.</p> : data.error ? <p role="alert">자료를 불러오지 못했어요. <button onClick={retry}>다시 조회</button></p> : <>
+              <dl className="outlook-price-path"><div><dt>최근 실거래가</dt><dd>{data.latest ? formatWon(data.latest.price_manwon) : "거래 없음"}
+                {data.latest && <small>{data.latest.contract_date} · {tradePyeongLabel(data.latest)}</small>}</dd></div>
+                <div><dt>예측 기준 가격</dt><dd>{data.forecast ? formatWon(data.forecast.reference_price_manwon) : "산정값 없음"}
+                  {data.forecast && <small>{data.forecast.as_of} 기준</small>}</dd></div>
+                <div className="outlook-future"><dt>{horizonLabel(months)} 후 예상가격 {data.forecast && `· ${targetMonth(data.forecast.as_of, months)}`}</dt>
+                  <dd>{prediction ? formatWon(prediction.price_manwon) : "이 기간의 예측 없음"}
+                    {prediction && <small>예측 기준 대비 {formatChange(prediction.return_percent)}</small>}</dd></div></dl>
+              <p className="outlook-data-note">이 면적군 유효 거래 {data.count.toLocaleString("ko-KR")}건
+                {data.forecast?.confidence_tier === "medium" && " · 최근 거래 적음, 참고용"}</p>
+            </>}
+          </article>;
+        })}</div>
+        <p className="outlook-caption">최근 실거래가는 실제 거래 한 건, 예측 기준 가격은 전망을 계산하는 출발점이에요. 단지별 면적·거래 시점이 다를 수 있어요.</p>
+      </section>
+      <section className="outlook-evidence" aria-label="가격 전망의 검증 근거">
+        <strong>전망과 함께 확인할 근거</strong>
+        <p>{historicalError != null ? `${horizonLabel(months)} 전망의 공개 과거 검증 · 상승률 평균오차 ${formatPp(historicalError)}`
+          : reportStatus === "loading" ? "공개 과거 검증 자료를 불러오고 있어요."
+          : reportStatus === "error" ? "검증 자료를 불러오지 못했어요. 현재는 예측값만 확인할 수 있어요."
+          : "선택한 기간의 공개 과거 검증 결과가 아직 없어요."}</p>
+        <small>서울 모델의 공통 과거 검증 자료이며, 이 단지의 정확도나 예상가격 범위를 뜻하지 않아요.</small>
+        <details><summary>검증 내용과 해석 보기</summary>
+          {official?.test_start && official?.test_end && <p>검증 기준월: {official.test_start} ~ {official.test_end}</p>}
+          {historicalError != null && <p>예측 상승률과 실제 상승률 사이 차이의 평균이에요. 가격 오차율(%)과 다른 단위인 %p로 표시해요.</p>}
+          {flatError != null && Number.isFinite(Number(flatError)) && <p>같은 기간에 가격이 그대로라고 가정한 기준의 평균오차: {formatPp(flatError)}</p>}
+          <p>과거 검증 성능이 미래 결과를 보장하지는 않아요. 금리·정책·거래량 변화와 실제 집 상태도 함께 확인하세요.</p>
+        </details>
+      </section>
+      {highlights.length > 0 && <section className="outlook-highlights" aria-labelledby="outlook-highlights-title">
+        <h3 id="outlook-highlights-title">후보별 차이 한눈에</h3><ul>{highlights.map(text => <li key={text}>{text}</li>)}</ul>
+        <small>현재 조회한 자료의 단순 비교예요. 면적·거래 시점 차이가 있어 저평가나 매수 추천을 의미하지 않아요.</small>
+      </section>}
+      <h3 className="comparison-detail-title">세부 조건과 과거 추이</h3>
       <label className="compare-differences"><input type="checkbox" checked={onlyDifferent}
         onChange={e => setOnlyDifferent(e.target.checked)}/> 차이가 있는 항목만 보기</label>
       <div className="compare-scroll"><table><thead><tr><th>비교 항목</th>{columns.map(({item,data,retry}, i) =>
