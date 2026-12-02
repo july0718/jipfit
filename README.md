@@ -128,7 +128,7 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 | 운영 도구 | 81 | 데이터 갱신 수동 실행 | 요청 범위의 갱신 작업을 한 번 실행하거나 시설 자료 관련 명령을 실행합니다. | `refresh.py`의 `run_once()`가 한 회차를 실행하고, `facilities.py`의 `main()`이 시설 관련 수동 명령을 처리합니다. | **수동 도구 구현** |
 | 운영 도구 | 71 | DB 상태·공개 연결 점검 | DB 응답을 검사하고 Pages·터널 연결 및 공개·로컬 응답의 일치 여부를 확인합니다. | `main.py`의 `health()`는 DB에 점검 쿼리를 실행합니다. `operations/check-pages.ps1`과 `operations/verify_public.py`가 외부 연결과 응답을 점검합니다. | **점검 도구 구현** |
 | 운영 도구 | 12 | 예측 재현·서비스 검증 | 동봉 기준값 또는 현재 DB와 모델로 API 예측값을 대조하고, 서비스 검사에서 거래·전망·동기화 시점을 확인합니다. | `validate_api.py`의 `validate()`가 API 예측을 기준값과 대조하고, `verify_service.py`의 `verify()`가 서비스 응답을 점검합니다. | **구현** |
-| 운영 도구 | 76 | 시범 지역·예측 기간·DB 현황 진단 | 시범 구의 거래와 API 예측을 재현하고, 학습 범위 밖 성장곡선과 구별 단지·거래·입력 현황을 진단합니다. | `validate.py`의 `validate()`, `verify_southern.py`의 `verify()`, `inspect_horizons.py`의 `project()`, `audit_seoul.sql`이 각 진단을 실행합니다. | **진단 도구 구현** |
+| 운영 도구 | 76 | 시범 지역·DB 현황 진단 | 시범 구의 거래와 API 예측을 재현하고, 구별 단지·거래·입력 현황을 진단합니다. | `validate.py`의 `validate()`, `verify_southern.py`의 `verify()`, `audit_seoul.sql`이 각 진단을 실행합니다. | **진단 도구 구현** |
 | 운영 도구 | 72 | 단지 식별·거래 정정·메타데이터 수동 승인 | 운영자가 보류 대기열을 확인해 식별·누락·정정 결정을 입력하거나 검증 메타데이터 파일을 작성합니다. 승인 내용은 갱신기가 처리합니다. | 운영자가 `refresh_identity_pending`, `refresh_missing_trades`, `complex_metadata_candidates`를 확인합니다. `replay_approved_month()`와 `apply_metadata()`가 결정을 반영합니다. | **수동 운영 절차** |
 | 운영 도구 | 82 | 생애주기 수동 실행·보류 처리 | 월간 판정을 수동 실행하고, 보류 조회·개별 판정·묶음 확정·확정 되돌리기를 수행합니다. | `lifecycle_admin.py`의 `run` 명령으로 월간 판정을 시작하고, `holds()`·`resolve()`·`accept()`·`revert()`로 보류와 확정 내역을 관리합니다. | **수동 도구 구현** |
 | 운영 도구 | 51 | 운영 백업·복원 | 계정을 포함한 DB 전체와 생애주기 자료·검증 메타데이터·환경 설정을 같은 백업에 묶습니다. 월간 판정 잠금을 확인하고 완료된 백업만 최종 폴더명으로 바꿉니다. | `operations/backup.ps1`의 `Assert-NoMonthlyCheck()`가 잠금을 확인하고, `Copy-Folder()`가 관련 자료를 복사합니다. `pg_dump`·`pg_restore`가 덤프·검사·복원을 담당합니다. | **로컬 구현 · GitHub 반영 전** |
@@ -316,6 +316,3 @@ docker compose --profile updates run --rm --no-deps -v "${auditDir}:/audit" upda
 
 결과 폴더의 `district_scores.csv`에 구·기간별 평가 표본 수, 상승률 MAE와 평균 편향(%p)이 기록된다. `district_coverage.csv`에는 수집 기간 내 확인된 단지·면적군 중 기준월별 예측 입력을 만들 수 있는 비율이 기록된다. 출력된 후보는 여섯 기준월에 대한 잠정 결론이며 운영 모델을 교체하려면 별도 기간에서도 확인해야 한다.
 
-### 6-4 중·장기(최대 5년) 확장 및 Step 6 수동 일괄 적재
-
-공식 Open API(ECOS·KOSIS·서울 열린데이터광장·국토부 건축물대장) 일원화 및 7개 예측기간(`3, 6, 12, 24, 36, 48, 60`개월) 확장에 대한 상세 설계는 [중·장기 확장 설계서](development/plans/plan-long-horizon.md)에, Step 6 수동 일괄 적재·패널 추출·골든 생성 실행 명령 순서는 [모델 승격·롤백 운영 안내](operations/model-promotion.md#중·장기최대-5년-확장-step-6-수동-일괄-적재·패널-추출-순서)에 정리되어 있습니다.
