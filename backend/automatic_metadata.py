@@ -480,14 +480,14 @@ def refresh_kapt_district(month, key, district):
                     )
                 """, (batch,)).fetchone()[0]
                 if not has_due:
-                    has_retryable = db.execute("""
-                        SELECT EXISTS (
-                            SELECT 1 FROM kapt_metadata_pending
-                            WHERE batch = %s AND status = 'pending'
-                              AND reason <> 'EMPTY_DETAIL'
-                        )
-                    """, (batch,)).fetchone()[0]
-                    return "partial" if has_retryable else "empty_detail_only"
+                    retryable, waiting, until = db.execute("""
+                        SELECT count(*) FILTER (WHERE reason <> 'EMPTY_DETAIL'), count(*), min(next_retry_at)
+                        FROM kapt_metadata_pending
+                        WHERE batch = %s AND status = 'pending'
+                    """, (batch,)).fetchone()
+                    when = until.astimezone(KST).strftime("%m-%d %H:%M") if until else "?"
+                    print(f"K-apt {district} {month}: skipped, {waiting} pending until {when} KST", flush=True)
+                    return "partial" if retryable else "empty_detail_only"
     source = []
     codes, code_dongs = kapt_listing(district, key)
     retryable_deferred = []

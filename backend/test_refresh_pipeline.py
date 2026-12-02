@@ -689,6 +689,9 @@ class RefreshPipelineTests(unittest.TestCase):
                 if q.startswith("SELECT checksum FROM complex_metadata_runs"):
                     val = state["runs"].get(params[0])
                     return FakeRes([(val,)] if val else [])
+                if q.startswith("SELECT count(*) FILTER (WHERE reason <> 'EMPTY_DETAIL'), count(*), min(next_retry_at)"):
+                    reasons = list(state["pending"].values())
+                    return FakeRes([(sum(r != "EMPTY_DETAIL" for r in reasons), len(reasons), None)])
                 if q.startswith("SELECT EXISTS ( SELECT 1 FROM kapt_metadata_pending"):
                     if "reason <> 'EMPTY_DETAIL'" in q:
                         has_retryable = any(r != "EMPTY_DETAIL" for r in state["pending"].values())
@@ -925,6 +928,9 @@ class RefreshPipelineTests(unittest.TestCase):
                 if q.startswith("SELECT checksum FROM complex_metadata_runs"):
                     val = state["runs"].get(params[0])
                     return FakeRes([(val,)] if val else [])
+                if q.startswith("SELECT count(*) FILTER (WHERE reason <> 'EMPTY_DETAIL'), count(*), min(next_retry_at)"):
+                    reasons = list(state["pending"].values())
+                    return FakeRes([(sum(r != "EMPTY_DETAIL" for r in reasons), len(reasons), None)])
                 if q.startswith("SELECT EXISTS ( SELECT 1 FROM kapt_metadata_pending"):
                     if "reason <> 'EMPTY_DETAIL'" in q:
                         return FakeRes([(any(r != "EMPTY_DETAIL" for r in state["pending"].values()),)])
