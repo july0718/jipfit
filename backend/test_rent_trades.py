@@ -65,9 +65,11 @@ class ReadingTests(unittest.TestCase):
         import rent_trades
 
         self.module = rent_trades
-        patcher = patch.object(rent_trades, "RATE_PER_SECOND", 10 ** 9)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (patch.object(rent_trades.sources.Pace, "wait", lambda self: None),
+                        patch.object(rent_trades.sources.time, "sleep"),
+                        patch.dict(rent_trades.sources._paces, clear=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def month(self, api, limit=None):
         with patch.object(self.module, "urlopen", api):
@@ -111,6 +113,13 @@ class ReadingTests(unittest.TestCase):
             with self.subTest(limit=limit), self.assertRaises(self.module.QuotaExceeded) as raised:
                 self.month(api, limit)
             self.assertNotIn(KEY, str(raised.exception))
+
+    def test_http_429_halves_the_rate_and_is_asked_again(self):
+        throttled = Api(answer=HTTPError(f"https://x?{KEY}", 429, "too many", {}, None))
+        with self.assertRaises(self.module.QuotaExceeded):
+            self.month(throttled)
+        self.assertEqual(len(throttled.calls), 3)
+        self.assertEqual(self.module.sources.api_pace("RTMSDataSvcAptRent").rate, 1.0)
 
     def test_an_unexpected_answer_raises_without_the_key(self):
         cases = (page([item(deposit="x")]), page([item(month="202608")]), page([item(district="11215")]),
@@ -196,7 +205,7 @@ class DatabaseTests(DatabaseCase):
         import rent_trades
 
         self.module = rent_trades
-        patcher = patch.object(rent_trades, "RATE_PER_SECOND", 10 ** 9)
+        patcher = patch.object(rent_trades.sources.Pace, "wait", lambda self: None)
         patcher.start()
         self.addCleanup(patcher.stop)
 
