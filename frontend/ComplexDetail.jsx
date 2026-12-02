@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import { ForecastTimeline } from "./PriceCharts";
 import { readTrades } from "./staticData";
+import { tradeSummary } from "./tradeSummary.mjs";
 import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
 import {
@@ -195,15 +196,49 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
       </details>
       {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
       {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
-      <p className="forecast-caveat">금리·정책·거래량 등 시장 변화에 따라 실제 가격과 차이가 날 수 있어요. 과거 거래와 생활 조건도 함께 살펴보세요.</p>
+      <div className="forecast-caveat">
+        <p className="past-error-line">{data.as_of} 거래까지 반영{data.calculated_at ? " · 계산 " + seoulTime(data.calculated_at) : ""}</p>
+        <p className="past-error-line">과거 실거래, 금리, 구별 지수로 만든 통계 모델의 추정치입니다.{" "}
+          {onOpenPerformance && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}</p>
+        <p className="past-error-line">실제 거래 가격을 보장하지 않으며 투자 권유가 아닙니다.</p>
+      </div>
     </>}
 
     <div className="forecast-meta">
       <small>{lastSyncAt ? "거래 동기화 " + seoulTime(lastSyncAt) + " (한국시간)" : "거래 동기화 기록 없음"}</small>
-      {onOpenPerformance && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}
+      {onOpenPerformance && !data && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}
     </div>
     {data?.model_version && <small className="model-version">모델 {data.model_version}</small>}
   </section>;
+}
+
+const tone = percent => percent >= 0 ? "positive" : "negative";
+
+function TradeSummary({ rows }) {
+  const summary = useMemo(() => tradeSummary(rows), [rows]);
+  const { recentMedian, change1y, peak, count1y, count3y } = summary;
+  return <>
+    <h3>실거래 요약 (선택 평형)</h3>
+    <section className="forecast-card trade-summary" aria-label="실거래 요약">
+      {recentMedian != null && <div className="latest-trade-line">
+        <span>최근 3개월 중앙값</span><strong>{formatWon(recentMedian)}</strong>
+      </div>}
+      {change1y != null && <div className="latest-trade-line">
+        <span>1년 전 대비</span><strong className={tone(change1y)}>{formatChange(change1y)}</strong>
+      </div>}
+      {peak && <div className="latest-trade-line">
+        <span>최고 월 대비</span>
+        {peak.change >= 0 ? <strong>최고 수준</strong>
+          : <strong className={tone(peak.change)}>{formatChange(peak.change)}</strong>}
+        <small>({peak.month})</small>
+      </div>}
+      <div className="latest-trade-line">
+        <span>거래량</span>
+        <strong>최근 1년 {count1y.toLocaleString("ko-KR")}건 · 3년 {count3y.toLocaleString("ko-KR")}건</strong>
+      </div>
+      <p className="past-error-line">실거래 중앙값 기준이며 추정 시세가 아닙니다. 거래가 적으면 일부 항목을 표시하지 않습니다.</p>
+    </section>
+  </>;
 }
 
 export default function ComplexDetail({
@@ -300,6 +335,8 @@ export default function ComplexDetail({
     <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
       lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
       months={forecastMonths} setMonths={setForecastMonths}/>
+
+    {trades && <TradeSummary rows={trades}/>}
 
     <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
     <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>

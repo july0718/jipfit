@@ -1,0 +1,44 @@
+import math
+import unittest
+
+from district_summary import build_summaries, jeonse_changes, log_percent, month_before
+from districts import DISTRICTS
+
+
+class DistrictSummaryTest(unittest.TestCase):
+    def test_log_percent(self):
+        self.assertEqual(log_percent(math.log(1.1)), 10.0)
+        self.assertEqual(log_percent(math.log(0.95)), -5.0)
+        self.assertIsNone(log_percent(None))
+        self.assertIsNone(log_percent(float("nan")))
+
+    def test_month_before_crosses_years(self):
+        self.assertEqual(month_before("2026-10", 12), "2025-10")
+        self.assertEqual(month_before("2026-02", 3), "2025-11")
+
+    def test_jeonse_change_uses_latest_month_and_needs_the_year_before(self):
+        rows = [{"code": "11215", "month": "2025-10", "value": 100.0},
+                {"code": "11215", "month": "2026-09", "value": 102.0},
+                {"code": "11215", "month": "2026-10", "value": 103.0},
+                {"code": "11200", "month": "2026-10", "value": 101.0},
+                {"code": "99999", "month": "2026-10", "value": 50.0}]
+        changes = jeonse_changes(rows)
+        self.assertEqual(changes["광진구"], ("2026-10", 3.0))
+        self.assertEqual(changes["성동구"], ("2026-10", None))
+        self.assertEqual(set(changes), {"광진구", "성동구"})
+
+    def test_every_district_has_a_summary(self):
+        summaries = build_summaries(
+            [{"name": "광진구", "month": "2026-12", "change_3m": math.log(1.02), "change_12m": math.log(1.1)}],
+            [],
+            [{"name": "광진구", "trades_1y": 120, "trades_3y": 400}])
+        self.assertEqual(set(summaries), set(DISTRICTS.values()))
+        self.assertEqual(summaries["광진구"], {
+            "index_month": "2026-12", "apt_index_change_3m": 2.0, "apt_index_change_12m": 10.0,
+            "jeonse_month": None, "jeonse_index_change_12m": None, "trades_1y": 120, "trades_3y": 400})
+        self.assertEqual(summaries["강남구"]["trades_3y"], 0)
+        self.assertIsNone(summaries["강남구"]["apt_index_change_12m"])
+
+
+if __name__ == "__main__":
+    unittest.main()
