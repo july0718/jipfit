@@ -404,7 +404,7 @@ class LifecycleDatabaseTests(unittest.TestCase):
         import pandas as pd
         import refresh
 
-        user = self.value("INSERT INTO app_users(username,salt,password_hash) VALUES ('t','\\x00','\\x00') RETURNING id")
+        user = self.value("INSERT INTO app_users(username,email,salt,password_hash) VALUES ('t','t@example.com','\\x00','\\x00') RETURNING id")
         self.db.execute("INSERT INTO favorites(user_id,complex_id,area_group) VALUES (%s,%s,60)", (user, VILLA))
         self.db.execute("INSERT INTO saved_comparisons VALUES (%s,%s,60,%s,60,6,'')", (user, STAYS, VILLA))
         self.db.execute("INSERT INTO complex_notes VALUES (%s,%s,'n')", (user, VILLA))
