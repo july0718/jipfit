@@ -61,6 +61,11 @@
 
 ## 묶음 B. API-02① 수정과 25개 구 확인 도구
 
+> **범위 축소(12-03):** B-2의 1~4번(추론 관대 모드, `complex_list`·`/api/predict`·`forecast_tracking` 처리)은 감사 후속 계획(`jipfit-prototype/plan.md` Phase 2의 C1, `required_missing`·`servable`)이 같은 문제를 고치므로 **여기서 구현하지 않는다.** 감사 C1이 커밋된 뒤 남는 일만 **B'** 로 한다.
+> - B'-1: B-2의 5번 `check_golden --all-districts`와 6번 `model-promotion.md` 한 줄(테스트는 B-3 마지막 항목).
+> - B'-2: 감사 C1 결과 확인. 거부 행이 `/api/complexes`에서 `predictable: true`인데 `returns`가 비어 화면이 어색하면, B-2의 2번처럼 그 행의 `predictable`을 `false`, `confidence_tier`를 `null`로 덮어쓴다. `forecast_tracking`의 "이번 달 입력에서 빠진 면적군 삭제" 문장이 거부 행의 지난 스냅샷을 지우는지 확인한다(지우는 것이 맞다).
+> - 감사 C1과 이름이 다르다: `rejected_rows`·`predict_growth_lenient`·`forecast_many_lenient`는 만들지 않고 감사 C1의 `required_missing`·`servable`을 쓴다. 404 문구도 감사 C1의 것을 따른다.
+
 ### B-1. 문제 (감사 API-02①)
 `inference.check_inputs`는 `reject_row`로 선언된 확장 피처 값이 **한 행이라도** 비면 `ValueError`를 낸다. 호출 경로별 결과:
 
@@ -218,7 +223,7 @@
 |---|---|---|
 | 1 | 묶음 A (환경 번들) | 없음. **가장 먼저, 오늘** |
 | 2 | 묶음 D (정리) | 없음. 다른 묶음과 파일이 겹치지 않아 병행 가능. 단 D-2의 기획안 수정은 묶음 A 이후에 한 번에 |
-| 3 | 묶음 B (API-02①) | `plan.md` Phase 1·2 커밋 |
+| 3 | 묶음 B' (25개 구 확인 도구, 감사 C1 결과 확인) | 감사 후속 `plan.md`(C·D) 커밋. B 본체는 감사 C1이 대신함 |
 | 4 | 묶음 C (컨포멀) | 없음(`ensemble.py` 패턴 재사용). W6가 W3 뒤라 12-08 전에만 끝나면 됨 |
 
 구현은 묶음 단위로 따로 맡길 수 있다. 같은 파일을 두 묶음이 건드리는 곳은 `operations/model-promotion.md`(B, C, D)뿐이므로 이 파일의 수정은 마지막에 한 사람이 합친다.
