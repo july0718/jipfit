@@ -412,3 +412,40 @@ thead th { color:var(--muted); font-size:12px; }
   .entry-page > header .session-actions { flex:1 1 100%; justify-content:flex-start; }
   .top-actions .session-welcome { display:none; }
 }
+
+/* My JipFit: aligned sections, compact cards and full-width memo editing. */
+.account .account-row { padding:4px 0 18px; border-bottom:1px solid var(--line); }
+.account .account-row h2 { margin:0 0 6px; }
+.account-identity { display:grid; width:100%; min-width:0; gap:3px; }
+.account-identity > strong { font-size:17px; overflow-wrap:anywhere; }
+.account-identity > small { font-size:12px; overflow-wrap:anywhere; }
+.account-session-buttons { display:flex; justify-content:flex-end; gap:8px; width:100%; margin-top:8px; }
+.account-session-buttons button { font-size:12px; min-height:36px; }
+.account-section { margin-top:22px; }
+.account-section-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+.account-section-heading h3 { margin:0; font-size:15px; }
+.account-section-heading > span { color:var(--accent); background:var(--accent-soft); border-radius:12px; padding:2px 9px; font-size:12px; font-weight:700; }
+.account .account-empty { margin:0; padding:16px; border:1px dashed var(--line); border-radius:10px; background:#fafcfb; font-size:12px; line-height:1.7; }
+.account .account-card-list { display:grid; gap:10px; list-style:none; padding:0; margin:0; }
+.account .account-item-card { margin:0; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--paper); min-width:0; overflow-wrap:anywhere; }
+.account-item-card > strong { display:block; font-size:14px; }
+.account-item-card > small { display:block; margin:4px 0 0; font-size:12px; line-height:1.6; }
+.account-card-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; margin-top:12px; }
+.account-card-actions button { min-height:36px; font-size:12px; padding:6px 10px; }
+.account-card-actions button:first-child { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); font-weight:700; }
+.account-card-actions .account-secondary-action { color:var(--muted); background:var(--paper); font-weight:400; }
+.account .account-wide-action { width:100%; padding:10px 12px; min-height:42px; margin:0 0 10px; background:var(--accent-soft); border-color:#bbd5c7; color:var(--accent); font-size:12px; font-weight:700; }
+.account .account-section-note { margin:0 0 10px; padding:10px 12px; background:var(--soft); border-radius:8px; font-size:12px; }
+.saved-home-pair { display:grid; gap:8px; }
+.saved-home-pair p { display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin:0; color:var(--ink); }
+.saved-home-pair strong { font-size:14px; }
+.saved-home-pair small { flex-shrink:0; font-size:11px; }
+.account-horizon-tag { display:inline-block; margin-top:10px; font-size:11px; color:var(--muted); }
+.account-memo-details { border-top:1px solid var(--line); margin-top:12px; padding-top:4px; }
+.account-memo-details summary { padding:8px 0; color:var(--muted); font-size:12px; cursor:pointer; }
+.account .note-editor { display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch; gap:8px; width:100%; margin:8px 0 0; }
+.note-editor label { display:grid; gap:6px; width:100%; min-width:0; margin:0; color:var(--muted); font-size:12px; }
+.note-editor textarea { width:100%; min-height:84px; resize:vertical; font-size:13px; line-height:1.7; padding:10px; }
+.note-editor > button { justify-self:end; min-height:36px; font-size:12px; padding:6px 12px; }
+.account-note-text { margin:8px 0 0; white-space:pre-wrap; font-size:13px; line-height:1.7; }
+@media(pointer:coarse) { .account-card-actions button,.note-editor > button,.account-session-buttons button,.account-memo-details summary { min-height:44px; } }
