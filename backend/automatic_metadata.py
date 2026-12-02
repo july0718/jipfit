@@ -291,6 +291,15 @@ def geocode(today, headers, districts):
     )
 
 
+def kapt_interval():
+    """Seconds between K-apt calls (JIPFIT_KAPT_INTERVAL, default 0.2); an invalid value falls back."""
+    try:
+        value = float(os.environ.get("JIPFIT_KAPT_INTERVAL") or 0.2)
+    except ValueError:
+        return 0.2
+    return value if 0 <= value < 60 else 0.2
+
+
 def kapt_body(endpoint, key, **params):
     time.sleep(0.05)
     try:
