@@ -169,8 +169,8 @@
 
 | 대상 | 작업 |
 |---|---|
-| `development/plans/plan-long-horizon.md` | 삭제(Git 이력에 남음) |
-| `development/plans/plan-model-improvement.md` | W7 행·일정의 W7 언급·B8(공시가격) 행·§10 재개발 행·머리말 "2차 `plan-long-horizon.md`" 언급을 장기 제외 결정으로 정리. §9에 결정 한 줄 추가 |
+| `development/plans/plan-long-horizon.md` | **삭제하지 않는다**(12-03 수정). 유지하는 코드 9곳(`building_ledger.py`, `macro_series.py`, `planned_stations.py`, `feature_providers/complex_fundamentals.py`·`long_macro.py`·`planned_stations.py`·`supply_pipeline.py`, `model_lab/folds.py`, `model_lab/compare_models.py`, `db/forecast_performance.sql`)이 docstring에서 이 문서의 절을 설계 근거로 가리킨다. 문서 맨 위 제목 아래에 상태 한 줄만 넣는다: `> 상태(2026-12-03): 24~60개월 모델 학습·승격은 12-22 시연 범위에서 제외되어 보류. 이 문서는 유지 중인 수집기·피처·검증 회차·성능 기록의 설계 근거로 남긴다. 결정 경위는 plan-model-improvement.md §9, 정리 내역은 plan-model-support.md 묶음 D.` 코드 docstring은 고치지 않는다 |
+| `development/plans/plan-model-improvement.md` | W7 행·일정의 W7 언급·B8(공시가격) 행·§10 재개발 행을 장기 제외 결정으로 정리. 머리말의 "2차 `plan-long-horizon.md`" 언급은 남기되 "(장기 모델은 보류)"를 붙인다. §9에 결정 한 줄 추가 |
 | `operations/model-promotion.md` | 319·322행(`inspect_horizons.py`, `spline_curve`·`hierarchical_gbm` 언급) 삭제, 끝의 "중·장기 확장 Step 6 수동 일괄 적재" 절 삭제(1회성 절차였고 완료됨. 안의 시설·매크로 갱신 명령은 일간·월간 갱신이 대신함) |
 | `README.md` | 131·321행의 `inspect_horizons`·7개 예측기간 문구 정리 |
 | `development/plans/plan-model-improvement.md`의 공유 사본(`jipfit-team-share/모델-개선-기획안.md`)과 `모델-개선-프롬프트.md` | 같은 내용으로 다시 만든다(머리말 한 줄 유지) |
@@ -201,7 +201,7 @@
 
 ### D-5. 실행 절차와 검증
 1. 위 D-1·D-2를 **한 커밋**으로 한다(`git rm`).
-2. `git grep -n "spline_curve\|hierarchical_gbm\|inspect_horizons\|plan-long-horizon"`이 코드·문서에서 0건(Git 이력과 이 설계서 제외).
+2. `git grep -n "spline_curve\|hierarchical_gbm\|inspect_horizons"`이 코드·문서에서 0건(Git 이력, 이 설계서, 보류 문서 `plan-long-horizon.md` 본문 제외). `plan-long-horizon` 참조는 위 D-2의 9곳과 기획안 머리말만 남는지 따로 확인해 보고한다.
 3. 전체 백엔드 테스트: `docker compose run --rm --no-deps -v "${PWD}/backend:/app" api python -m unittest discover -s . -p "test_*.py"` — 실패 0.
 4. 운영 모델 적재 확인: `python -c "from inference import load_model; print(load_model())"`(컨테이너, 읽기 전용)가 형식 1 모델을 정상 로드.
 5. `RECIPES`에 `joint_curve`, `lstm`만 남았는지 테스트로 고정한다(`test_registry`가 없으면 한 줄짜리 테스트 추가).
