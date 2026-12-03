@@ -230,7 +230,7 @@ docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --nam
 docker compose run --rm lab python -u -m model_lab.ensemble --lab /audit --name W8_avg_gbdt --members W2_hl48 W8_lgbm W8_cat
 ```
 
-**컨포멀 구간(W6)** 은 학습된 후보의 점 예측은 그대로 두고 80% 구간(`q10`·`q90`)만 얹습니다. 회차 k의 구간은 앞선 회차의 시험 잔차만으로 만들므로 첫 회차(F2021)는 구간이 없고, 구간 판정과 `reports/<이름>/coverage_by_fold.csv`의 포함률은 나머지 회차 기준입니다. 래핑 전후 점 예측이 같은지 도구가 회차마다 100행으로 확인합니다. 승격에는 `--final` 산출물을 씁니다: 같은 이름으로 한 번 더 실행하면 기준 후보의 서비스 산출물(`candidates/<기준>-<기준월>.joblib` 한 개)을 전체 회차 잔차로 감싸 `candidates/<이름>-<기준월>.joblib`을 만들고, 이 파일을 `--service`로, `candidates/<이름>`을 `--fold-dir`로 승격합니다. 승격 뒤 화면은 바뀌지 않습니다(80% 범위는 값이 올 때만 보임).
+**컨포멀 구간(W6)** 은 학습된 후보의 점 예측은 그대로 두고 80% 구간(`q10`·`q90`)만 얹습니다. 회차 k의 구간은 앞선 회차의 잔차 중 회차 k 학습 시점에 정답이 알려진 행(`month + h + 2 <= 회차 k의 cutoff`, 학습 데이터와 같은 성숙 규칙)만으로 만듭니다. 그래서 F2021·F2022는 구간이 없고(F2022는 12개월 정답이 아직 없음), 구간 판정과 `reports/<이름>/coverage_by_fold.csv`의 합산 행은 F2023~F2025 기준입니다. 구간이 있는 회차가 2개 미만이면 도구가 아무것도 쓰지 않고 멈춥니다. `--final`도 서비스 산출물의 기준월까지 알려진 잔차만 씁니다. 래핑 전후 점 예측이 같은지 도구가 회차마다 100행으로 확인합니다. 승격에는 `--final` 산출물을 씁니다: 같은 이름으로 한 번 더 실행하면 기준 후보의 서비스 산출물(`candidates/<기준>-<기준월>.joblib` 한 개)을 전체 회차 잔차로 감싸 `candidates/<이름>-<기준월>.joblib`을 만들고, 이 파일을 `--service`로, `candidates/<이름>`을 `--fold-dir`로 승격합니다. 승격 뒤 화면은 바뀌지 않습니다(80% 범위는 값이 올 때만 보임).
 
 ```powershell
 docker compose run --rm lab python -u -m model_lab.conformal --lab /audit --name W6_hl48 --base W2_hl48

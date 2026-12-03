@@ -5,17 +5,25 @@
 
 No retraining. For every fold the base candidate (candidates/<base>/<recipe>-<cutoff>.joblib) predicts the fold's
 test rows (the rows model_lab.compare_models scores) and the residuals r = y - prediction (log growth, per horizon)
-are saved to reports/<name>/residuals.parquet. The interval of fold k uses the residuals of the folds BEFORE k only
-(never its own, which would leak the test): per horizon h the 10% and 90% quantiles a_h, b_h of those residuals,
-q10 = prediction + a_h, q50 = prediction, q90 = prediction + b_h. The first fold has no earlier residuals, so it is
-only wrapped (no quantiles) and the interval is judged on the later folds. A horizon with fewer than --min-rows
-earlier residuals stops the run. The offsets are recorded in reports/<name>/conformal.json.
+are saved to reports/<name>/residuals.parquet (every row, nothing is dropped there). The interval of fold k uses
+the residuals of the folds BEFORE k only (never its own, which would leak the test), and of those only the rows
+whose target was already known at the training time of fold k: the training maturity rule of model_lab.folds,
+month + h + 2 <= cutoff_k (the embargo). Per horizon h the 10% and 90% quantiles a_h, b_h of those residuals give
+q10 = prediction + a_h, q50 = prediction, q90 = prediction + b_h.
+
+So F2021 (no earlier fold) and F2022 (its 12-month targets are not known yet at 2022-04) have no interval: a fold
+with any horizon short of --min-rows known residuals is only wrapped (no quantiles), because the comparison needs
+every horizon of a fold to carry quantiles. The interval is judged, and coverage_by_fold.csv pooled, on the folds
+that have one (F2023..F2025 on the real schedule); fewer than two such folds stops the run before anything is
+written. The offsets, the rows used and the rows embargoed per fold and horizon are recorded in
+reports/<name>/conformal.json.
 
 It then writes candidates/<name>/conformal-<cutoff>.joblib, compares <name> with the baseline exactly as
 model_lab.experiment does (verdict report, ledger line) and writes reports/<name>/coverage_by_fold.csv.
 
 --final (after the run above) wraps the base's service artifact (the one file candidates/<base>-<cutoff>.joblib)
-with a_h, b_h from the residuals of ALL folds and writes candidates/<name>-<cutoff>.joblib, the file to promote.
+with a_h, b_h from the residuals of ALL folds whose target is known at the service cutoff (same rule) and writes
+candidates/<name>-<cutoff>.joblib, the file to promote. Every horizon needs --min-rows of them here.
 
 The point prediction is never changed: before anything is written the tool compares predict() of the base and of
 the wrapper on 100 random rows of each fold and stops on any difference.
@@ -35,6 +43,7 @@ from model_contract import (FORMAT, QUANTILES, SAME_MODEL_KEYS, artifact_format,
 
 METHOD = "walk_forward_split_conformal"
 DEFAULT_MIN_ROWS = 200
+MIN_JUDGED_FOLDS = 2
 CHECK_ROWS = 100
 LOWER, UPPER = QUANTILES[0], QUANTILES[2]
 RESIDUAL_COLUMNS = ("fold", "horizon", "complex_id", "area_group", "month", "district", "y", "prediction",
@@ -92,15 +101,57 @@ def pooled_offsets(residuals, horizons, min_rows, label):
     return found
 
 
-def fold_offsets(residuals, fold_names, horizons, min_rows):
-    """{fold: None | {horizon: {"a", "b", "n"}}}: a fold's offsets come from the folds before it only."""
+def known_residuals(residuals, cutoff):
+    """The residual rows whose target is known at ``cutoff``: month + horizon + 2 <= cutoff (the maturity rule of
+    the training data in model_lab.folds), so nothing a model trained at ``cutoff`` could not have seen is used."""
+    import pandas as pd
+
+    months = pd.PeriodIndex(residuals.month, freq="M").asi8
+    known = months + residuals.horizon.to_numpy(int) + 2 <= pd.Period(cutoff, freq="M").ordinal
+    return residuals[known]
+
+
+def embargo_counts(residuals, folds, horizons):
+    """{fold: {horizon: {"available", "embargoed", "used"}}}: rows of the earlier folds, the ones not yet known at
+    the fold's cutoff, and the finite known ones an interval would rest on."""
+    counts = {}
+    for position, fold in enumerate(folds):
+        earlier = residuals[residuals.fold.isin([item.name for item in folds[:position]])]
+        known = known_residuals(earlier, fold.cutoff)
+        counts[fold.name] = {}
+        for horizon in horizons:
+            available = int((earlier.horizon == int(horizon)).sum())
+            used = int(np.isfinite(known.loc[known.horizon == int(horizon), "residual"].to_numpy(float)).sum())
+            counts[fold.name][int(horizon)] = {
+                "available": available, "embargoed": available - int((known.horizon == int(horizon)).sum()),
+                "used": used}
+    return counts
+
+
+def no_interval_reason(counts, min_rows):
+    """Why a fold has no interval (None when it has one); ``counts`` is the fold's entry of embargo_counts."""
+    if not any(item["available"] for item in counts.values()):
+        return "앞선 회차 없음"
+    short = {horizon: item["used"] for horizon, item in counts.items() if item["used"] < min_rows}
+    if not short:
+        return None
+    return (f"학습 시점까지 알려진 {', '.join(f'{h}개월 잔차 {n}행' for h, n in short.items())} < {min_rows}")
+
+
+def fold_offsets(residuals, folds, horizons, min_rows):
+    """{fold name: None | {horizon: {"a", "b", "n", "clipped"}}} for the ``Fold`` objects in time order.
+
+    A fold's offsets come from the residuals of the folds before it that were known at its cutoff. A fold with
+    any horizon short of ``min_rows`` of them gets None (no interval; the reason is in embargo_counts and
+    no_interval_reason): compare_models needs quantiles for every horizon of a fold or for none."""
+    counts = embargo_counts(residuals, folds, horizons)
     result = {}
-    for position, fold in enumerate(fold_names):
-        if position == 0:
-            result[fold] = None
+    for position, fold in enumerate(folds):
+        if no_interval_reason(counts[fold.name], min_rows):
+            result[fold.name] = None
             continue
-        earlier = residuals[residuals.fold.isin(fold_names[:position])]
-        result[fold] = pooled_offsets(earlier, horizons, min_rows, f"{fold}(앞선 회차 {', '.join(fold_names[:position])})")
+        earlier = residuals[residuals.fold.isin([item.name for item in folds[:position]])]
+        result[fold.name] = pooled_offsets(known_residuals(earlier, fold.cutoff), horizons, min_rows, fold.name)
     return result
 
 
@@ -236,7 +287,16 @@ def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=pr
     log(f"{name}: {base}의 {len(folds)}개 회차 시험 행을 예측해 잔차를 만듭니다 (재학습 없음).")
     residuals, tests = fold_residuals(frame, panel.sequences, extras, panel, folds, artifacts, horizons)
     names = [fold.name for fold in folds]
-    offsets = fold_offsets(residuals, names, horizons, min_rows)
+    counts = embargo_counts(residuals, folds, horizons)
+    reasons = {fold: no_interval_reason(counts[fold], min_rows) for fold in names}
+    offsets = fold_offsets(residuals, folds, horizons, min_rows)
+    with_intervals = [fold for fold in names if offsets[fold] is not None]
+    without = [fold for fold in names if offsets[fold] is None]
+    if len(with_intervals) < MIN_JUDGED_FOLDS:
+        raise ValueError(
+            f"Only {len(with_intervals)} fold(s) can have an interval, {MIN_JUDGED_FOLDS} are needed to judge it "
+            f"(--min-rows {min_rows}); nothing is written. "
+            + "; ".join(f"{fold}: {reasons[fold]}" for fold in without))
 
     partial = output.with_name(output.name + ".partial")
     if partial.exists():
@@ -248,18 +308,20 @@ def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=pr
         test, batch, answered = tests[fold.name]
         checked[fold.name] = check_point_predictions(base_artifact, wrapped, test, batch, extras.missing, answered)
         save_artifact(wrapped, partial / f"conformal-{fold.cutoff}.joblib")
-        state = "구간 없음(앞선 회차 없음)" if offsets[fold.name] is None else \
+        state = f"구간 없음({reasons[fold.name]})" if offsets[fold.name] is None else \
             f"구간 {', '.join(f'{h}m {v['a']:+.4f}/{v['b']:+.4f}(n={v['n']})' for h, v in offsets[fold.name].items())}"
         log(f"  {fold.name}: 점 예측 {checked[fold.name]}행 동일, {state}")
 
     report_directory.mkdir(parents=True, exist_ok=True)
     residuals.to_parquet(report_directory / "residuals.parquet", index=False)
-    with_intervals = [fold for fold in names if offsets[fold] is not None]
     write_json(report_directory / "conformal.json", {
         "method": METHOD, "name": name, "base": base, "quantiles": list(QUANTILES), "min_rows": int(min_rows),
-        "folds": names, "judged_folds": with_intervals,
-        "note": f"{names[0]} has no earlier folds, so it has no interval; the interval is judged on "
-                f"{', '.join(with_intervals)}",
+        "embargo": "a residual row counts for fold k only when month + h + 2 <= cutoff of k "
+                   "(the training maturity rule)",
+        "folds": names, "judged_folds": with_intervals, "no_interval": {fold: reasons[fold] for fold in without},
+        "note": f"{', '.join(without)} have no interval (no earlier fold, or too few residuals known at their "
+                f"cutoff); the interval is judged on {', '.join(with_intervals)}",
+        "embargo_rows": {fold: {str(h): item for h, item in counts[fold].items()} for fold in names},
         "residuals": {fold: {str(int(h)): int(n) for h, n in group.groupby("horizon").size().items()}
                       for fold, group in residuals.groupby("fold")},
         "point_check_rows": checked, "intervals": offsets})
@@ -276,7 +338,7 @@ def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=pr
     log(f"== {name}: {base} + 컨포멀 구간")
     log(report["headline"])
     log(f"판정: {verdict_text(report.get('verdict'))}")
-    log(f"80% 구간 포함률(%): 회차 {', '.join(with_intervals)}만 구간이 있습니다 ({names[0]}는 구간 없음).")
+    log(f"80% 구간 포함률(%): 회차 {', '.join(with_intervals)}만 구간이 있습니다 (구간 없음: {', '.join(without)}).")
     log(coverage.round(1).to_string(index=False))
     return report
 
@@ -312,7 +374,8 @@ def run_final(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, 
     names = [fold.name for fold in folds]
     if set(residuals.fold) != set(names):
         raise ValueError(f"{residual_path.name} holds the folds {sorted(set(residuals.fold))}, expected {names}")
-    intervals = pooled_offsets(residuals, horizons, min_rows, "final(전체 회차)")
+    known = known_residuals(residuals, service["cutoff"])
+    intervals = pooled_offsets(known, horizons, min_rows, f"final(전체 회차, {service['cutoff']}까지 알려진 잔차)")
     wrapped = build_artifact(service, as_offsets(intervals), base, intervals)
     last = folds[-1]
     positions = fold_rows(frame, last)
@@ -323,6 +386,9 @@ def run_final(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, 
     path = report_directory / "conformal.json"
     record = read_json(path) if path.exists() else {}
     record["final"] = {"file": output.name, "folds": names, "point_check_rows": checked,
+                       "service_cutoff": str(service["cutoff"]),
+                       "embargoed": {str(int(h)): int((residuals.horizon == int(h)).sum()
+                                                      - (known.horizon == int(h)).sum()) for h in horizons},
                        "intervals": {str(h): v for h, v in intervals.items()}}
     write_json(path, record)
     log(f"{name}: 서비스 산출물 {output} (전체 {len(names)}개 회차 잔차, 점 예측 {checked}행 동일)")

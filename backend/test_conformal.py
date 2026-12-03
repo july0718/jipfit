@@ -14,7 +14,9 @@ import numpy as np
 import pandas as pd
 
 import model_contract
-from model_lab.conformal import ConformalModel, build_artifact, fold_offsets, pooled_offsets
+from model_lab.conformal import (ConformalModel, build_artifact, embargo_counts, fold_offsets, known_residuals,
+                                 no_interval_reason, pooled_offsets)
+from model_lab.folds import SHORT_FOLDS
 from test_forecast_performance import installed, real_psycopg
 
 AVAILABLE = installed("sklearn", "pyarrow") and real_psycopg()
@@ -39,13 +41,30 @@ class Tampered(ConformalModel):
         return super().predict(table, months, sequence) + 1e-9
 
 
-def residual_table(rows=400, seed=3):
-    """Five folds x three horizons of residuals from a known distribution (mean moves with the fold)."""
+def residual_table(rows=420, seed=3):
+    """Five folds x three horizons of residuals from a known distribution (mean moves with the fold); every fold's
+    rows are spread over its six real test months (``rows`` per fold and horizon)."""
     rng = np.random.default_rng(seed)
-    parts = [pd.DataFrame({"fold": fold, "horizon": h,
-                           "residual": rng.normal(0.01 * (k + 1) * h, 0.02 * h, rows)})
-             for k, fold in enumerate(NAMES) for h in HORIZONS]
+    parts = []
+    for k, fold in enumerate(SHORT_FOLDS):
+        first = pd.Period(fold.first, freq="M")
+        months = [str(first + i % 6) for i in range(rows)]
+        for h in HORIZONS:
+            parts.append(pd.DataFrame({"fold": fold.name, "horizon": h, "month": months,
+                                       "residual": rng.normal(0.01 * (k + 1) * h, 0.02 * h, rows)}))
     return pd.concat(parts, ignore_index=True)
+
+
+def is_known(table, cutoff):
+    """A slow reference of the embargo rule, one Period at a time: month + h + 2 <= cutoff."""
+    cutoff = pd.Period(cutoff, freq="M")
+    return np.array([pd.Period(month, freq="M") + int(h) + 2 <= cutoff
+                     for month, h in zip(table.month, table.horizon)], dtype=bool)
+
+
+def before(table, position):
+    """The rows of the folds before position ``position`` of SHORT_FOLDS."""
+    return table.fold.isin(NAMES[:position])
 
 
 def base_artifact(model=None, cutoff="2023-04"):
@@ -57,42 +76,112 @@ def base_artifact(model=None, cutoff="2023-04"):
 
 
 class OffsetTests(unittest.TestCase):
-    def test_a_fold_interval_uses_only_the_residuals_of_earlier_folds(self):
+    ROWS = 420     # Per fold and horizon: 70 on each of the six test months.
+
+    def test_known_residuals_apply_the_training_maturity_rule(self):
+        table = pd.DataFrame({"month": ["2021-11", "2021-12", "2021-04", "2021-04"], "horizon": [3, 3, 12, 12],
+                              "residual": [1.0, 2.0, 3.0, 4.0]})
+        # month + h + 2 <= cutoff: 2021-11 + 5 = 2022-04 is known at 2022-04, 2021-12 + 5 is not; 2021-04 + 14 = 2022-06.
+        self.assertEqual(list(known_residuals(table, "2022-04").residual), [1.0])
+        self.assertEqual(list(known_residuals(table, "2022-05").residual), [1.0, 2.0])      # 2021-12 + 5 = 2022-05
+        self.assertEqual(list(known_residuals(table, "2022-06").residual), [1.0, 2.0, 3.0, 4.0])
+        self.assertEqual(len(known_residuals(table.iloc[:0], "2022-06")), 0)
+        # The rows keep their index and values (a view of the table, nothing recomputed).
+        self.assertEqual(list(known_residuals(table, "2022-04").index), [0])
+
+    def test_a_fold_interval_uses_only_the_known_residuals_of_earlier_folds(self):
         residuals = residual_table()
-        found = fold_offsets(residuals, NAMES, HORIZONS, 50)
-        self.assertIsNone(found["F2021"])
-        for position, fold in enumerate(NAMES[1:], 1):
+        found = fold_offsets(residuals, SHORT_FOLDS, HORIZONS, 50)
+        for position, fold in enumerate(SHORT_FOLDS):
+            if found[fold.name] is None:
+                continue
             for horizon in HORIZONS:
-                earlier = residuals[residuals.fold.isin(NAMES[:position]) & (residuals.horizon == horizon)].residual
-                low, high = np.quantile(earlier, [0.1, 0.9])
-                item = found[fold][horizon]
-                self.assertEqual((item["a"], item["b"], item["n"]), (low, high, len(earlier)))
-        # F2022 rests on F2021 alone.
-        only = residuals[(residuals.fold == "F2021") & (residuals.horizon == 6)].residual
-        self.assertEqual(found["F2022"][6]["n"], len(only))
-        self.assertEqual(found["F2022"][6]["a"], np.quantile(only, 0.1))
+                rows = residuals[before(residuals, position) & (residuals.horizon == horizon)]
+                known = rows[is_known(rows, fold.cutoff)].residual
+                low, high = np.quantile(known, [0.1, 0.9])
+                item = found[fold.name][horizon]
+                with self.subTest(fold=fold.name, horizon=horizon):
+                    self.assertEqual((item["a"], item["b"], item["n"]), (low, high, len(known)))
+
+    def test_on_the_real_schedule_only_the_last_three_folds_have_an_interval(self):
+        residuals = residual_table()
+        found = fold_offsets(residuals, SHORT_FOLDS, HORIZONS, 50)
+        self.assertEqual([name for name in NAMES if found[name] is None], ["F2021", "F2022"])
+        counts = embargo_counts(residuals, SHORT_FOLDS, HORIZONS)
+        # F2021 has no earlier fold; F2022 has F2021's rows but none of the 12-month ones is known at 2022-04.
+        self.assertEqual(no_interval_reason(counts["F2021"], 50), "앞선 회차 없음")
+        self.assertEqual(counts["F2022"][12], {"available": self.ROWS, "embargoed": self.ROWS, "used": 0})
+        reason = no_interval_reason(counts["F2022"], 50)
+        self.assertIn("12개월 잔차 0행 < 50", reason)
+        self.assertNotIn("3개월", reason)             # F2022 has enough known 3- and 6-month rows.
+        self.assertEqual(counts["F2022"][3]["used"], self.ROWS)
+        self.assertEqual(counts["F2022"][6]["used"], self.ROWS * 5 // 6)      # 2021-04..08: five of six months.
+        for name in ("F2023", "F2024", "F2025"):
+            self.assertIsNone(no_interval_reason(counts[name], 50))
+            self.assertEqual(sorted(found[name]), list(HORIZONS))
+
+    def test_one_short_horizon_removes_the_whole_fold_interval(self):
+        # F2022 could give 3- and 6-month offsets, but compare_models needs every horizon of a fold.
+        found = fold_offsets(residual_table(), SHORT_FOLDS, HORIZONS, 50)
+        self.assertIsNone(found["F2022"])
+
+    def test_the_twelve_month_sample_of_f2023_is_f2021_alone(self):
+        residuals = residual_table()
+        found = fold_offsets(residuals, SHORT_FOLDS, HORIZONS, 50)
+        counts = embargo_counts(residuals, SHORT_FOLDS, HORIZONS)
+        f2021 = residuals[(residuals.fold == "F2021") & (residuals.horizon == 12)].residual
+        self.assertEqual(found["F2023"][12]["n"], len(f2021))
+        self.assertEqual(found["F2023"][12]["a"], np.quantile(f2021, 0.1))
+        self.assertEqual(counts["F2023"][12], {"available": 2 * self.ROWS, "embargoed": self.ROWS, "used": self.ROWS})
+        # F2022's 12-month rows are all blocked: changing them leaves F2023 as it is.
+        changed = residuals.copy()
+        changed.loc[(changed.fold == "F2022") & (changed.horizon == 12), "residual"] += 9.0
+        self.assertEqual(fold_offsets(changed, SHORT_FOLDS, HORIZONS, 50)["F2023"], found["F2023"])
+
+    def test_rows_not_yet_known_at_a_folds_cutoff_do_not_change_its_interval_but_known_rows_do(self):
+        residuals = residual_table()
+        found = fold_offsets(residuals, SHORT_FOLDS, HORIZONS, 50)
+        for position, fold in enumerate(SHORT_FOLDS):
+            if found[fold.name] is None:
+                continue
+            earlier = before(residuals, position)
+            known = is_known(residuals, fold.cutoff)
+            with self.subTest(fold=fold.name):
+                blocked = residuals.copy()
+                blocked.loc[earlier & ~known, "residual"] += 9.0
+                self.assertTrue((earlier & ~known).any())
+                self.assertEqual(fold_offsets(blocked, SHORT_FOLDS, HORIZONS, 50)[fold.name], found[fold.name])
+                for horizon in HORIZONS:
+                    moved = residuals.copy()
+                    moved.loc[earlier & known & (residuals.horizon == horizon), "residual"] += 9.0
+                    again = fold_offsets(moved, SHORT_FOLDS, HORIZONS, 50)[fold.name]
+                    self.assertNotEqual(again[horizon], found[fold.name][horizon])
+                    for other in set(HORIZONS) - {horizon}:
+                        self.assertEqual(again[other], found[fold.name][other])
 
     def test_changing_a_folds_own_or_later_residuals_does_not_change_its_interval(self):
         residuals = residual_table()
-        found = fold_offsets(residuals, NAMES, HORIZONS, 50)
-        for position, fold in enumerate(NAMES):
-            with self.subTest(fold=fold):
+        found = fold_offsets(residuals, SHORT_FOLDS, HORIZONS, 50)
+        for position in range(len(NAMES)):
+            with self.subTest(fold=NAMES[position]):
                 changed = residuals.copy()
                 changed.loc[changed.fold.isin(NAMES[position:]), "residual"] += 9.0
-                again = fold_offsets(changed, NAMES, HORIZONS, 50)
+                again = fold_offsets(changed, SHORT_FOLDS, HORIZONS, 50)
                 for earlier in NAMES[:position + 1]:
                     self.assertEqual(again[earlier], found[earlier])
-                if position:   # The residuals before it do matter.
-                    moved = residuals.copy()
-                    moved.loc[moved.fold == NAMES[position - 1], "residual"] += 9.0
-                    self.assertNotEqual(fold_offsets(moved, NAMES, HORIZONS, 50)[fold], found[fold])
 
-    def test_too_few_residuals_stop_the_run(self):
-        residuals = residual_table(rows=40)
-        with self.assertRaisesRegex(ValueError, r"F2022.*only 40 residuals for 3 months \(--min-rows 50\)"):
-            fold_offsets(residuals, NAMES, HORIZONS, 50)
-        fold_offsets(residuals, NAMES, HORIZONS, 40)       # Exactly enough.
-        # A horizon without any residual cannot get an interval either.
+    def test_too_few_known_residuals_leave_a_fold_without_an_interval_instead_of_stopping(self):
+        residuals = residual_table()
+        # F2023's 12-month sample is exactly F2021's 420 rows: enough at 420, one short at 421.
+        self.assertIsNotNone(fold_offsets(residuals, SHORT_FOLDS, HORIZONS, 420)["F2023"])
+        short = fold_offsets(residuals, SHORT_FOLDS, HORIZONS, 421)
+        self.assertIsNone(short["F2023"])
+        self.assertIsNotNone(short["F2024"])
+        counts = embargo_counts(residuals, SHORT_FOLDS, HORIZONS)
+        self.assertEqual(no_interval_reason(counts["F2023"], 421), "학습 시점까지 알려진 12개월 잔차 420행 < 421")
+        # The pooled step still refuses a horizon that is too thin (the --final path).
+        with self.assertRaisesRegex(ValueError, "only 40 residuals for 3 months"):
+            pooled_offsets(residual_table(rows=8), (3,), 50, "x")
         with self.assertRaisesRegex(ValueError, "only 0 residuals for 24 months"):
             pooled_offsets(residuals, (3, 24), 1, "x")
 
@@ -307,29 +396,53 @@ class RunTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.lab / "candidates/W6").iterdir()),
                          [f"conformal-{fold.cutoff}.joblib" for fold in FOLDS])
         record = json.loads((reports / "conformal.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["judged_folds"], self.names[1:])
+        self.assertEqual(record["judged_folds"], self.names[2:])
         self.assertIsNone(record["intervals"]["F2021"])
+        self.assertIsNone(record["intervals"]["F2022"])
         self.assertEqual(record["point_check_rows"], {name: 100 for name in self.names})
-        # Fold k's offsets come from the saved residuals of the folds before it.
-        for position in range(1, 5):
-            earlier = residuals[residuals.fold.isin(self.names[:position]) & (residuals.horizon == 6)].residual
-            found = record["intervals"][self.names[position]]["6"]
-            self.assertAlmostEqual(found["a"], np.quantile(earlier, 0.1), places=12)
-            self.assertEqual(found["n"], len(earlier))
-        # The verdict report and the ledger line exist; F2021 has no coverage, the others do.
+        # Fold k's offsets come from the saved residuals of the folds before it that were known at its cutoff.
+        for position in range(2, 5):
+            fold = SHORT_FOLDS[position]
+            for horizon in (3, 6, 12):
+                rows = residuals[before(residuals, position) & (residuals.horizon == horizon)]
+                known = rows[is_known(rows, fold.cutoff)].residual
+                found = record["intervals"][fold.name][str(horizon)]
+                self.assertAlmostEqual(found["a"], np.quantile(known, 0.1), places=12)
+                self.assertEqual(found["n"], len(known))
+                counts = record["embargo_rows"][fold.name][str(horizon)]
+                self.assertEqual(counts, {"available": len(rows), "embargoed": len(rows) - len(known),
+                                          "used": len(known)})
+        # F2023's 12-month interval rests on F2021 alone; F2022's 12-month rows are all embargoed.
+        f2021 = residuals[(residuals.fold == "F2021") & (residuals.horizon == 12)]
+        self.assertEqual(record["intervals"]["F2023"]["12"]["n"], len(f2021))
+        self.assertEqual(record["embargo_rows"]["F2022"]["12"]["used"], 0)
+        self.assertEqual(record["no_interval"]["F2021"], "앞선 회차 없음")
+        self.assertIn(f"12개월 잔차 0행 < {self.MIN_ROWS}", record["no_interval"]["F2022"])
+        self.assertIn("month + h + 2 <= cutoff", record["embargo"])
+        self.assertIn("F2021, F2022", record["note"])
+        # The residual table itself is not cut by the embargo: every test row of every fold is there.
+        self.assertTrue((residuals.groupby("fold").size() > 0).all())
+        self.assertEqual({fold: sum(record["residuals"][fold].values()) for fold in self.names},
+                         residuals.groupby("fold").size().to_dict())
+        # The verdict report and the ledger line exist; F2021 and F2022 have no coverage, the others do.
         self.assertIn("verdict", report)
         summary = pd.read_csv(reports / "summary.csv", dtype={"fold": str}).set_index(["fold", "horizon", "model"])
-        self.assertTrue(np.isnan(summary.loc[("F2021", 3, "candidate"), "coverage_80_pct"]))
-        for fold in self.names[1:]:
+        for fold in self.names[:2]:
+            self.assertTrue(np.isnan(summary.loc[(fold, 3, "candidate"), "coverage_80_pct"]))
+        for fold in self.names[2:]:
             self.assertTrue(np.isfinite(summary.loc[(fold, 3, "candidate"), "coverage_80_pct"]))
         coverage = pd.read_csv(reports / "coverage_by_fold.csv", dtype={"fold": str})
         self.assertEqual(list(coverage.columns), ["fold", "horizon", "n", "coverage_80_pct"])
-        self.assertNotIn("F2021", set(coverage.fold))
-        self.assertIn("F2022-F2025", set(coverage.fold))
+        self.assertFalse({"F2021", "F2022"} & set(coverage.fold))
+        self.assertIn("F2023-F2025", set(coverage.fold))
         with (self.lab / "experiments/ledger.csv").open(encoding="utf-8", newline="") as source:
             lines = list(csv.DictReader(source))
         self.assertEqual([(line["recipe"], line["folds"]) for line in lines], [("conformal", ";".join(self.names))])
         self.assertTrue(any("점 예측 100행 동일" in line for line in log))
+        self.assertTrue(any(line.startswith("  F2022:") and "구간 없음(학습 시점까지 알려진" in line
+                            and f"12개월 잔차 0행 < {self.MIN_ROWS}" in line for line in log))
+        self.assertTrue(any("회차 F2023, F2024, F2025만 구간이 있습니다 (구간 없음: F2021, F2022)" in line
+                            for line in log))
 
     def test_the_coverage_compare_measures_is_the_share_of_residuals_inside_the_offsets(self):
         self.run_tool()
@@ -337,7 +450,7 @@ class RunTests(unittest.TestCase):
         residuals = pd.read_parquet(reports / "residuals.parquet")
         record = json.loads((reports / "conformal.json").read_text(encoding="utf-8"))
         summary = pd.read_csv(reports / "summary.csv", dtype={"fold": str}).set_index(["fold", "horizon", "model"])
-        for fold in self.names[1:]:
+        for fold in self.names[2:]:
             for horizon in (3, 6, 12):
                 item = record["intervals"][fold][str(horizon)]
                 own = residuals[(residuals.fold == fold) & (residuals.horizon == horizon)].residual
@@ -345,8 +458,8 @@ class RunTests(unittest.TestCase):
                 self.assertAlmostEqual(summary.loc[(fold, horizon, "candidate"), "coverage_80_pct"], inside, places=9)
         # Pooled over the folds that have an interval, weighted by rows.
         coverage = pd.read_csv(reports / "coverage_by_fold.csv", dtype={"fold": str})
-        pooled = coverage[(coverage.fold == "F2022-F2025") & (coverage.horizon == 3)].iloc[0]
-        parts = coverage[(coverage.fold.isin(self.names[1:])) & (coverage.horizon == 3)]
+        pooled = coverage[(coverage.fold == "F2023-F2025") & (coverage.horizon == 3)].iloc[0]
+        parts = coverage[(coverage.fold.isin(self.names[2:])) & (coverage.horizon == 3)]
         self.assertAlmostEqual(pooled.coverage_80_pct, np.average(parts.coverage_80_pct, weights=parts.n))
 
     def test_a_biased_base_still_gives_ordered_quantiles_through_the_whole_comparison(self):
@@ -357,17 +470,38 @@ class RunTests(unittest.TestCase):
         self.lab, _ = make_lab(self.lab, shift=0.5)
         self.run_tool()
         record = json.loads((self.lab / "reports/W6/conformal.json").read_text(encoding="utf-8"))
-        self.assertTrue(all(item["clipped"] for item in record["intervals"]["F2022"].values()))
+        self.assertTrue(all(item["clipped"] for item in record["intervals"]["F2023"].values()))
         summary = pd.read_csv(self.lab / "reports/W6/summary.csv", dtype={"fold": str})
-        self.assertTrue(summary[(summary.model == "candidate") & (summary.fold == "F2022")].coverage_80_pct.notna().all())
+        self.assertTrue(summary[(summary.model == "candidate") & (summary.fold == "F2023")].coverage_80_pct.notna().all())
 
     def test_too_few_residuals_stop_before_anything_is_written(self):
         from model_lab.conformal import run
 
-        with self.assertRaisesRegex(ValueError, "only .* residuals for 3 months"):
+        with self.assertRaisesRegex(ValueError, r"Only 0 fold\(s\) can have an interval, 2 are needed"):
             run(self.lab, "W6", "BASE", 10 ** 9, self.panel, log=lambda *_: None)
         self.assertFalse((self.lab / "candidates/W6").exists())
+        self.assertFalse((self.lab / "candidates/W6.partial").exists())
+        self.assertFalse((self.lab / "reports/W6").exists())
         self.assertFalse((self.lab / "experiments/ledger.csv").exists())
+        self.assertFalse((self.lab / "experiments/specs/W6.json").exists())
+
+    def test_a_single_judgeable_fold_stops_before_anything_is_written(self):
+        from model_lab.conformal import run
+
+        # F2025's 12-month sample (F2021..F2023) is the only one that reaches this size; F2024's is one fold less.
+        residuals = pd.read_parquet(self._residuals_of_a_run())
+        rows = len(residuals[(residuals.fold == "F2021") & (residuals.horizon == 12)])
+        in_f2024 = len(residuals[residuals.fold.isin(["F2021", "F2022"]) & (residuals.horizon == 12)])
+        in_f2025 = len(residuals[residuals.fold.isin(["F2021", "F2022", "F2023"]) & (residuals.horizon == 12)])
+        self.assertTrue(rows < in_f2024 < in_f2025)
+        with self.assertRaisesRegex(ValueError, r"Only 1 fold\(s\) can have an interval.*F2024: 학습 시점까지 알려진"):
+            run(self.lab, "W7", "BASE", in_f2024 + 1, self.panel, log=lambda *_: None)
+        self.assertFalse((self.lab / "candidates/W7").exists())
+        self.assertFalse((self.lab / "reports/W7").exists())
+
+    def _residuals_of_a_run(self):
+        self.run_tool("W5")
+        return self.lab / "reports/W5/residuals.parquet"
 
     def test_a_name_is_used_once_and_the_base_must_exist(self):
         from model_lab.conformal import run
@@ -399,13 +533,41 @@ class RunTests(unittest.TestCase):
         self.assertEqual(artifact["model"].predict_quantiles(table, months=HORIZONS).shape, (2, 3, 3))
         record = json.loads((self.lab / "reports/W6/conformal.json").read_text(encoding="utf-8"))
         self.assertEqual(record["final"]["file"], "W6-2026-11.joblib")
-        self.assertEqual(record["judged_folds"], self.names[1:])        # The fold run's record is kept.
+        self.assertEqual(record["judged_folds"], self.names[2:])        # The fold run's record is kept.
         # Promotion compares service and fold artifacts on these keys.
         fold = model_contract.load_artifact(self.lab / "candidates/W6/conformal-2025-04.joblib")
         for key in model_contract.SAME_MODEL_KEYS:
             self.assertEqual(artifact[key], fold[key])
         with self.assertRaisesRegex(ValueError, "already exists"):
             run_final(self.lab, "W6", "BASE", self.MIN_ROWS, self.panel, log=lambda *_: None)
+
+    def test_the_final_interval_ignores_rows_that_are_known_only_after_the_service_cutoff(self):
+        from model_lab.conformal import run_final
+
+        self.run_tool()
+        path = self.lab / "reports/W6/residuals.parquet"
+        residuals = pd.read_parquet(path)
+        # Move some 12-month rows to a month whose target is known after 2026-11 (2026-05 + 14 = 2027-07) and
+        # give them an absurd residual. Every other row is known by the service cutoff.
+        late = (residuals.fold == "F2025") & (residuals.horizon == 12) & (residuals.month == "2025-09")
+        self.assertTrue(late.any())
+        expected = residuals[~late & (residuals.horizon == 12)].residual
+        residuals.loc[late, "month"] = "2026-05"
+        residuals.loc[late, "residual"] = 99.0
+        residuals.to_parquet(path, index=False)
+        output = run_final(self.lab, "W6", "BASE", self.MIN_ROWS, self.panel, log=lambda *_: None)
+        found = model_contract.load_artifact(output)["training"]["intervals"]
+        self.assertEqual((found["12"]["n"], found["12"]["a"], found["12"]["b"]),
+                         (len(expected), *np.quantile(expected, [0.1, 0.9])))
+        self.assertLess(found["12"]["b"], 1.0)
+        record = json.loads((self.lab / "reports/W6/conformal.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["final"]["embargoed"], {"3": 0, "6": 0, "12": int(late.sum())})
+        self.assertEqual(record["final"]["service_cutoff"], "2026-11")
+        # Too few known rows for a horizon still stops --final (every horizon needs an interval).
+        output.unlink()
+        with self.assertRaisesRegex(ValueError, "only .* residuals for 12 months"):
+            run_final(self.lab, "W6", "BASE", len(expected) + 1, self.panel, log=lambda *_: None)
+        self.assertFalse(output.exists())
 
     def test_the_final_step_needs_exactly_one_service_artifact(self):
         from model_lab.conformal import run_final
