@@ -19,7 +19,6 @@
 기존 52개 기능 번호를 유지하고 41번은 비워 두었습니다. 제거된 R2 배포 도구(45번·75번)의 번호도 재사용하지 않습니다. 54~82번은 기존 표에서 번호가 없던 세부 기능과 별도 실행 경로입니다. 대표 함수 열에 백엔드 파일명만 적힌 경우 기준 경로는 `backend/`입니다.
 
 - **구현**은 코드와 호출 경로가 있다는 뜻입니다. 운영 환경의 활성화·적재·검증 여부는 별도로 표시합니다.
-- **로컬 구현 · GitHub 반영 전**은 운영 PC의 개발 브랜치에 구현되어 있으며 공개 저장소와 배포에는 별도 코드 반영이 필요한 기능입니다.
 - **부분 구현 · 운영 절차 보류**는 일부 도구가 있으며 남은 절차가 보류된 기능입니다.
 
 ### 1. 자동 데이터 갱신
@@ -85,7 +84,7 @@
 | 화면 | 10 | 실거래·예측 결과 표시 | 기준가격·전망가격·수익률·거래 내역을 화면에 제공 | `app.jsx`의 `Results()`는 예측을, `TradeHistory()`는 거래 이력을 표시합니다. | **구현** |
 | 화면 | 19 | 실거래·전망 그래프 | 월별 거래 중앙값·누적 변동률·3/6/12개월 전망·서울 HGB 과거 홀드아웃 참고 음영 | `PriceCharts.jsx`의 `monthlyPrices()`가 월별 중앙가격을 계산하고, `ForecastChart()`가 전망과 참고 음영을 그립니다. | **구현(참고범위)** |
 | 화면 | 20 | 단지 비교 | 최대 4개 단지의 실거래·예상 차익·수익률·시설 정보를 동일 화면에서 비교 | `app.jsx`의 `useComparedHome()`이 비교 자료를 읽고, `Comparison()`과 `PriceCharts.jsx`의 `ComparisonChart()`가 표와 그래프를 표시합니다. | **구현** |
-| 화면 | 52 | 예측 성능 화면·집계 API | 머리글의 예측 성능 화면과 `GET /api/performance`에서 과거 홀드아웃 집계와 운영 예측 추적을 확인할 수 있습니다. 과거 지표는 평가 결과를 가져온 뒤 표시합니다. | `Performance.jsx`의 `Performance()`가 표시하고, `main.py`의 `performance()`와 `performance_report.py`의 `load_performance()`가 집계를 제공합니다. 지표 적재는 80번입니다. | **로컬 구현 · GitHub 반영 전** |
+| 화면 | 52 | 예측 성능 화면·집계 API | 머리글의 예측 성능 화면과 `GET /api/performance`에서 과거 홀드아웃 집계와 운영 예측 추적을 확인할 수 있습니다. 과거 지표는 평가 결과를 가져온 뒤 표시합니다. | `Performance.jsx`의 `Performance()`가 표시하고, `main.py`의 `performance()`와 `performance_report.py`의 `load_performance()`가 집계를 제공합니다. 지표 적재는 80번입니다. | **구현** |
 | 화면 | 11 | 로딩·오류·예측 불가 처리 | 요청 중·조회 실패·모델 입력 부재·재시도 상태 분리 | `app.jsx`의 `readApi()`가 응답 오류를 전달하고, `readForecast()`는 모델 입력이 없는 상태를 구분합니다. | **구현** |
 | 화면 | 46 | React/지도 조회 최적화 | 자치구별 요청·목록 페이지네이션·영역/줌 기준 마커·중복 렌더 절감 | `staticData.js`의 `readHomes()`·`invalidateHomesCache()`가 구별 목록과 캐시를 관리하고, `DistrictMap.jsx`의 내부 `render()`가 보이는 마커를 갱신합니다. | **코드 구현** |
 
@@ -95,9 +94,9 @@
 
 | 대분류 | 번호 | 상세 기능 | 상세 내용 | 대표 함수·역할 | 상태 |
 |---|---:|---|---|---|---|
-| 갱신기 | 65 | 일간 예측 기록·채점 호출 | 일간 갱신기가 운영 예측 기록과 채점을 호출하고, 실패한 단계는 일간 재시도에 포함합니다. | `refresh.py`의 `daily_worker()`가 `snapshot_forecasts()`와 `evaluate_forecast_outcomes()`를 호출합니다. | **로컬 구현 · GitHub 반영 전** |
-| 예측기 | 53 | 운영 예측 기록·실제 결과 채점 | 일간 작업에서 각 면적군의 전망을 기준월별로 저장하고, 목표기간과 거래 신고 여유 2개월이 지나면 실제 결과를 채점합니다. | `forecast_tracking.py`의 `save_snapshots()`가 전망을 저장하고, `save_outcomes()`가 비교 가능한 예측을 실제 결과와 대조해 저장합니다. | **로컬 구현 · GitHub 반영 전** |
-| 저장소 | 66 | 예측·채점 이력과 모델 식별 | 운영 전망·실제 결과·과거 검증 집계를 전용 테이블에 보관하고, 모델 지문으로 결과를 생성한 모델을 식별합니다. | `db/forecast_performance.sql`이 이력·집계 테이블을 정의하고, `inference.py`의 `model_fingerprint()`가 모델을 식별합니다. | **로컬 구현 · GitHub 반영 전** |
+| 갱신기 | 65 | 일간 예측 기록·채점 호출 | 일간 갱신기가 운영 예측 기록과 채점을 호출하고, 실패한 단계는 일간 재시도에 포함합니다. | `refresh.py`의 `daily_worker()`가 `snapshot_forecasts()`와 `evaluate_forecast_outcomes()`를 호출합니다. | **구현** |
+| 예측기 | 53 | 운영 예측 기록·실제 결과 채점 | 일간 작업에서 각 면적군의 전망을 기준월별로 저장하고, 목표기간과 거래 신고 여유 2개월이 지나면 실제 결과를 채점합니다. | `forecast_tracking.py`의 `save_snapshots()`가 전망을 저장하고, `save_outcomes()`가 비교 가능한 예측을 실제 결과와 대조해 저장합니다. | **구현** |
+| 저장소 | 66 | 예측·채점 이력과 모델 식별 | 운영 전망·실제 결과·과거 검증 집계를 전용 테이블에 보관하고, 모델 지문으로 결과를 생성한 모델을 식별합니다. | `db/forecast_performance.sql`이 이력·집계 테이블을 정의하고, `inference.py`의 `model_fingerprint()`가 모델을 식별합니다. | **구현** |
 
 ### 4. 자동 배포·코드 검증
 
@@ -124,14 +123,14 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 | 예측기 | 77 | 광진구 과거 오차 참고자료 생성 | 과거 광진구 평가의 오차 분포를 요약해 정적 JSON을 생성합니다. 48번 서울 HGB 홀드아웃과 평가 대상이 다릅니다. 현재 화면은 이 파일을 읽지 않고, CI가 재현 여부만 확인합니다. | `development/tools/export_historical_reference.py`의 `export_reference()`가 `backend/audit.csv.gz`의 분포를 요약해 JSON을 생성합니다. | **과거 평가용 도구 구현** |
 | 운영 도구 | 70 | 생애주기 기준선·기준 자료 준비 | 기존 판정을 반영하기 전에 영향을 확인하고, 월간 판정에서 사용할 기준 자료와 초기 지문을 준비합니다. | `apply_lifecycle_baseline.py`의 `dry_run()`·`run_apply()`가 기준선 반영을 점검·적용하고, `lifecycle_admin.py`의 `import_reference()`·`seed_fingerprints()`가 비교 자료를 준비합니다. | **수동 도구 구현** |
 | 운영 도구 | 79 | 과거 거래·기존 좌표 수동 적재 | 과거 거래를 구·월 단위로 적재하고 완료 지점부터 재개합니다. 별도 도구로 기존 좌표 파일을 DB에 반영합니다. | `backfill_history.py`의 `backfill()`이 과거 거래를 재개 가능한 방식으로 적재하고, `import_coordinates.py`의 `apply()`가 좌표를 가져옵니다. | **수동 도구 구현** |
-| 운영 도구 | 80 | 과거 예측 검증 결과 가져오기 | 평가 모델·범위·산출물을 확인한 뒤 과거 지표를 DB에 적재합니다. 적재 결과는 52번에서 조회합니다. | `import_backtest.py`의 `run()`이 산출물·모델·범위를 검증하고, `import_run()`이 평가 지표를 적재합니다. | **로컬 구현 · GitHub 반영 전** |
+| 운영 도구 | 80 | 과거 예측 검증 결과 가져오기 | 평가 모델·범위·산출물을 확인한 뒤 과거 지표를 DB에 적재합니다. 적재 결과는 52번에서 조회합니다. | `import_backtest.py`의 `run()`이 산출물·모델·범위를 검증하고, `import_run()`이 평가 지표를 적재합니다. | **구현** |
 | 운영 도구 | 81 | 데이터 갱신 수동 실행 | 요청 범위의 갱신 작업을 한 번 실행하거나 시설 자료 관련 명령을 실행합니다. | `refresh.py`의 `run_once()`가 한 회차를 실행하고, `facilities.py`의 `main()`이 시설 관련 수동 명령을 처리합니다. | **수동 도구 구현** |
 | 운영 도구 | 71 | DB 상태·공개 연결 점검 | DB 응답을 검사하고 Pages·터널 연결 및 공개·로컬 응답의 일치 여부를 확인합니다. | `main.py`의 `health()`는 DB에 점검 쿼리를 실행합니다. `operations/check-pages.ps1`과 `operations/verify_public.py`가 외부 연결과 응답을 점검합니다. | **점검 도구 구현** |
 | 운영 도구 | 12 | 예측 재현·서비스 검증 | 동봉 기준값 또는 현재 DB와 모델로 API 예측값을 대조하고, 서비스 검사에서 거래·전망·동기화 시점을 확인합니다. | `validate_api.py`의 `validate()`가 API 예측을 기준값과 대조하고, `verify_service.py`의 `verify()`가 서비스 응답을 점검합니다. | **구현** |
 | 운영 도구 | 76 | 시범 지역·DB 현황 진단 | 시범 구의 거래와 API 예측을 재현하고, 구별 단지·거래·입력 현황을 진단합니다. | `validate.py`의 `validate()`, `verify_southern.py`의 `verify()`, `audit_seoul.sql`이 각 진단을 실행합니다. `audit_seoul.sql`은 이미지에 없으므로 저장소 루트에서 `Get-Content backend\audit_seoul.sql | docker compose exec -T db psql -U jipfit -d jipfit`처럼 파일 내용을 psql에 넘겨 실행합니다. | **진단 도구 구현** |
 | 운영 도구 | 72 | 단지 식별·거래 정정·메타데이터 수동 승인 | 운영자가 보류 대기열을 확인해 식별·누락·정정 결정을 입력하거나 검증 메타데이터 파일을 작성합니다. 승인 내용은 갱신기가 처리합니다. | 운영자가 `refresh_identity_pending`, `refresh_missing_trades`, `complex_metadata_candidates`를 확인합니다. `replay_approved_month()`와 `apply_metadata()`가 결정을 반영합니다. | **수동 운영 절차** |
 | 운영 도구 | 82 | 생애주기 수동 실행·보류 처리 | 월간 판정을 수동 실행하고, 보류 조회·개별 판정·묶음 확정·확정 되돌리기를 수행합니다. | `lifecycle_admin.py`의 `run` 명령으로 월간 판정을 시작하고, `holds()`·`resolve()`·`accept()`·`revert()`로 보류와 확정 내역을 관리합니다. | **수동 도구 구현** |
-| 운영 도구 | 51 | 운영 백업·복원 | 계정을 포함한 DB 전체와 생애주기 자료·검증 메타데이터·환경 설정을 같은 백업에 묶습니다. 월간 판정 잠금을 확인하고 완료된 백업만 최종 폴더명으로 바꿉니다. | `operations/backup.ps1`의 `Assert-NoMonthlyCheck()`가 잠금을 확인하고, `Copy-Folder()`가 관련 자료를 복사합니다. `pg_dump`·`pg_restore`가 덤프·검사·복원을 담당합니다. | **로컬 구현 · GitHub 반영 전** |
+| 운영 도구 | 51 | 운영 백업·복원 | 계정을 포함한 DB 전체와 생애주기 자료·검증 메타데이터·환경 설정을 같은 백업에 묶습니다. 월간 판정 잠금을 확인하고 완료된 백업만 최종 폴더명으로 바꿉니다. | `operations/backup.ps1`의 `Assert-NoMonthlyCheck()`가 잠금을 확인하고, `Copy-Folder()`가 관련 자료를 복사합니다. `pg_dump`·`pg_restore`가 덤프·검사·복원을 담당합니다. | **구현** |
 | 운영 도구 | 73 | 지정 단지 삭제·복원 | 지정 단지와 관련 자료를 아카이브에 기록하고 삭제하며, 필요할 때 해당 단위로 복원합니다. | `delete_complexes.py`의 `collect()`가 아카이브 대상을 모으고, `delete()`·`restore()`가 지정 단위의 삭제·복원을 수행합니다. | **수동 도구 구현** |
 | 운영 도구 | 44 | 공개 조회 JSON 스냅샷 | 단지·최근 거래·전체 거래 이력을 검증된 읽기 전용 스냅샷으로 내보낼 수 있습니다. 현재 화면의 목록·거래·시설 조회는 실시간 API를 사용합니다. | `export_public_json.py`의 `build_release()`가 스냅샷 구성을 만들고, `export()`가 JSON을 씁니다. | **선택 도구 구현** |
 | 운영 도구 | 74 | 공개 JSON 검증·조회 성능 비교 | 스냅샷 구조·해시를 검사하고 DB 원본과 대조합니다. API와 스냅샷 조회 시간을 비교할 수 있습니다. | `check_public_json.py`의 `check()`와 `verify_database()`가 스냅샷을 검증합니다. `benchmark_web.py`의 `measure()`·`compare()`는 응답을 측정하고 비교합니다. | **선택 도구 구현** |
@@ -146,7 +145,7 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 
 **지도 표시 기준:** 좌표와 유효한 실거래 표시가격이 있는 단지를 표시합니다. 과거 실거래 내역은 보존합니다.
 
-**남은 운영 확인:** 모델 도구의 [최초 준비](operations/model-promotion.md), 시설·생애주기 설정을 확인합니다. 51~53번은 로컬 개발 브랜치의 코드 반영 후 운영 환경에서 확인합니다. 상세 근거는 `development/feature19-forecast-reference.md`, `development/json-stage4-6.md`, `backend/facilities_seed/README.md` 참고.
+**남은 운영 확인:** 모델 도구의 [최초 준비](operations/model-promotion.md), 시설·생애주기 설정을 확인합니다. 상세 근거는 `development/feature19-forecast-reference.md`, `development/json-stage4-6.md`, `backend/facilities_seed/README.md` 참고.
 
 ## 로드맵 5단계 · 공개 서비스 통합 검증
 

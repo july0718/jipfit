@@ -128,7 +128,6 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
     setRegPwConfirm("");
     setFindTab("id");
     setFindEmail("");
-    setFoundUsername("");
     setResetUsername("");
     setResetEmail("");
     setResetCodeSent(false);
