@@ -97,8 +97,9 @@ def input_eligibility(trades, anchor):
 
 
 def build_inputs(trades, anchor, macro_path, min_count12=MIN_COUNT12):
-    """The model inputs of ``anchor``. The service always uses the default ``min_count12``; the panel export
-    lowers it to also describe sparsely traded groups."""
+    """The model inputs of ``anchor``. The service publishes with the production artifact's
+    ``eligibility.min_count12`` (3 unless the artifact says 1); the panel export lowers it to 1 to also describe
+    sparsely traded groups."""
     macro, _ = load_monthly_macro(macro_path, [anchor])
     if not macro.iloc[0]["macro_complete"]:
         raise ValueError("Update macro_raw.csv before publishing this forecast month")

@@ -18,7 +18,7 @@ from facilities import SOURCES as FACILITY_SOURCES
 
 from complex_list import load_home_rows
 import molit
-from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint, required_missing
+from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint, unservable
 from performance_report import load_performance
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -214,7 +214,7 @@ def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)
         """, (complex_id, area_group, as_of)).fetchone()
     if row is None:
         raise HTTPException(404, "선택한 단지와 면적군의 모델 입력이 없습니다.")
-    if required_missing(app.state.model, row):
+    if unservable(app.state.model, row):
         raise HTTPException(404, "이 면적군은 이번 달 예측 입력이 부족합니다.")
     result = forecast(app.state.model, row)
     result["calculated_at"] = datetime.now(timezone.utc)

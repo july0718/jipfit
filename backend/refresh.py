@@ -23,6 +23,7 @@ from facilities import ensure_facilities, refresh_sources, sync_complex_faciliti
 from feature_registry import compute_extra, extra_records
 from features import build_inputs, input_month_range, is_in_input_window
 from forecast_tracking import evaluate_forecast_outcomes, production_model, snapshot_forecasts
+from inference import serving_min_count12
 from lifecycle_check import run_month
 from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
@@ -838,7 +839,7 @@ def window_trades(db, anchor, district):
 
 def publish(db, anchor, macro_path, district):
     frame = window_trades(db, anchor, district)
-    inputs = build_inputs(frame, anchor, macro_path)
+    inputs = build_inputs(frame, anchor, macro_path, serving_min_count12(production_model()))
     sequences = to_records(build_sequences(frame, [anchor], macro_path, inputs))
     extra = extra_records(compute_extra(db, inputs, anchor,
                                         serving_features=lambda: production_model().features,

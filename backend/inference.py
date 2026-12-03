@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from districts import DISTRICTS
+from features import MIN_COUNT12
 from feature_registry import CORE_NAMES, add_aliases, expand_row, provider_definitions
 from indexed_reference import uses_indexed_reference
 from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, horizon_group,
@@ -25,7 +26,21 @@ def load_model():
     artifact = validate_artifact(joblib.load(MODEL_PATH))
     if set(artifact.get("scope", ())) != set(DISTRICTS):
         raise ValueError("The production HGB artifact must cover all 25 Seoul districts")
-    return artifact["model"]
+    model = artifact["model"]
+    model.serving_min_count12 = artifact_min_count12(artifact)
+    return model
+
+
+def artifact_min_count12(artifact):
+    """The fewest trades in the last 12 months an input needs to be served: the artifact's
+    ``eligibility.min_count12`` (1 or 3, see validate_artifact), else the service default of 3."""
+    eligibility = artifact.get("eligibility") or {}
+    return int(eligibility.get("min_count12", MIN_COUNT12))
+
+
+def serving_min_count12(model):
+    """The eligibility load_model stamped on ``model``; 3 for a model loaded some other way."""
+    return getattr(model, "serving_min_count12", MIN_COUNT12)
 
 
 @lru_cache(maxsize=1)
@@ -113,13 +128,24 @@ def required_missing(model, row):
     return _first_missing(expand_row(row), names) if names else None
 
 
+def unservable(model, row):
+    """Why the model cannot serve this input row, or None: ``count12`` when the row has fewer trades in the last
+    12 months than the model's eligibility allows (rows published under an earlier, looser model), else the
+    first missing required feature (see required_missing)."""
+    count12 = row.get("count12")
+    if count12 is not None and float(count12) < serving_min_count12(model):
+        return "count12"
+    return required_missing(model, row)
+
+
 def servable(model, rows):
-    """The rows the model can serve: those without a missing required value (see required_missing)."""
+    """The rows the model can serve (see unservable)."""
     rows = list(rows)
     names = _required_names(model)
-    if not names:
-        return rows
-    return [row for row in rows if _first_missing(expand_row(row), names) is None]
+    minimum = serving_min_count12(model)
+    return [row for row in rows
+            if (row.get("count12") is None or float(row["count12"]) >= minimum)
+            and (not names or _first_missing(expand_row(row), names) is None)]
 
 
 def report_unserved(context, model, rows, served):
@@ -131,8 +157,8 @@ def report_unserved(context, model, rows, served):
         return
     kept = {id(row) for row in served}
     first = next(row for row in rows if id(row) not in kept)
-    message = "%s: input rejected for %d of %d rows (first missing feature: %s)"
-    arguments = (context, left, len(rows), required_missing(model, first))
+    message = "%s: input rejected for %d of %d rows (first reason: %s)"
+    arguments = (context, left, len(rows), unservable(model, first))
     if served:
         log.warning(message, *arguments)
     else:
