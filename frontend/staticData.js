@@ -1,21 +1,18 @@
 // The name dates from the static-JSON era; every reader below calls the live /api/* routes.
 const homesCache = new Map();
 let catalogPromise;
-let liveHomesPromise;
 const cacheLifetime = 5 * 60 * 1000;
 let expiresAt = 0;
 
 function expireCachedHomes() {
   if (Date.now() < expiresAt) return;
   homesCache.clear();
-  liveHomesPromise = undefined;
   catalogPromise = undefined;
   expiresAt = Date.now() + cacheLifetime;
 }
 
 export function invalidateHomesCache() {
   homesCache.clear();
-  liveHomesPromise = undefined;
   catalogPromise = undefined;
   expiresAt = 0;
 }
@@ -35,27 +32,9 @@ async function readJSON(url, options) {
 
 export const districtOf = value => value.split(/\s+/)[1];
 
-function getLiveHomes() {
-  if (!liveHomesPromise) {
-    liveHomesPromise = readJSON("/api/complexes?include_sort=true").catch(error => {
-      liveHomesPromise = null;
-      throw error;
-    });
-  }
-  return liveHomesPromise;
-}
-
 function getCatalog() {
   if (!catalogPromise) {
-    catalogPromise = readJSON("/api/districts").then(districts => ({
-      districts, scoped: true
-    })).catch(async error => {
-      // Older API containers can continue serving the front end during deployment.
-      if (error.status !== 404) throw error;
-      const rows = await getLiveHomes();
-      const districts = [...new Set(rows.map(row => districtOf(row.complex_id)))].map(name => ({name}));
-      return {districts, scoped: false};
-    }).catch(error => {
+    catalogPromise = readJSON("/api/districts").catch(error => {
       catalogPromise = null;
       throw error;
     });
@@ -65,7 +44,7 @@ function getCatalog() {
 
 export async function readDistricts() {
   expireCachedHomes();
-  return (await getCatalog()).districts;
+  return getCatalog();
 }
 
 // Facilities arrive separately, one record per complex; the list is still shown when that request fails.
@@ -100,13 +79,9 @@ export async function readHomes(names, signal) {
   signal?.throwIfAborted();
   if (!names.length) return [];
   expireCachedHomes();
-  const {scoped} = await getCatalog();
+  await getCatalog();
   signal?.throwIfAborted();
-  const scope = new Set(names);
-  const useDistricts = scoped && !liveHomesPromise;
-  const result = useDistricts
-    ? (await Promise.all([...scope].map(districtHomes))).flat()
-    : (await getLiveHomes()).filter(row => scope.has(districtOf(row.complex_id)));
+  const result = (await Promise.all([...new Set(names)].map(districtHomes))).flat();
   signal?.throwIfAborted();
   return result;
 }

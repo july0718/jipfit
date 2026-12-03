@@ -1,11 +1,15 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import os
+import threading
+import time
 
 from pathlib import Path
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from fastapi import FastAPI, HTTPException, Query
+import accounts
 from account_api import router
 from database import connect
 from districts import DISTRICTS
@@ -46,6 +50,11 @@ async def validation_error(request, exc):
     return await request_validation_exception_handler(request, exc)
 
 
+@app.exception_handler(accounts.Busy)
+async def hash_busy(request, exc):
+    return JSONResponse({"detail": "요청이 많습니다. 잠시 후 다시 시도해 주세요."}, status_code=503)
+
+
 @app.get("/api/health")
 def health():
     with connect() as db:
@@ -76,12 +85,49 @@ def list_districts():
             for code, name in DISTRICTS.items()]
 
 
-@app.get("/api/complexes")
-def list_complexes(include_sort: bool = False, district: str | None = None):
-    if district is not None and district not in DISTRICTS.values():
-        raise HTTPException(422, "지원하지 않는 자치구입니다.")
+LIST_CACHE_SECONDS = int(os.environ.get("JIPFIT_LIST_CACHE_SECONDS", "300"))
+_list_cache = {}
+_list_locks = {}
+_list_locks_guard = threading.Lock()
+
+
+def clear_list_cache():
+    with _list_locks_guard:
+        _list_cache.clear()
+
+
+def _list_lock(key):
+    with _list_locks_guard:
+        return _list_locks.setdefault(key, threading.Lock())
+
+
+def _fresh_rows(key):
+    entry = _list_cache.get(key)
+    if entry and time.monotonic() - entry[0] < LIST_CACHE_SECONDS:
+        return entry[1]
+    return None
+
+
+def _load_rows(district, include_sort):
     with connect() as db:
         return load_home_rows(db, district=district, include_sort=include_sort, model=app.state.model)
+
+
+@app.get("/api/complexes")
+def list_complexes(include_sort: bool = False, district: str | None = None):
+    if district is None:
+        raise HTTPException(422, "자치구를 지정해 주세요.")
+    if district not in DISTRICTS.values():
+        raise HTTPException(422, "지원하지 않는 자치구입니다.")
+    if LIST_CACHE_SECONDS <= 0:
+        return _load_rows(district, include_sort)
+    key = (district, include_sort)
+    with _list_lock(key):
+        rows = _fresh_rows(key)
+        if rows is None:
+            rows = _load_rows(district, include_sort)
+            _list_cache[key] = (time.monotonic(), rows)
+        return rows
 
 
 @app.get("/api/facilities")

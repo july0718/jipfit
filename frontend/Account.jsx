@@ -103,7 +103,6 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
 
   const [findTab, setFindTab] = useState("id");
   const [findEmail, setFindEmail] = useState("");
-  const [foundUsername, setFoundUsername] = useState("");
   const [resetUsername, setResetUsername] = useState("");
   const [resetEmail, setResetEmail] = useState("");
   const [resetCodeSent, setResetCodeSent] = useState(false);
@@ -212,10 +211,9 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
     setBusy(true);
     setMessage("");
     setNotice("");
-    setFoundUsername("");
     try {
       const res = await accountRequest("/find-username", {email: findEmail});
-      setFoundUsername(res.username);
+      setNotice(res.message);
     } catch (err) {
       setMessage(err.message);
     } finally {
@@ -419,30 +417,10 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
           <label>가입한 이메일
             <input name="email" type="email" required minLength={5} maxLength={254}
               autoComplete="email" placeholder="example@domain.com"
-              value={findEmail} onChange={e => { setFindEmail(e.target.value); setFoundUsername(""); }}/>
+              value={findEmail} onChange={e => setFindEmail(e.target.value)}/>
           </label>
           <button disabled={busy}>아이디 찾기</button>
         </form>
-        {foundUsername && <div className="account-result-box">
-          <p>회원님의 아이디는 <strong>{foundUsername}</strong> 입니다.</p>
-          <div className="account-inline-field">
-            <button type="button" disabled={busy} onClick={() => {
-              const target = foundUsername;
-              resetTempStates();
-              setLoginUsername(target);
-              setMode("login");
-            }}>이 아이디로 로그인</button>
-            <button type="button" disabled={busy} onClick={() => {
-              const target = foundUsername;
-              const email = findEmail;
-              setResetUsername(target);
-              setResetEmail(email);
-              setFindTab("pw");
-              setMessage("");
-              setNotice("");
-            }}>비밀번호 재설정</button>
-          </div>
-        </div>}
       </> : <form key="find-pw" onSubmit={handleResetPassword}>
         <label>아이디
           <input name="username" required minLength={3} maxLength={32} pattern="[A-Za-z0-9_]+"

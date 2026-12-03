@@ -62,7 +62,7 @@
 |---|---:|---|---|---|---|
 | 전달기 | 78 | 공개·로컬 API 요청 전달 | 공개 Pages Worker는 허용된 API 요청을 Cloudflare 터널로 전달하고, 운영 PC의 Nginx는 로컬 화면과 API 프록시를 제공합니다. | `frontend/_worker.js`의 `fetch()`가 공개 요청을 전달합니다. `compose.pages.yaml`과 `frontend/nginx.conf`가 터널과 로컬 프록시를 구성합니다. | **구현** |
 | 조회기 | 35 | 서울 25개 구 확장 | 광진구 중심 서비스에서 서울 전체 실거래·지도·검색·예측·검증으로 확장 | `districts.py`·`db/regions.sql`이 지역을 정의하고, `main.py`의 `list_districts()`가 구 목록과 범위를 제공합니다. | **구현** |
-| 조회기 | 14 | 단지 목록 API | `GET /api/complexes`: 자치구·면적군·예측 가능 여부·정렬 정보 반환 | `main.py`의 `list_complexes()`가 요청을 받고, `complex_list.py`의 `load_home_rows()`가 구별 목록을 구성합니다. | **구현** |
+| 조회기 | 14 | 단지 목록 API | `GET /api/complexes`: 자치구·면적군·예측 가능 여부·정렬 정보 반환(자치구 지정 필수) | `main.py`의 `list_complexes()`가 요청을 받고, `complex_list.py`의 `load_home_rows()`가 구별 목록을 구성합니다. | **구현** |
 | 조회기 | 62 | 구별 시설 조회 API | `GET /api/facilities`에서 구별 세대수·주차·역·학교와 자료 출처를 제공하고 단지 화면에 표시합니다. | `main.py`의 `list_facilities()`가 집계를 반환하고, `staticData.js`의 `districtFacilities()`와 `app.jsx`의 `FacilityPanel()`이 화면에 연결합니다. | **구현** |
 | 조회기 | 6 | 단지 상세 API | `GET /api/complex`: 주소·준공연도·면적군·거래 동기화 시점 제공 | `main.py`의 `complex_detail()`이 단지 상세와 거래 동기화 시각을 조회합니다. | **구현** |
 | 조회기 | 7 | 실거래 조회 API | `GET /api/trades`: 선택 단지·면적군별 거래 내역·해제 상태 제공 | `main.py`의 `list_trades()`가 거래를 반환하고, `staticData.js`의 `readTrades()`가 이를 호출합니다. | **구현** |
@@ -208,7 +208,7 @@ backend/db/init.sql에서 스키마와 적재 순서를, backend/db/sample에서
 
 ```powershell
 docker compose up -d --build --wait api
-Invoke-RestMethod http://127.0.0.1:8000/api/complexes
+Invoke-RestMethod "http://127.0.0.1:8000/api/complexes?district=광진구"
 ```
 
 브라우저에서 http://127.0.0.1:8000/docs 를 열고 GET /api/predict의 Try it out을 선택합니다. complex_id에 서울특별시 광진구 구의동|631-1|현대프라임, area_group에 60을 넣고 Execute를 누릅니다.
@@ -256,7 +256,7 @@ docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM district_refre
   - 월간 기본정보 후보 승인: `SELECT * FROM complex_metadata_candidates WHERE status IN ('pending', 'held');`로 주소·준공연도 변경 후보를 확인한 뒤, `verified-metadata/YYYY-MM.json` 또는 `verified-metadata/new-*.json`에 `complex_id`, `expected_address`(필요 시 `expected_name`, `expected_built`), `evidence`, `changes`, 후보를 승인할 때 `expected_name`, `expected_built`, `candidate_id` 또는 `candidate_ids`와 필드별 `field_evidence`를 담아 배치합니다. 주소만 정정되면 기존 좌표가 즉시 비워지고 `complex_geocode_pending`을 통해 새 주소 좌표가 보완되며, 검증 좌표쌍(`latitude`, `longitude`)을 함께 넣으면 재조회 없이 즉시 반영됩니다. 준공연도 변경이나 예측 입력 창(`M-19 … M-2`) 내 거래 소속 이동은 건수 변화가 0건이어도 `refresh_publish_pending`을 통해 구별 모델 입력 재계산으로 이어집니다.
 - **멸실·재건축 판정**: 판정 코드는 `backend/lifecycle_check/`에 있고 `JIPFIT_LIFECYCLE_AUTO=1`일 때만 실행합니다(`.env.example`은 운영값 1, 줄이 없으면 compose 기본값 0). 판정 보류(`pending`)는 기존 상태와 가격 마커 표시 자격을 그대로 유지하며, 근거·기준일·버전을 갖춘 멸실 확정(`demolished`) 단지만 과거 거래·상세·관심단지를 보존한 채 지도 가격 마커에서 제외합니다. 운영자는 보류 단지만 처리합니다. 처음 켜는 절차, 보류 처리, 되돌리기는 [월간 판정 운영 안내](operations/lifecycle-monthly.md)를 따릅니다. 월간 `lifecycle_provider`는 같은 판정을 두 번 반영하지 않도록 빈 제공자(`empty_lifecycle_provider`)로 둡니다. 판정 한 번은 같은 캐시 파일을 디스크에서 한 번만 읽습니다. 문제 해결용으로 `.env`에 `JIPFIT_LIFECYCLE_READ_ONCE=0`을 넣고 updater를 다시 올리면 이를 끕니다(기본값 `1`). 수집은 API별로 초당 `JIPFIT_LIFECYCLE_RATE`회(기본 `2`) 이하로 호출하고, HTTP 429를 받으면 `JIPFIT_LIFECYCLE_RATE_MIN`(기본 `1`)까지 스스로 낮춥니다.
 
-공개된 금리와 각 구의 한국부동산원 매매가격지수(입력 열 이름은 `gwangjin_apt_index_*` 그대로)를 확인한 뒤 모델 입력을 다시 계산합니다. 모델의 거래 시차는 2개월입니다. 예를 들어 11월 기준 예측에는 9월 계약까지 사용합니다. 수집·지표 확인·입력 저장을 모두 마친 날만 구별로 `district_refresh_runs`에 기록하고, 단지 상세의 "거래 동기화" 시각도 이 표에서 읽습니다(`refresh_runs`는 광진구 기록을 함께 남기는 옛 표입니다). 앱은 가장 최근 공개 월에 입력이 있는 면적군을 예측합니다.
+공개된 금리와 각 구의 한국부동산원 매매가격지수(입력 열 이름은 `gwangjin_apt_index_*` 그대로)를 확인한 뒤 모델 입력을 다시 계산합니다. 모델의 거래 시차는 2개월입니다. 예를 들어 11월 기준 예측에는 9월 계약까지 사용합니다. 수집·지표 확인·입력 저장을 모두 마친 날만 구별로 `district_refresh_runs`에 기록하고, 단지 상세의 "거래 동기화" 시각도 이 표에서 읽습니다. 앱은 가장 최근 공개 월에 입력이 있는 면적군을 예측합니다.
 
 validate.py는 동봉한 기준 자료의 입력과 예측값을 재현한 뒤 기존 시계열 평가 표본의 수익률 오차를 퍼센트포인트(pp)로 집계합니다. 이 결과는 과거 표본 평가입니다.
 

@@ -47,6 +47,8 @@ class ScriptedDB:
         self.log = []
 
     def execute(self, sql, params=None):
+        if not isinstance(sql, str):
+            sql = sql.as_string()  # psycopg.sql.Composed (quoted identifiers) becomes plain text
         check_placeholders(sql, params)
         query = " ".join(sql.split())
         self.log.append((query, params))

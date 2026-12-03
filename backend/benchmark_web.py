@@ -82,7 +82,7 @@ def compare(args):
         return payload["area_groups"].get(str(args.area_group), []), size + index_size, count + bool(index_size)
 
     def baseline_homes():
-        homes, size, count = single(baseline, "/api/complexes?include_sort=true")
+        homes, size, count = single(baseline, "/api/complexes?" + urlencode({"include_sort": "true", "district": district}))
         keys = {(row["complex_id"], row["area_group"]) for row in homes
                 if row["complex_id"].split()[1] == district}
         return keys, size, count

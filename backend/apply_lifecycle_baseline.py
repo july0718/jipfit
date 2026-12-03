@@ -7,6 +7,7 @@ Judgments go through lifecycle_results.apply_lifecycle_results, one transaction 
 complexes.existence_status copy and complex_training_exclusions are then rebuilt from the confirmed state,
 so an interrupted run is finished by running the same file again. --dry-run rolls every data change back;
 preparing the idempotent schema is still committed. Back up the database with pg_dump before a real run.
+Run it while the updater is stopped or outside its 06:00 slot (and the 1st-of-month monthly check): it does not take the district locks the workers use.
 """
 import argparse
 from collections import Counter

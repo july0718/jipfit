@@ -81,3 +81,13 @@ CREATE TABLE IF NOT EXISTS saved_comparison_lists (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS saved_comparison_lists_user_idx ON saved_comparison_lists(user_id);
+
+-- Outgoing account mail: shared hourly/daily limits and a per-address cooldown. Only a hash of the address is kept.
+CREATE TABLE IF NOT EXISTS account_mail_log (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    recipient_hash bytea NOT NULL,
+    purpose text NOT NULL,
+    sent_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS account_mail_log_sent_idx ON account_mail_log(sent_at);
+CREATE INDEX IF NOT EXISTS account_mail_log_recipient_idx ON account_mail_log(recipient_hash, purpose, sent_at);

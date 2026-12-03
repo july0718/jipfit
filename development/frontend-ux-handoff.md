@@ -52,4 +52,4 @@
 
 계정 검사: backend requirements 설치 후 backend에서 `python -m unittest test_accounts test_frontend_personalization`
 
-로컬 프론트 확인: frontend에서 `API_ORIGIN=http://127.0.0.1:8000 node dev-server.mjs` 후 http://localhost:5174 접속. 백엔드와 DB가 먼저 실행 중이어야 한다.
+로컬 프론트 확인: frontend에서 `API_ORIGIN=http://127.0.0.1:8000 node dev-server.mjs` 후 http://localhost:5174 접속. 백엔드와 DB가 먼저 실행 중이어야 한다. 기본은 이 PC에서만 열리며, 다른 기기에서 봐야 하면 `HOST=0.0.0.0`을 붙인다(같은 네트워크에 계정 요청이 평문으로 중계되므로 운영 PC에서는 쓰지 않는다).

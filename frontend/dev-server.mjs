@@ -103,7 +103,7 @@ createServer(async (request, response) => {
     response.writeHead(502, {"Content-Type": "application/json; charset=utf-8"});
     response.end(JSON.stringify({detail: "확인 서버가 API에 연결하지 못했습니다."}));
   }
-}).listen(port, localPreview ? "127.0.0.1" : "0.0.0.0", () => {
+}).listen(port, process.env.HOST || "127.0.0.1", () => {
   const url = "http://localhost:" + port;
   console.log(url + " -> " + origin + (localPreview ? " (local test accounts)" : mock ? " (MOCK=long)" : ""));
   if (localPreview) console.log("테스트 로그인: preview_user / preview-only-2026. 운영 계정은 사용하지 마세요.");
