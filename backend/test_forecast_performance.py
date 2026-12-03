@@ -500,8 +500,9 @@ class DatabaseCase(unittest.TestCase):
                    "month_sin", "month_cos", "policy_rate", "policy_rate_change_3m",
                    "gwangjin_apt_index_change_3m", "gwangjin_apt_index_change_12m", "indexed_log_current"]
         row = dict.fromkeys(columns, 1.0)
+        # count12 like a published row (build_inputs keeps 3 or more): servable() leaves out fewer.
         row.update(complex_id=cid, area_group=group, month=month, log_current=log_current, momentum6=0.1,
-                   indexed_log_current=indexed)
+                   indexed_log_current=indexed, count12=12.0)
         self.db.execute(f"INSERT INTO model_inputs({','.join(columns)}) VALUES "
                         f"({','.join(['%s'] * len(columns))})", [row[c] for c in columns])
 
