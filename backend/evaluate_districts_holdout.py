@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from districts import GWANGJIN
-from evaluate_districts import PILOT, audit_panel, evaluate as evaluate_panel, historical_trades, train
+from evaluate_districts import CURRENT_RECIPE, PILOT, audit_panel, evaluate as evaluate_panel, historical_trades, train
 from joint_model import HORIZONS
 
 ROOT = Path(__file__).resolve().parent
@@ -60,7 +60,6 @@ def evaluate_seoul(cache, tests, asof, artifact):
 
 
 def main():
-    import joblib
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--seoul", action="store_true", help="Evaluate Gwangjin model transfer across all districts")
@@ -69,7 +68,7 @@ def main():
     # Both districts use the November 2026 pilot's publication cutoff.
     asof = pd.Period("2026-11", freq="M")
     tests = pd.period_range("2025-10", "2026-03", freq="M")
-    artifact = joblib.load(ROOT / "joint_model.joblib")["model"]
+    artifact = CURRENT_RECIPE    # The pilot recipe, whatever model is in service (it no longer is this one).
     if args.seoul:
         return evaluate_seoul(args.cache, tests, asof, artifact)
     origins = pd.period_range("2021-01", tests[-1], freq="M")

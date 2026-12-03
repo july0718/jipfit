@@ -79,6 +79,11 @@ class FormatOneTests(unittest.TestCase):
              [0.001219471822698306, 0.0020660155729759623, 0.004327704110677139]),
     }
 
+    def setUp(self):
+        from test_forecast_performance import legacy_model
+
+        legacy_model(self)      # The format 1 model these values were recorded with (in service until W3).
+
     def test_the_production_artifact_loads_and_predicts_as_before(self):
         artifact = joblib.load(inference.MODEL_PATH)
         self.assertEqual(model_contract.artifact_format(artifact), 1)
@@ -168,6 +173,11 @@ class RecipeTests(unittest.TestCase):
 
 @unittest.skipUnless(installed("fastapi", "sklearn", "psycopg"), "FastAPI, scikit-learn and psycopg are required")
 class PredictResponseTests(unittest.TestCase):
+    def setUp(self):
+        from test_forecast_performance import legacy_model
+
+        legacy_model(self)      # db/gwangjin inputs have no extra features.
+
     def test_only_model_version_is_added_to_the_response(self):
         import main
 

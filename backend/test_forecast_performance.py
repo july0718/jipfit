@@ -25,6 +25,21 @@ import inference
 
 DSN = os.environ.get("JIPFIT_TEST_DSN")
 ROOT = Path(__file__).resolve().parent
+# The production model before W3 (core features only, format 1), kept in model_archive by the promotion. Tests whose
+# fixtures (db/gwangjin, the synthetic service tables) hold no extra features serve this one.
+LEGACY_MODEL = ROOT / "model_archive" / "joint_curve_allhistory@2026-11-763bbf4f31f4.joblib"
+
+
+def legacy_model(test):
+    """Serve LEGACY_MODEL for the rest of ``test`` (inference and the tools that read the model path)."""
+    from model_lab import select_golden
+
+    for target in (inference, select_golden):
+        patcher = patch.object(target, "MODEL_PATH", LEGACY_MODEL)
+        patcher.start()
+        test.addCleanup(patcher.stop)
+    inference.model_fingerprint.cache_clear()
+    test.addCleanup(inference.model_fingerprint.cache_clear)
 PUBLISHED = ROOT.parent / "frontend/public/metadata/seoul-forecast-reference.json"
 FLAG = "JIPFIT_INDEXED_REFERENCE"
 
@@ -101,6 +116,7 @@ class ForecastManyTests(unittest.TestCase):
 
     @unittest.skipUnless(installed("sklearn"), "scikit-learn is required")
     def test_the_production_model_gives_the_same_rows_in_one_call(self):
+        legacy_model(self)
         inputs = pd.read_csv(ROOT / "db/gwangjin/inputs.csv", encoding="utf-8-sig")
         rows = inputs.astype(object).where(inputs.notna(), None).to_dict("records")
         for number, row in enumerate(rows):
