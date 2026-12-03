@@ -12,7 +12,7 @@
 
 - 산출물 하나가 **3·6·12·24개월**을 낸다. 3·6·12개월은 같은 spec의 `joint_curve`와 **비트 단위로 같아야 한다.** 24개월은 별도 직접 예측이다.
 - 36·48·60개월은 열지 않는다. 계약 상수 `MID_HORIZONS`·`LONG_HORIZONS`·`ALL_HORIZONS`는 그대로 둔다(패널·DB가 전제).
-- 판정(`compare_models.judge`)과 컨포멀(`conformal.py`) 로직은 바꾸지 않는다. 기간 목록을 산출물에서 읽으므로 그대로 동작해야 하고, 테스트로 확인만 한다.
+- 판정(`compare_models.judge`)과 컨포멀(`conformal.py`)의 계산 로직은 바꾸지 않는다. 기간 목록을 산출물에서 읽으므로 그대로 동작해야 하고, 테스트로 확인만 한다. 바꾸는 것은 비교 기준을 고르는 인자뿐이다(B3).
 - 시간 규칙은 같다. 학습은 `m + h + 2 ≤ cutoff`, 평가는 `m + h + 2 ≤ asof`다. 24개월 정답 `y24`는 패널에 이미 있다(6개월 지수정렬 창, `features.horizon_target_ppm`).
 
 ## 1. 확인한 현재 상태 (12-03)
@@ -26,6 +26,8 @@
 | `model_lab/experiment.run` | 기준 = `candidates/joint_curve`(없으면 기본 spec으로 학습). `--folds all` = 5회차 | 기간이 다르면 `compare`가 거부. 승격은 8회차 보고서 필요 → **B3** |
 | `model_lab/compare_models` | `drift_monthly_rate`, 연환산 판정, `folds_for_horizons` | 변경 없음 |
 | `model_lab/conformal.lab_setup` | `SHORT_FOLDS[0]`(F2021)로 기간을 읽고 `folds_for_horizons`로 8회차 | 변경 없음(F2021 산출물이 8회차 폴더에 있음). 테스트만 → **B5** |
+| `model_lab/conformal.run` | 비교 기준이 `candidates/joint_curve`(`experiment.BASELINE`)로 고정(336행 부근). `--baseline` 인자 없음 | 4기간 후보를 감싸면 `compare`가 "Baseline horizons differ"로 거부 → **B3-5** (12-03 프롬프트 작성 중 발견, 추가) |
+| `lab_fixtures.fold_frame` | 기준월 2019-01~2026-06, 정답 `y3`·`y6`·`y12`만 | F2018~F2020 회차 행이 없고 `y24`가 없음 → 4기간 테스트용 fixture를 따로 둔다 → **B2** |
 | `model_lab/promote_model.check_artifacts` | `required_folds = folds_for_horizons(...)` | 8회차 폴더·보고서 필요. 변경 없음 |
 | `explain.model_correction` | `isinstance(model, JointCurve)`일 때만 `bias_` 반영 | 감싼 모델의 단기 보정값을 놓침 → **B4** |
 | `inference.py` | `artifact_horizons`, `horizon_group`, `_cagr`, 분위수 | 변경 없음 예상. 테스트만 → **B5** |
@@ -109,7 +111,15 @@ class MidDirectRecipe:
 - `self.short_model` → `self.short_`(B4가 쓴다)
 - `bias_`는 두지 않는다. 설명 쪽에서 `short_model`로 찾는다.
 
-**테스트**(`test_mid_direct.py`, `lab_fixtures`의 작은 패널)
+**테스트용 fixture**(`lab_fixtures.py`에 추가. 기존 `fold_frame`·`fold_panel_directory`·`panel_directory`는 **바꾸지 않는다**. 다른 테스트 7개 파일이 그 값에 기대고 있다)
+
+- `MID_FOLD_ORIGINS = pd.period_range("2012-01", "2026-06", freq="M")`: F2018 회차의 24개월 학습 행(기준월 ≤ 2016-02)이 `JointCurve`의 최소 200행을 넘도록 앞당긴다.
+- `mid_fold_frame()`: `fold_frame`과 같은 방식(같은 시드 규칙, 같은 희소 행 규칙)이다. 기준월만 `MID_FOLD_ORIGINS`이고, 정답은 `(3, 6, 12, 24)`다. `y24`도 같은 식(`0.05 × h × momentum6 + 잡음`)이고 `anchors + 24 <= ASOF − 2`일 때만 둔다.
+  - 구현은 `fold_frame`을 인자(기준월 범위, 기간)로 일반화하고 기존 호출은 기본값으로 같은 결과를 내게 해도 된다. 그 경우 기존 `fold_frame()` 출력이 바뀌지 않았음을 테스트로 확인한다(예: 고정 행 몇 개의 값 비교).
+- `mid_fold_panel_directory()`: `fold_panel_directory`처럼 프로세스당 한 번 만들고 `lru_cache`로 재사용한다.
+- 실행 시간이 길면(전체 스위트 +3분 초과) 홈 수를 구당 4에서 2로 줄인다. 다만 F2018 24개월 학습 행이 200을 넘어야 한다.
+
+**테스트**(`test_mid_direct.py`, 위 fixture)
 
 1. **단기 불변:** 같은 패널·spec·cutoff로 `build_artifact(..., "joint_curve", spec)`와 `build_artifact(..., "mid_direct", spec)`를 만든다. 시험 행에서 3·6·12 예측이 `np.array_equal`이다. `recent_short_calibration`을 켠 spec과 끈 spec 둘 다 확인한다.
 2. **성숙 규칙:** `m + 26 > cutoff`인 행의 `y24`를 큰 값으로 바꿔도 24 예측이 그대로다.
@@ -117,9 +127,9 @@ class MidDirectRecipe:
 4. **부분 요청:** `predict(table, (3, 6, 12))`가 3열이고 단기 결과와 같다. `predict(table, (36,))`는 `ValueError`.
 5. **유한값:** 정상 행에서 NaN·inf가 없다.
 6. **희소:** `eligibility={"min_count12": 1}`이면 `count12 < 3` 행의 24 열이 NaN이고 단기 열은 유한하다.
-7. `registry.RECIPES` 키가 `{"joint_curve", "lstm", "mid_direct"}`다(묶음 D-5의 고정 테스트를 갱신).
+7. `registry.RECIPES` 키가 `{"joint_curve", "lstm", "mid_direct"}`다(`test_horizon_contract.py` 51행 부근의 묶음 D-5 고정 테스트를 갱신).
 
-### B3. 실험 도구 (`model_lab/experiment.py`, 1.5시간)
+### B3. 실험·컨포멀 도구 (`model_lab/experiment.py`, `model_lab/conformal.py`, 2시간)
 
 1. **`--baseline NAME`**(기본 `joint_curve`)
    - `joint_curve`이고 폴더가 없으면 지금처럼 기본 spec으로 학습한다.
@@ -129,11 +139,17 @@ class MidDirectRecipe:
 3. **회차 자동 확장**
    - `--folds all`(기본)일 때 레시피 인스턴스의 기간이 12개월을 넘으면 `folds_for_horizons`(8회차)로 바꾸고 로그로 알린다.
    - 사용자가 회차를 직접 적었는데 8회차가 아니면 경고만 낸다. 승격하려면 8회차 보고서가 필요하기 때문이다.
-4. `BASELINE` 상수는 기본값으로 남기고, `conformal.run`이 쓰는 `BASELINE` import는 그대로 둔다.
+4. `BASELINE` 상수는 기본값으로 남긴다.
+5. **`conformal --baseline NAME`**(기본 `joint_curve`): `run`이 `compare`에 넘기는 기준 폴더를 `candidates/<NAME>`으로 한다.
+   - 폴더가 없으면 `ValueError`를 낸다. 컨포멀은 기준을 새로 학습하지 않는다.
+   - spec·run 기록(`experiments/specs/<name>.json`, `.run.json`)에 `baseline`을 남긴다. 기본값이면 지금 기록과 같은 모양이 되도록, 키를 넣지 않거나 값만 더한다. 기존 테스트가 기록 내용을 비교하면 그 테스트가 통과하는 쪽을 고른다.
+   - `run_final`은 비교를 하지 않으므로 바꾸지 않는다.
 
-- **테스트:** fixture lab에서 다음을 확인한다.
+- **테스트:** fixture lab(`mid_fold_panel_directory`)에서 다음을 확인한다.
   - `--train-only`로 `B_drift` 생성 → `--baseline B_drift`로 후보 비교 → `report.json`의 `folds`가 8개, 판정에 `long_selection_combined` 키가 있음
   - `--baseline 없는이름`은 오류
+  - `conformal --base <후보> --baseline B_drift`가 끝까지 돌고, 보고서가 8회차, `coverage_by_fold.csv`에 24개월 행이 있음
+  - `conformal`을 `--baseline` 없이 3기간 후보에 쓰면 지금과 같은 결과(기존 `test_conformal` 통과)
 
 ### B4. 설명 기능 (`explain.py`, 1시간)
 
@@ -163,7 +179,7 @@ W7 절을 새로 둔다.
    ```powershell
    python -m model_lab.train_candidate --panel <서비스 패널> --recipe mid_direct --spec <선택 후보 spec> --cutoff <서비스 기준월> --output candidates/<후보>-<기준월>.joblib
    ```
-3. 컨포멀을 쓰면 `model_lab.conformal --final`로 감싼다.
+3. 컨포멀을 쓰면 판정용 실행은 `model_lab.conformal --base <후보> --baseline B24_drift`이고, 서비스 산출물은 `--final`로 감싼다(`--final`은 비교하지 않으므로 `--baseline`이 필요 없다).
 4. `compare_models`는 **8회차, 새 출력 폴더**로 실행한다(`blockers` 포함 보고서). 기준은 `B24_drift`다.
 5. `promote_model` → 재빌드 → 골든 재기록(`select_golden --as-of <기준월>`) → 25개 구 `/api/complexes` 확인 → `main` PR
 6. 롤백: 기존 절차와 같다. 이전 3기간 산출물로 돌아가면 화면의 2년 표시는 자동으로 사라진다.
@@ -181,8 +197,8 @@ W7 절을 새로 둔다.
 | 순서 | 묶음 | 선행 | 소유 파일 |
 |---|---|---|---|
 | 1 | B1 | — | `model_contract.py`, `test_horizon_contract.py` |
-| 2 | B2 | B1 | `models/mid_direct.py`, `models/mid_direct.spec.json`, `models/registry.py`, `test_mid_direct.py` |
-| 3 | B3 | B2 | `model_lab/experiment.py`, 테스트 |
+| 2 | B2 | B1 | `models/mid_direct.py`, `models/mid_direct.spec.json`, `models/registry.py`, `lab_fixtures.py`, `test_mid_direct.py`, `test_horizon_contract.py`(RECIPES 고정 테스트) |
+| 3 | B3 | B2 | `model_lab/experiment.py`, `model_lab/conformal.py`, `test_experiment.py`, `test_conformal.py` |
 | 4 | B4 | B2 | `explain.py`, `test_explain.py` |
 | 5 | B5 | B2 | 테스트 파일(수정이 필요하면 해당 모듈) |
 | 6 | B6 | B3·B5 | `operations/model-promotion.md` |
