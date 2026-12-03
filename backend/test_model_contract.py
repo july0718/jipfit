@@ -79,6 +79,11 @@ class FormatOneTests(unittest.TestCase):
              [0.001219471822698306, 0.0020660155729759623, 0.004327704110677139]),
     }
 
+    def setUp(self):
+        from test_forecast_performance import legacy_model
+
+        legacy_model(self)      # The format 1 model these values were recorded with (in service until W3).
+
     def test_the_production_artifact_loads_and_predicts_as_before(self):
         artifact = joblib.load(inference.MODEL_PATH)
         self.assertEqual(model_contract.artifact_format(artifact), 1)
@@ -168,6 +173,11 @@ class RecipeTests(unittest.TestCase):
 
 @unittest.skipUnless(installed("fastapi", "sklearn", "psycopg"), "FastAPI, scikit-learn and psycopg are required")
 class PredictResponseTests(unittest.TestCase):
+    def setUp(self):
+        from test_forecast_performance import legacy_model
+
+        legacy_model(self)      # db/gwangjin inputs have no extra features.
+
     def test_only_model_version_is_added_to_the_response(self):
         import main
 
@@ -188,10 +198,23 @@ class PredictResponseTests(unittest.TestCase):
 
         inference.model_fingerprint.cache_clear()
         main.app.state.model = inference.load_model()
+        main.app.state.explain_baseline = None
         with patch.object(main, "connect", OneRow), patch.dict(os.environ, {FLAG: "0"}):
             response = main.predict(row["complex_id"], row["area_group"], row["month"])
             served = inference.forecast(main.app.state.model, row)
-        self.assertEqual(set(response) - set(served), {"calculated_at", "model_version"})
+        self.assertEqual(set(response) - set(served), {"calculated_at", "model_version", "explanation"})
+        self.assertIsNone(response["explanation"])      # No baseline file for this model.
+        # With a baseline row the route adds the explanation of every served horizon (X4).
+        model = main.app.state.model
+        main.app.state.explain_baseline = inference.feature_table(model, [row]).to_numpy(float)[0] * 0.9
+        with patch.object(main, "connect", OneRow), patch.dict(os.environ, {FLAG: "0"}):
+            explained = main.predict(row["complex_id"], row["area_group"], row["month"])["explanation"]
+        main.app.state.explain_baseline = None
+        self.assertEqual([item["months"] for item in explained["horizons"]],
+                         [item["months"] for item in served["forecasts"]])
+        for item, forecast in zip(explained["horizons"], served["forecasts"], strict=True):
+            self.assertAlmostEqual(item["return_percent"], forecast["return_percent"], places=9)
+            self.assertTrue(item["sentences"][-1].startswith("그래서 예상 변화율은"))
         self.assertEqual(response["model_version"], "joint_curve_allhistory@2026-11")
         self.assertEqual({key: response[key] for key in served}, served)
         self.assertTrue(all(math.isfinite(item["price_manwon"]) for item in response["forecasts"]))

@@ -268,8 +268,9 @@ def lab_setup(lab, base, panel_directory):
     return lab, panel_directory, folds, horizons, artifacts, panel, frame, extras, extra
 
 
-def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=print):
-    """Residuals, per-fold wrappers and their comparison. Returns the report."""
+def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=print, baseline=None):
+    """Residuals, per-fold wrappers and their comparison with ``candidates/<baseline>`` (default joint_curve; W7
+    compares a 24-month base with a 24-month baseline). Returns the report."""
     from model_lab.compare_models import compare
     from model_lab.experiment import BASELINE, write_json
     from model_lab.summarize import verdict_text
@@ -282,6 +283,9 @@ def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=pr
     report_directory = lab / "reports" / name
     if output.exists() or (report_directory / "report.json").exists():
         raise ValueError(f"{name} already has candidates or a report; choose a new --name")
+    baseline_directory = lab / "candidates" / (baseline or BASELINE)
+    if not baseline_directory.is_dir():
+        raise ValueError(f"No baseline candidate directory: {baseline_directory} (the tool trains no baseline)")
     lab, panel_directory, folds, horizons, artifacts, panel, frame, extras, extra = lab_setup(
         lab, base, panel_directory)
     log(f"{name}: {base}의 {len(folds)}개 회차 시험 행을 예측해 잔차를 만듭니다 (재학습 없음).")
@@ -327,13 +331,15 @@ def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=pr
         "point_check_rows": checked, "intervals": offsets})
     partial.rename(output)
     spec_path = lab / "experiments" / "specs" / f"{name}.json"
-    write_json(spec_path, {"recipe": "conformal", "base": base})
-    write_json(spec_path.with_suffix(".run.json"), {"recipe": "conformal", "base": base,
+    # The default baseline leaves the records as they were; another one is recorded.
+    named = {"baseline": baseline} if baseline and baseline != BASELINE else {}
+    write_json(spec_path, {"recipe": "conformal", "base": base, **named})
+    write_json(spec_path.with_suffix(".run.json"), {"recipe": "conformal", "base": base, **named,
                                                     "extra": [{"path": str(path)} for path in extra]})
     # A base that opens sparse rows keeps them open, so its promotion needs the sparse verdict as well.
     opens_sparse = any((artifact.get("eligibility") or {}).get("min_count12") == 1
                        for _, artifact in artifacts.values())
-    report = compare(panel_directory, folds, lab / "candidates" / BASELINE, output, report_directory,
+    report = compare(panel_directory, folds, baseline_directory, output, report_directory,
                      extra or None, ledger=lab / "experiments" / "ledger.csv", include_sparse=opens_sparse)
     summary = pd.read_csv(report_directory / "summary.csv", dtype={"fold": str})
     coverage = coverage_table(summary, with_intervals)
@@ -408,15 +414,18 @@ def main(argv=None):
     parser.add_argument("--min-rows", type=int, default=DEFAULT_MIN_ROWS,
                         help="fewest residuals per horizon an interval may rest on (default %(default)s)")
     parser.add_argument("--panel", type=Path, help="default: <lab>/panel-2026-11")
+    parser.add_argument("--baseline", default="joint_curve",
+                        help="candidates/<NAME> the wrapped base is compared with (default %(default)s)")
     args = parser.parse_args(argv)
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", args.name):
-        parser.error("--name may hold letters, digits, _ . - only")
+    for value in (args.name, args.baseline):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+            parser.error("--name and --baseline may hold letters, digits, _ . - only")
     if args.min_rows < 1:
         parser.error("--min-rows must be 1 or more")
     try:
         if args.final:
             return run_final(args.lab, args.name, args.base, args.min_rows, args.panel)
-        return run(args.lab, args.name, args.base, args.min_rows, args.panel)
+        return run(args.lab, args.name, args.base, args.min_rows, args.panel, baseline=args.baseline)
     except ValueError as error:
         parser.error(str(error))
 

@@ -75,9 +75,10 @@ def validate(base_url, live=False):
         forecasts = result["forecasts"]
         if (result["complex_id"], str(result["area_group"]), result["as_of"]) != (complex_id, area_group, as_of):
             raise ValueError(f"Unexpected snapshot for {complex_id} {area_group}")
-        if [f["months"] for f in forecasts] != [3, 6, 12]:
+        # A W7 model adds 24 months after the short ones; the reference holds the short prices only.
+        if [f["months"] for f in forecasts][:3] != [3, 6, 12]:
             raise ValueError("Unexpected forecast horizons")
-        for f in forecasts:
+        for f in forecasts[:3]:
             price = prices[f["months"]]
             if not math.isclose(f["price_manwon"], price, rel_tol=1e-10, abs_tol=1e-8):
                 explain_difference(snapshot[complex_id, area_group], result, prices, f)

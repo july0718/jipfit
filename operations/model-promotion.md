@@ -8,6 +8,7 @@
 | `backend/model_manifest.json` | 지금 모델(version, sha256, cutoff, 승격 시각, 보고서)과 이전 이력 |
 | `backend/model_archive/<model_version>-<sha 앞 12자>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
 | `backend/model_lab/golden_cases.json` | 연동 검수 2건(정상, 예측 불가) |
+| `backend/model_explain_baseline.json` | 운영 모델의 설명 기준값(학습 기간 피처 중앙값 + 모델 SHA). `/api/predict`의 `explanation`이 씀. 없거나 SHA가 다르면 `explanation: null` |
 | `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행, 첫 `compare_models` 실행 때 생김) |
 
 평가 회차는 `backend/model_lab/folds.py`의 표 하나입니다. F2021~F2024는 후보 선정, F2025는 퇴보 확인용입니다.
@@ -282,16 +283,48 @@ LSTM 산출물은 `torch 2.15.0+cu132`를 요구하므로 비교·요약·LSTM�
 
 검사가 하나라도 실패하면 아무 파일도 바뀌지 않습니다. 코드와 산출물을 저장소 그대로 쓰도록 `backend`를 연결합니다.
 
+설명 기준값(`/api/predict`의 `explanation`, 기획 X4)을 먼저 서비스 산출물로 만듭니다. 기준값은 그 산출물 파일의 SHA-256에 묶이므로, 승격할 바로 그 파일과 서비스 패널로 만듭니다.
+
 ```powershell
-docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --service candidates/x-2026-11.joblib --fold-dir candidates/x --report reports/x/report.json
+docker compose run --rm --no-deps -v "${PWD}/backend:/app" -v "${lab}:/audit" updater python -u -m model_lab.explain_baseline --model /audit/candidates/x-2026-12.joblib --panel /audit/<서비스 패널> --output /audit/reports/x/model_explain_baseline.json
 ```
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --service candidates/x-2026-11.joblib --fold-dir candidates/x --report reports/x/report.json --explain-baseline reports/x/model_explain_baseline.json
+```
+
+- `--explain-baseline`은 다른 산출물용이거나 피처 목록이 다르면 거부되고, 통과하면 `backend/model_explain_baseline.json`으로 설치됩니다(모델 파일과 함께 커밋). 빼면 승격은 되지만 새 모델의 `explanation`은 `null`입니다.
+- 롤백하면 기준값 파일은 바뀐 모델의 것으로 남아 설명이 꺼집니다(`null`). 되살린 모델로 `explain_baseline`을 다시 돌려 그 파일을 `backend/model_explain_baseline.json`에 두고 커밋·재빌드합니다.
+
+### W7: 24개월 모델(`mid_direct`) 승격
+
+3·6·12개월은 `joint_curve`과 같은 값이고 24개월 열이 하나 더 있는 산출물입니다(`development/plans/plan-w7-mid24.md`). 위 절차와 다른 점만 적습니다.
+
+1. **패널:** 서비스 기준월 패널을 다시 내보냅니다(W3와 같은 명령, 패널에 `y24`가 이미 있습니다).
+2. **기준선 `B24_drift`:** 현행 JointCurve와 24개월 drift입니다. 기본 spec, `--base core`로 만들어야 승격 차단에 걸리지 않습니다.
+
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend:/app" -v "${lab}:/audit" updater python -u -m model_lab.experiment --lab /audit --name B24_drift --recipe mid_direct --base core --spec-set mid_method=drift --train-only
+   ```
+3. **비교:** 후보는 `experiment --recipe mid_direct ... --baseline B24_drift`로 학습·비교합니다. `--folds all`이면 8회차(F2018~F2025)로 자동 확장됩니다. 승격용 보고서는 `compare_models`를 **8회차, 새 `--output` 폴더, 기준 `candidates/B24_drift`**로 다시 실행해 만듭니다. 5회차 보고서는 "does not judge every fold"로 거부됩니다.
+   - 차단 검사: 기준선 spec은 `CURRENT_MID24_BASELINE_SPEC`(현행 JointCurve spec + `mid_method: drift`)이어야 합니다. 기준 성능 재현은 패널에 기록된 F2021~F2025의 3·6·12개월만 확인하고, F2018~F2020은 기록이 없어도 차단하지 않습니다.
+   - 추가 판정(24개월): 합산 MAE가 기준·flat·drift 이하, CAGR |Bias| 2.5%p/년 이하, 선정 회차별 CAGR MAE 악화 0.75%p/년 이하, 구간이 있으면 포함률 70~90%.
+4. **컨포멀(쓸 때):** 판정용은 `python -m model_lab.conformal --base <후보> --baseline B24_drift`입니다. 서비스 산출물은 `--final`로 감쌉니다(`--final`은 비교하지 않으므로 `--baseline`이 필요 없습니다). 구간은 앞 회차 잔차가 있는 회차에만 생기고, F2018~F2020에는 사유가 기록됩니다.
+5. **서비스 산출물:**
+
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend:/app" -v "${lab}:/audit" updater python -u -m model_lab.train_candidate --panel /audit/<서비스 패널> --recipe mid_direct --spec <선택 후보 spec> --cutoff <서비스 기준월> --output /audit/candidates/<후보>-<기준월>.joblib
+   ```
+6. `promote_model` → 재빌드 → 골든 재기록(`select_golden --as-of <기준월>`) → 25개 구 `/api/complexes` 확인 → `main` PR. API 응답의 `forecasts`는 3·6·12·24 네 개이고, 24개월 항목은 `horizon_group: "mid"`, `cagr_percent`를 가집니다. `validate_api.py`는 앞의 3·6·12개월만 기준 가격과 맞춥니다.
+7. **제한:** `mid_direct`는 거래 3건 이상 면적군만 예측합니다. 희소 면적군을 여는 spec(`eligibility.min_count12 = 1`, W5)과 함께 쓰면 학습 단계에서 거부됩니다.
+8. **롤백:** 위 롤백 절차와 같습니다. 이전 3기간 산출물로 돌아가면 화면의 2년 표시는 자동으로 사라집니다.
 
 ### 승격 뒤 (수동)
 
 1. `backend`에 커밋하고 api·updater를 다시 빌드합니다.
 
    ```powershell
-   git add backend/joint_model.joblib backend/model_manifest.json backend/model_archive
+   git add backend/joint_model.joblib backend/model_manifest.json backend/model_archive backend/model_explain_baseline.json
    ```
 
    ```powershell

@@ -1,11 +1,11 @@
 {
   "format": 1,
-  "recorded_at": "2026-12-02T15:03:02+00:00",
+  "recorded_at": "2026-12-03T11:13:42+00:00",
   "as_of": "2026-12",
   "indexed_reference": true,
   "artifact": {
-    "sha256": "763bbf4f31f4bd7551fc27f0bd016bdc5a805eb95cb6b167b0fbd4910ec638b9",
-    "model_version": "joint_curve_allhistory@2026-11"
+    "sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+    "model_version": "joint_curve@2026-12-20261203"
   },
   "cases": [
     {
@@ -43,8 +43,8 @@
           "cpi_yoy": 2.818940555271676,
           "jeonse_n": 0.0,
           "lines_1km": 1.0,
-          "act_dong_n": 559.0,
-          "act_seoul_n": 109639.0,
+          "act_dong_n": 558.0,
+          "act_seoul_n": 109651.0,
           "housing_csi": 124.0,
           "peer_trend6": null,
           "term_spread": 0.34899999999999975,
@@ -52,7 +52,7 @@
           "stations_1km": 2.0,
           "jeonse_dong_n": 211.0,
           "mortgage_rate": 4.98,
-          "act_district_n": 2192.0,
+          "act_district_n": 2193.0,
           "cpi_change_36m": 6.5860333715900055,
           "jeonse_missing": "no_contracts",
           "log_households": 5.159055299214529,
@@ -60,15 +60,15 @@
           "recon_headroom": 0.0,
           "station_dist_m": 409.89342843079885,
           "supply_missing": "redev_unpublished",
-          "act_dong_count3": 40.0,
-          "act_dong_trend6": -0.11774791916130688,
+          "act_dong_count3": 39.0,
+          "act_dong_trend6": -0.11662358915713418,
           "exclusive_ratio": 0.6261603219602916,
           "index_accel_12m": -0.001425857107301809,
           "mortgage_spread": 1.7300000000000004,
           "station_missing": "ok",
           "uc_stations_1km": 0.0,
-          "act_seoul_count3": 11484.0,
-          "act_seoul_trend6": 0.07712775384879754,
+          "act_seoul_count3": 11496.0,
+          "act_seoul_trend6": 0.07699945689663167,
           "mortgage_missing": "ok",
           "seoul_unsold_log": 6.904750769961838,
           "jeonse_last_month": null,
@@ -76,7 +76,7 @@
           "station_opened_on": "1900-01-01",
           "uc_months_to_open": null,
           "uc_station_dist_m": 4044.6026747493297,
-          "act_dong_count_yoy": -1.0655514264072217,
+          "act_dong_count_yoy": -1.090244038997593,
           "elem_school_dist_m": 121.0,
           "index_drawdown_60m": 0.0,
           "long_macro_missing": "ok",
@@ -85,19 +85,19 @@
           "sale_supply_demand": null,
           "act_district_count3": 153.0,
           "act_district_trend6": -0.020806362948871594,
-          "act_seoul_count_yoy": -0.6258476317292575,
+          "act_seoul_count_yoy": -0.6248033360987159,
           "new_station_1km_24m": 0.0,
           "station_unknown_1km": 0.0,
           "fundamentals_missing": "ok",
           "jeonse_supply_demand": null,
           "uc_nearest_target_ym": "2023-12",
-          "act_dong_count_change": -1.242254990896953,
+          "act_dong_count_change": -1.2669476034873244,
           "mortgage_available_at": "2026-11-30",
           "mortgage_source_month": "2026-10",
           "outsider_buy_share_6m": null,
           "redev_approved_1km_hh": null,
           "act_district_count_yoy": -1.4307461236907244,
-          "act_seoul_count_change": -0.5635510658451259,
+          "act_seoul_count_change": -0.5624572100609377,
           "district_hh_growth_12m": 0.6033702286732279,
           "metro_starts_24m_ratio": null,
           "metro_unsold_change_6m": -0.02981947130883301,
@@ -263,9 +263,9 @@
         "representative_area": 18.9509
       },
       "growth": [
-        0.03948607736197546,
-        0.06377723064055406,
-        0.11886380045988239
+        0.055205049602953075,
+        0.07973530516621231,
+        0.10189397243185408
       ],
       "expected": {
         "reference_price_manwon": 35701.57095051108,
@@ -273,23 +273,23 @@
           {
             "months": 3,
             "horizon_group": "short",
-            "price_manwon": 37139.487971836876,
-            "return_percent": 4.027601539772602,
+            "price_manwon": 37727.89501373969,
+            "return_percent": 5.675728012186002,
             "cagr_percent": null
           },
           {
             "months": 6,
             "horizon_group": "short",
-            "price_manwon": 38052.695495308515,
-            "return_percent": 6.585493249180939,
+            "price_manwon": 38664.81437514136,
+            "return_percent": 8.300036513065107,
             "cagr_percent": null
           },
           {
             "months": 12,
             "horizon_group": "short",
-            "price_manwon": 40207.69891124244,
-            "return_percent": 12.621651767026368,
-            "cagr_percent": 12.621651767026364
+            "price_manwon": 39531.13797268348,
+            "return_percent": 10.726606477571787,
+            "cagr_percent": 10.726606477571776
           }
         ]
       }

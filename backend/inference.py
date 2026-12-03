@@ -19,6 +19,7 @@ from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, hor
 from sequence_inputs import from_records
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
+EXPLAIN_BASELINE_PATH = Path(__file__).with_name("model_explain_baseline.json")   # explain.BASELINE_FILE
 log = logging.getLogger(__name__)
 
 
@@ -29,6 +30,32 @@ def load_model():
     model = artifact["model"]
     model.serving_min_count12 = artifact_min_count12(artifact)
     return model
+
+
+def load_explain_baseline(model, path=None):
+    """The production model's explanation baseline row (plan X4), or None when its file is missing or was made for
+    another model file: the forecasts are then served without an explanation."""
+    from explain import ExplanationUnavailable, read_baseline
+
+    try:
+        return read_baseline(path or EXPLAIN_BASELINE_PATH, model_fingerprint()["sha256"],
+                             list(getattr(model, "features", ())))
+    except ExplanationUnavailable as error:
+        log.warning("Forecasts are served without explanations: %s", error)
+        return None
+
+
+def explanation(model, row, baseline):
+    """The /api/predict ``explanation`` field, or None: an explanation never stops the forecast it explains."""
+    if baseline is None:
+        return None
+    from explain import api_explanation
+
+    try:
+        return api_explanation(model, row, baseline)
+    except Exception:
+        log.exception("No explanation for %s %s", row.get("complex_id"), row.get("area_group"))
+        return None
 
 
 def artifact_min_count12(artifact):

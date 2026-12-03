@@ -2,14 +2,18 @@
 
     python -m model_lab.experiment --lab /audit --name E10 --recipe joint_curve \\
         --base core-time --groups activity,macro [--extra /audit/extra/sentiment.csv ...] \\
-        [--spec-set half_life=36] [--folds all]
+        [--spec-set half_life=36] [--folds all] [--baseline joint_curve] [--train-only]
 
 Under --lab it reads panel-2026-11 (or --panel) and writes candidates/<name>, reports/<name>,
 experiments/ledger.csv and experiments/specs/<name>.json (the spec) with <name>.run.json (what it was built
 from). The spec is the recipe's default spec (models/<recipe>.spec.json) with the --spec-set overrides and
 ``features`` = base set + groups + the features the --extra files declare. The baseline is candidates/joint_curve
-(trained first from the default spec when absent). A candidate that already exists is reused when its spec and
-inputs are the same and refused when they differ.
+(trained first from the default spec when absent) or, with --baseline NAME, candidates/NAME, which must exist
+(W7: a 24-month candidate is compared with a 24-month baseline made by --train-only). A candidate that already
+exists is reused when its spec and inputs are the same and refused when they differ.
+
+--train-only trains and records the spec but compares nothing and writes no ledger line. With --folds all a
+recipe that forecasts past 12 months is trained on all eight folds (F2018..F2025), as promotion requires.
 """
 import argparse
 import json
@@ -20,7 +24,8 @@ from pathlib import Path
 
 from feature_registry import BASE_SETS, FEATURE_GROUPS, leak_warnings, read_extra
 from model_lab.compare_models import compare
-from model_lab.folds import artifact_name, select_folds
+from model_contract import SHORT_HORIZONS
+from model_lab.folds import artifact_name, folds_for_horizons, select_folds
 from model_lab.panel import file_sha256, load_panel, with_extra
 from model_lab.summarize import verdict_text
 from model_lab.train_candidate import build_artifact, save_artifact
@@ -106,11 +111,32 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_directory=None, log=print, drop=()):
-    """Train (or reuse) ``candidates/<name>`` and compare it with the baseline. Returns the report."""
+def recipe_folds(recipe, folds, log=print):
+    """The folds to train: ``all`` is the full set for the recipe's horizons (8 folds past 12 months)."""
+    horizons = getattr(RECIPES[recipe], "horizons", SHORT_HORIZONS)
+    required = list(folds_for_horizons(horizons))
+    if folds == "all":
+        if len(required) != len(select_folds("all")):
+            log(f"{recipe}: {max(horizons)}개월 기간이 있어 {len(required)}개 회차(F2018~F2025)로 학습합니다.")
+        return required
+    chosen = select_folds(folds) if isinstance(folds, str) else list(folds)
+    if any(int(h) > 12 for h in horizons) and [f.name for f in chosen] != [f.name for f in required]:
+        log(f"경고: {recipe}의 승격에는 {len(required)}개 회차 보고서가 필요합니다 (지금 {len(chosen)}개).")
+    return chosen
+
+
+def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_directory=None, log=print, drop=(),
+        baseline=BASELINE, train_only=False):
+    """Train (or reuse) ``candidates/<name>`` and compare it with the baseline. Returns the report (None with
+    ``train_only``)."""
     lab = Path(lab)
     panel_directory = Path(panel_directory) if panel_directory else lab / PANEL
-    folds = select_folds(folds) if isinstance(folds, str) else list(folds)
+    folds = recipe_folds(recipe, folds, log)
+    baseline_directory = lab / "candidates" / baseline
+    if not train_only and baseline != BASELINE and not baseline_directory.is_dir():
+        raise ValueError(f"No baseline candidate {baseline_directory}; train it first with --train-only, e.g. "
+                         f"python -m model_lab.experiment --lab {lab} --name {baseline} --recipe mid_direct "
+                         f"--spec-set mid_method=drift --train-only")
     extra = [Path(path) for path in extra or ()]
     declared, sources = extra_inputs(extra)
     spec = build_spec(recipe, base, groups, overrides, declared, drop)
@@ -124,7 +150,7 @@ def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_director
     output = lab / "candidates" / name
     started = time.time()
 
-    baseline_trained = not (lab / "candidates" / BASELINE).exists()
+    baseline_trained = not train_only and baseline == BASELINE and not baseline_directory.exists()
     if baseline_trained:
         log(f"기준선 {BASELINE}을(를) 학습합니다 (기본 spec).")
         train_folds(panel, panel.frame, with_extra(panel, None)[1], BASELINE, default_spec(BASELINE), folds,
@@ -146,6 +172,9 @@ def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_director
         train_folds(panel, frame, extras, recipe, spec, folds, output, log)
         trained = True
     trained_at = time.time()
+    if train_only:
+        log(f"== {name}: train {trained_at - started:.0f}s{'' if trained else ' (reused)'}, 비교 없음 (--train-only)")
+        return None
 
     report_directory = lab / "reports" / name
     if (report_directory / "report.json").exists():
@@ -153,7 +182,7 @@ def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_director
         report = read_json(report_directory / "report.json")
     else:
         opens_sparse = (spec.get("eligibility") or {}).get("min_count12") == 1     # Promotion needs its sparse verdict.
-        report = compare(panel_directory, folds, lab / "candidates" / BASELINE, output, report_directory,
+        report = compare(panel_directory, folds, baseline_directory, output, report_directory,
                          extra or None, ledger=lab / "experiments" / "ledger.csv", include_sparse=opens_sparse)
     reused = "" if trained else " (reused)"
     with_baseline = " incl. baseline" if baseline_trained else ""
@@ -177,9 +206,14 @@ def main(argv=None):
     parser.add_argument("--drop", default="", help="comma-separated feature names to leave out of the groups")
     parser.add_argument("--folds", default="all")
     parser.add_argument("--panel", type=Path, help=f"default: <lab>/{PANEL}")
+    parser.add_argument("--baseline", default=BASELINE,
+                        help="candidates/<NAME> to compare with (default %(default)s; others must exist)")
+    parser.add_argument("--train-only", action="store_true",
+                        help="train and record the spec only, no comparison (to make a baseline)")
     args = parser.parse_args(argv)
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", args.name):
-        parser.error("--name may hold letters, digits, _ . - only")
+    for value in (args.name, args.baseline):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+            parser.error("--name and --baseline may hold letters, digits, _ . - only")
     groups = [group.strip() for group in args.groups.split(",") if group.strip()]
     unknown = [group for group in groups if group not in FEATURE_GROUPS]
     if unknown:
@@ -192,8 +226,13 @@ def main(argv=None):
             experiment_features(args.base, groups, [], drop) if not args.extra else None
     except ValueError as error:
         parser.error(str(error))
-    return run(args.lab, args.name, args.recipe, args.base, groups, args.extra, overrides, args.folds, args.panel,
-               drop=drop)
+    try:
+        return run(args.lab, args.name, args.recipe, args.base, groups, args.extra, overrides, args.folds,
+                   args.panel, drop=drop, baseline=args.baseline, train_only=args.train_only)
+    except ValueError as error:
+        if str(error).startswith("No baseline candidate"):
+            parser.error(str(error))
+        raise
 
 
 if __name__ == "__main__":

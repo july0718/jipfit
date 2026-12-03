@@ -41,6 +41,9 @@ class GoldenTests(DatabaseCase):
                 self.db.execute("""INSERT INTO trades(complex_id,area_group,contract_date,area,floor,price_manwon)
                     VALUES (%s,60,%s,59.5,5,%s)""",
                                 (cid, date(month.year, month.month, 1 + number % 2), 60000 + 900 * position + number))
+        from test_forecast_performance import legacy_model
+
+        legacy_model(self)      # The synthetic inputs hold no extra features.
         refresh.publish(self.db, ANCHOR, ROOT / "macro_raw.csv", "11215")
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -56,10 +59,10 @@ class GoldenTests(DatabaseCase):
             select_golden.main(["--output", str(self.golden)])
         return json.loads(self.golden.read_text(encoding="utf-8"))
 
-    def check(self, artifact=inference.MODEL_PATH):
+    def check(self, artifact=None):
         from model_lab.check_golden import check_offline
 
-        return check_offline(artifact, self.golden)
+        return check_offline(artifact or inference.MODEL_PATH, self.golden)
 
     def test_the_cases_are_chosen_by_rule_and_reproduced_offline(self):
         golden = self.record()

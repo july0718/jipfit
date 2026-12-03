@@ -169,6 +169,31 @@ class PromotionTests(unittest.TestCase):
         self.assertEqual([p for p in self.files() if p.endswith(".tmp")], [])
         self.refused("already the production model")
 
+    def explain_baseline(self, sha=None, features=None, name="explain-baseline.json"):
+        import explain
+
+        service = joblib.load(self.service)
+        names = features or service["features"]
+        path = self.temp / name
+        self.write_json(path, explain.baseline_document(sha or self.sha(self.service), "new", "2026-11",
+                                                        {name: 1.0 for name in names}, {}))
+        return path
+
+    def test_the_explanation_baseline_is_installed_only_for_the_promoted_file(self):
+        for path, pattern in ((self.explain_baseline(sha="e" * 64, name="other.json"), "another model file"),
+                              (self.explain_baseline(features=["x"], name="few.json"), "features"),
+                              (self.temp / "absent.json", "missing")):
+            before = self.files()
+            with self.subTest(pattern=pattern), self.assertRaisesRegex(ValueError, pattern):
+                self.module.promote(ServiceDatabase(), self.service, self.folds, self.report, root=self.root,
+                                    golden_path=self.golden, explain_baseline=path)
+            self.assertEqual(self.files(), before)
+        good = self.explain_baseline()
+        self.module.promote(ServiceDatabase(), self.service, self.folds, self.report, root=self.root,
+                            golden_path=self.golden, explain_baseline=good)
+        self.assertEqual((self.root / "model_explain_baseline.json").read_bytes(), good.read_bytes())
+        self.assertEqual([p for p in self.files() if p.endswith(".tmp")], [])
+
     def test_rollback_restores_the_earlier_model_and_manifest(self):
         before = self.files()
         with self.assertRaisesRegex(ValueError, "no earlier model"):

@@ -9,7 +9,7 @@ import pandas as pd
 import psycopg
 
 from districts import DISTRICTS, GWANGJIN
-from evaluate_districts import audit_panel, train
+from evaluate_districts import CURRENT_RECIPE, audit_panel, train
 from features import valid_trades
 from joint_model import HORIZONS
 from macro_features import load_monthly_macro
@@ -52,7 +52,7 @@ def main():
     origins = pd.period_range(TRADE_START + 19, args.cutoff - (int(HORIZONS.min()) + 2), freq="M")
     if not len(origins):
         parser.error("The cutoff is too early for a mature target.")
-    artifact = joblib.load(ROOT / "joint_model.joblib")["model"]
+    artifact = CURRENT_RECIPE    # The pilot recipe, whatever model is in service (it no longer is this one).
     rates = pd.read_csv(ROOT / "macro_raw.csv", index_col="reference_month")
     indexes = pd.read_csv(ROOT / "seoul_audit_indexes.csv", index_col="reference_month")
     panels = []

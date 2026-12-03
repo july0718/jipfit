@@ -1,6 +1,7 @@
 """Historical comparison for the two-district pilot; never writes production data."""
 import argparse
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -9,6 +10,12 @@ from districts import DISTRICTS, GWANGJIN
 from features import MIN_COUNT12, build_inputs, horizon_target_ppm, monthly_ppm, target_ppm
 from joint_model import HORIZONS, JointCurve
 from molit import fetch_month
+from model_contract import CURRENT_JOINT_CURVE_FEATURES, CURRENT_JOINT_CURVE_SPEC
+
+# The recipe of the pilot and of the old production model: the comparisons and the holdout trainer use
+# it, not the artifact in service (which since W3 has more features).
+CURRENT_RECIPE = SimpleNamespace(spec=dict(CURRENT_JOINT_CURVE_SPEC),
+                                 features=list(CURRENT_JOINT_CURVE_FEATURES))
 
 ROOT = Path(__file__).resolve().parent
 PILOT = "11200"
@@ -140,7 +147,6 @@ def evaluate_seoul(cache, tests, asof, artifact, districts):
 
 
 def main():
-    import joblib
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--seoul", action="store_true", help="Evaluate Gwangjin model transfer across all districts")
@@ -152,7 +158,7 @@ def main():
     # Both districts use the November 2026 pilot's publication cutoff.
     asof = pd.Period("2026-11", freq="M")
     tests = pd.period_range("2025-04", "2025-09", freq="M")
-    artifact = joblib.load(ROOT / "joint_model.joblib")["model"]
+    artifact = CURRENT_RECIPE    # The pilot recipe, whatever model is in service (it no longer is this one).
     if args.seoul:
         return evaluate_seoul(args.cache, tests, asof, artifact, args.district or DISTRICTS)
     origins = pd.period_range("2021-01", tests[-1], freq="M")

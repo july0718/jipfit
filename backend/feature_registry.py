@@ -86,6 +86,31 @@ FEATURE_GROUPS = {
                   "outsider_buy_share_6m", "subscription_accounts_yoy"),
 }
 
+# Explanation factors (plan NEW-모델-설명기능 §2-1): every feature a model may use belongs to one factor; explain.py
+# attributes a forecast to the factors the model's features fall in. A name outside the table (an experiment's
+# --extra-features column) goes to "other". Legacy names follow their feature (see EXPLAIN_FACTOR_OF).
+EXPLAIN_FACTORS = (
+    ("regional", "지역 시장 흐름",
+     ("district_apt_index_change_3m", "district_apt_index_change_12m", *FEATURE_GROUPS["regime_age"])),
+    ("price", "단지 가격 흐름", ("log_current", "momentum6", "momentum12", "volatility", "months_since_trade")),
+    ("activity", "거래 활동",
+     ("count6", "count12", *FEATURE_GROUPS["activity"], "act_seoul_n", "act_district_n", "act_dong_n",
+      "act_dong_count3", "act_dong_count_yoy")),
+    ("macro", "금리·거시", ("policy_rate", "policy_rate_change_3m", *FEATURE_GROUPS["macro"], "cpi_change_36m")),
+    ("complex", "단지 특성",
+     ("area_group", "built", "age", "floor_known", *FEATURE_GROUPS["complex"], "bc_rat", "exclusive_ratio",
+      "parking_per_hh", "stations_1km", "approved_station_dist_m", "uc_stations_1km", "uc_months_to_open",
+      "new_station_1km_24m", "redev_approved_1km_hh")),
+    ("calendar", "계절·시기", ("month_sin", "month_cos", "time_index")),
+    ("jeonse", "전세 시장", FEATURE_GROUPS["jeonse"]),
+    ("supply", "주택 공급", FEATURE_GROUPS["supply"]),
+    ("sentiment", "시장 심리", FEATURE_GROUPS["sentiment"]),
+)
+OTHER_FACTOR = ("other", "기타")
+EXPLAIN_FACTOR_OF = {name: key for key, _, names in EXPLAIN_FACTORS for name in names}
+EXPLAIN_FACTOR_OF.update({legacy: EXPLAIN_FACTOR_OF[name] for name, legacy in
+                          ((d.name, d.legacy_name) for d in CORE_FEATURES if d.legacy_name)})
+
 KEYS = ("complex_id", "area_group", "month")
 DISTRICT_KEYS = ("district", "month")   # A district-level table: one value per district and month.
 # Panel and model_inputs columns an extra feature may not overwrite.

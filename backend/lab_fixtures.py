@@ -48,18 +48,20 @@ def synthetic_source():
 
 
 FOLD_ORIGINS = pd.period_range("2019-01", "2026-06", freq="M")     # Long enough for every fold.
+# W7 (plan-w7-mid24 §B2): F2018 (cutoff 2018-04) needs 24-month targets known by then, i.e. origins up to 2016-02.
+MID_FOLD_ORIGINS = pd.period_range("2012-01", "2026-06", freq="M")
 HOMES_PER_DISTRICT = 4
 
 
-def fold_frame():
+def fold_frame(origins=FOLD_ORIGINS, horizons=(3, 6, 12)):
     """Random panel rows (four homes per district and month) whose targets follow momentum6."""
     rng = np.random.default_rng(7)
     homes = [(f"서울특별시 {name} 시험동|{number}|단지{number}", code)
              for code, name in DISTRICTS.items() for number in range(1, HOMES_PER_DISTRICT + 1)]
-    months = np.repeat(FOLD_ORIGINS.astype(str).to_numpy(), len(homes))
+    months = np.repeat(origins.astype(str).to_numpy(), len(homes))
     rows = len(months)
-    frame = pd.DataFrame({"complex_id": [cid for cid, _ in homes] * len(FOLD_ORIGINS),
-                          "district": [code for _, code in homes] * len(FOLD_ORIGINS),
+    frame = pd.DataFrame({"complex_id": [cid for cid, _ in homes] * len(origins),
+                          "district": [code for _, code in homes] * len(origins),
                           "month": months, "area_group": 60})
     for definition in CORE_FEATURES:
         if definition.name != "area_group":
@@ -74,7 +76,7 @@ def fold_frame():
     sparse = np.arange(rows) % 11 == 5
     frame.loc[sparse, "eligible"] = False
     frame.loc[sparse, "count12"] = rng.choice([1.0, 2.0], int(sparse.sum()))
-    for horizon in (3, 6, 12):
+    for horizon in horizons:
         target = 0.05 * horizon * frame.momentum6 + rng.normal(0.002 * horizon, 0.01, rows)
         # As in a real export: no target whose window lies beyond the last trade month.
         frame[f"y{horizon}"] = target.where(anchors.asi8 + horizon <= (ASOF - 2).ordinal)
@@ -110,6 +112,23 @@ def fold_panel_directory():
     directory = write_panel(Path(temporary.name) / "panel",
                             export_panel.panel_columns(fold_frame(), []))
     fold_panel_directory.temporary = temporary
+    return directory
+
+
+def mid_fold_frame():
+    """fold_frame from 2012 with the 3/6/12/24-month targets: rows for all eight folds of a 24-month model."""
+    return fold_frame(MID_FOLD_ORIGINS, (3, 6, 12, 24))
+
+
+@lru_cache(maxsize=1)
+def mid_fold_panel_directory():
+    """One synthetic panel per test process for the W7 (3, 6, 12, 24) tools (plan-w7-mid24 §B2)."""
+    from model_lab import export_panel
+
+    temporary = TemporaryDirectory()
+    directory = write_panel(Path(temporary.name) / "panel",
+                            export_panel.panel_columns(mid_fold_frame(), []))
+    mid_fold_panel_directory.temporary = temporary
     return directory
 
 

@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "model_sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+  "model_version": "joint_curve@2026-12-20261203",
+  "cutoff": "2026-12",
+  "features": {
+    "area_group": 85.0,
+    "built": 2000.0,
+    "age": 16.0,
+    "log_current": 6.494109438783779,
+    "count6": 4.0,
+    "count12": 8.0,
+    "momentum6": 0.034382650069580384,
+    "momentum12": 0.06480275683735144,
+    "volatility": 0.04981742740502362,
+    "months_since_trade": 0.0,
+    "floor_known": 8.5,
+    "month_sin": -2.4492935982947064e-16,
+    "month_cos": 6.123233995736766e-17,
+    "policy_rate": 2.0,
+    "policy_rate_change_3m": 0.0,
+    "district_apt_index_change_3m": 0.006947579332946661,
+    "district_apt_index_change_12m": 0.031071230076698632,
+    "act_seoul_count3": 18284.0,
+    "act_seoul_count_change": -0.012815833813591838,
+    "act_seoul_count_yoy": 0.11205774763967306,
+    "act_seoul_trend6": 0.027536615060981682,
+    "act_district_count3": 790.0,
+    "act_district_count_change": -0.0014234877848537351,
+    "act_district_count_yoy": 0.12082927198244658,
+    "act_district_trend6": 0.036907208063652455,
+    "act_dong_count_change": 0.0,
+    "act_dong_trend6": 0.03704538083907355,
+    "peer_trend6": 0.03657163062100896,
+    "peer_n": 21.0,
+    "mortgage_rate": 3.51,
+    "mortgage_rate_change_3m": 0.0,
+    "mortgage_spread": 1.6400000000000001,
+    "real_mortgage_rate": 2.0303441191035607,
+    "term_spread": 0.43599999999999994,
+    "m2_yoy": 7.092394364443888,
+    "housing_csi": 111.0,
+    "cpi_yoy": 1.6655354815078294
+  },
+  "source": {
+    "panel": {
+      "asof": "2026-12",
+      "sha256": "d345bdaa8c863d6165b1296ad9a3efb313c8c75335337a3f775add86aacc085c",
+      "training_exclusions": true
+    },
+    "rows": 987918,
+    "months": [
+      "2007-08",
+      "2026-07"
+    ],
+    "created_at": "2026-12-03T11:08:08+00:00"
+  }
+}
