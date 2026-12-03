@@ -346,5 +346,5 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m mod
 
 - 모델을 파일 복사로 직접 바꾸면 `model_manifest.json`과 어긋나 승격·롤백과 테스트가 거부합니다.
 - `train_seoul.py`, `evaluate_districts*.py`, `verify_southern.py`는 운영 모델이 JointCurve이고 열 이름이 `gwangjin_*`라고 가정합니다. 다른 방식이나 `district_*` 이름의 모델을 처음 승격하는 PR에서 함께 정리합니다.
-- 서비스에서 `reject_row`인 추가 피처의 값이 없는 행이 생기면 그 요청(구 전체 목록 포함)이 실패합니다. 승격 검사는 승격 시점의 값만 확인합니다.
+- 서비스에서 `reject_row`인 추가 피처 등 필수 입력이 빠진 행은 그 행만 예측에서 빠지고(목록은 `predictable = false`, 상세는 404), 빠진 행 수와 첫 이유가 로그에 남습니다. 모든 행이 빠지면 오류로 기록됩니다. 승격 검사는 승격 시점의 값만 확인하므로, 승격 뒤에는 `check_golden --all-districts`로 25개 구를 확인합니다.
 - 운영 모델이 추가 피처를 쓰기 시작하면, 그 공급자가 실패한 날의 게시는 중단되고 이전 입력이 유지됩니다.
