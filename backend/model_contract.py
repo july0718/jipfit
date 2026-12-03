@@ -21,8 +21,9 @@ SHORT_HORIZONS = (3, 6, 12)
 MID_HORIZONS = (24, 36)
 LONG_HORIZONS = (48, 60)
 ALL_HORIZONS = (3, 6, 12, 24, 36, 48, 60)
+MID24_HORIZONS = (3, 6, 12, 24)     # W7: the short curve plus a direct 24-month forecast (plan-w7-mid24 §B1).
 HORIZONS = SHORT_HORIZONS
-ALLOWED_HORIZON_SETS = (SHORT_HORIZONS, ALL_HORIZONS)
+ALLOWED_HORIZON_SETS = (SHORT_HORIZONS, MID24_HORIZONS, ALL_HORIZONS)
 QUANTILES = (0.1, 0.5, 0.9)
 FORMAT = 2
 INPUT_KINDS = ("tabular", "sequence")
@@ -30,6 +31,10 @@ INPUT_KINDS = ("tabular", "sequence")
 # The production recipe in use when the contract was written. Comparison models and baselines train with these,
 # whatever artifact is in service later.
 CURRENT_JOINT_CURVE_SPEC = {"id": "joint_curve_allhistory", "gap": 4.0, "curvature_penalty": 0.25, "half_life": 0}
+# W7 (plan-w7-mid24): the 24-month baseline B24_drift, i.e. the current joint curve for 3/6/12 plus the drift
+# baseline for 24 months (models/mid_direct.spec.json with mid_method drift).
+CURRENT_MID24_BASELINE_SPEC = {"id": "mid_direct", "gap": 4.0, "curvature_penalty": 0.25, "half_life": 0,
+                               "mid_method": "drift"}
 CURRENT_JOINT_CURVE_FEATURES = (
     "area_group", "built", "age", "log_current", "count6", "count12", "momentum6", "momentum12", "volatility",
     "months_since_trade", "floor_known", "time_index", "month_sin", "month_cos", "policy_rate",

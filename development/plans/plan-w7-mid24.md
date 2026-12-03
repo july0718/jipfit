@@ -82,7 +82,7 @@ class MidDirectRecipe:
 1. `self.short_ = JointCurveRecipe(short_spec, features).fit(table, y[:, :3], available[:, :3], cutoff)`
    - `build_artifact`의 `keep`에는 "단기 정답은 모두 NaN이고 `y24`만 있는 행"이 더해질 수 있다. 하지만 `JointCurve.fit`이 자기 마스크로 그런 행을 다시 거르므로 학습 행·순서는 `joint_curve` 단독과 같다. 이것을 테스트로 고정한다.
 2. 24개월 마스크: `mask24 = joint_model.available_mask(table, y[:, 3:4], available[:, 3:4], cutoff)[:, 0]`
-   - `eligibility.min_count12 == 1`이면(W5와 같은 후보) `mask24 &= table.count12 >= 3`이다. 희소 행은 24개월 학습에서 뺀다.
+   - (구현 12-03) `eligibility.min_count12 != 3`인 spec은 생성자에서 거부한다. 아래 predict의 "희소" 문단 참조.
 3. `mid_method == "hgb"`
    - 정답 `y[mask24, 3]`
    - 가중치 = 기준월별 동일 가중 `1 / (그 기준월 행 수)` × 시간 감쇠 `2 ** (−(cutoff − available) / half_life)`(`half_life`가 0이면 감쇠 없음). `JointCurve.fit`과 같은 식이며, 평균 1로 정규화한다.
@@ -102,9 +102,8 @@ class MidDirectRecipe:
   - `hgb`: `self.mid_.predict(table[features])`
   - `drift`: `self.mid_rate_ * 24`(행마다 같은 값)
 - 요청 순서대로 `(n, len(months))`를 돌려준다.
-- W5 후보(`min_count12 == 1`)일 때 `count12 < 3` 행의 24 열은 **NaN**이다.
-  - `inference`가 NaN 기간을 응답에서 빼는지 B5에서 확인한다.
-  - 빼지 못하면 `servable`/`forecast_many`에서 기간별로 거른다. 이 경우 W5와 W7을 같은 후보로 묶지 않고, 이 문단을 W5 채택 시점에 다시 설계한다.
+- (구현 12-03, 변경) 희소 행의 24 열을 NaN으로 두는 안은 버렸다. `inference.checked_growth`가 모든 기간의 유한값을 요구하므로 NaN 열은 서비스에서 오류가 된다. 대신 **`eligibility.min_count12 != 3`인 spec을 생성자에서 `ValueError`로 거부**한다. W5와 W7은 같은 후보로 묶지 않으며, W5 채택 뒤 묶어야 하면 이 문단을 다시 설계한다.
+- (구현 12-03) 부분 요청도 항상 단기 3열 전체를 계산한 뒤 고른다. 일부 기간만 계산하면 기저 행렬 곱의 부동소수점 차이로 전체 요청과 값이 달라졌다.
 
 **속성 위임**(설명 기능·감사용)
 
@@ -126,7 +125,7 @@ class MidDirectRecipe:
 3. **drift:** 24 열이 상수이고 `mean(성숙 y12) / 12 × 24`와 같다.
 4. **부분 요청:** `predict(table, (3, 6, 12))`가 3열이고 단기 결과와 같다. `predict(table, (36,))`는 `ValueError`.
 5. **유한값:** 정상 행에서 NaN·inf가 없다.
-6. **희소:** `eligibility={"min_count12": 1}`이면 `count12 < 3` 행의 24 열이 NaN이고 단기 열은 유한하다.
+6. **희소:** (구현 12-03) `eligibility={"min_count12": 1}` spec은 `ValueError`, `{"min_count12": 3}`은 허용.
 7. `registry.RECIPES` 키가 `{"joint_curve", "lstm", "mid_direct"}`다(`test_horizon_contract.py` 51행 부근의 묶음 D-5 고정 테스트를 갱신).
 
 ### B3. 실험·컨포멀 도구 (`model_lab/experiment.py`, `model_lab/conformal.py`, 2시간)
@@ -163,7 +162,7 @@ fixture로 만든 `(3,6,12,24)` 형식 2 산출물로 다음을 확인한다.
 
 | 대상 | 확인할 것 |
 |---|---|
-| `inference.forecast_many`/`servable` | 응답 `forecasts`에 4개 기간, 24개월에 `horizon_group == "mid"`, `cagr_percent`가 있음. 분위수 산출물(컨포멀 래퍼)이면 `low/high`도 있음. 24 열이 NaN인 행(B2 희소)의 처리 |
+| `inference.forecast_many`/`servable` | 응답 `forecasts`에 4개 기간, 24개월에 `horizon_group == "mid"`, `cagr_percent`가 있음. 분위수 산출물(컨포멀 래퍼)이면 `low/high`도 있음. (희소 NaN 열은 B2 변경으로 생기지 않음) |
 | `forecast_tracking.save_snapshots`/`save_outcomes` | `forecast_snapshot_horizons`에 24행이 저장되고, `m + 26 ≤ 기준월`이 되기 전에는 채점하지 않음 |
 | `model_lab.select_golden`/`check_golden` | 새 산출물로 골든을 다시 기록하면 `horizons` 불일치 없이 통과 |
 | `model_lab.conformal` | 8회차 래퍼 생성. 구간이 F2021~F2025에 생기고 F2018~F2020에는 사유가 기록됨. 점 예측 불변 확인 통과 |
@@ -226,3 +225,12 @@ W7 절을 새로 둔다.
 - **학습 시간:** 회차가 5개에서 8개로, 회차당 모델이 HGB 2개에서 3개로 늘어난다. 실험 1회 시간이 `W2_hl48`의 약 2배가 될 것으로 본다(추정, 완료 기준 2에서 실측).
 - **단기 구간 판정 회차가 늘어난다:** 8회차 산출물에 컨포멀을 씌우면 단기 구간도 F2021부터 생긴다(단기만인 W6는 F2023부터). W6를 W7 후보와 묶으면 단기 포함률 판정 회차가 늘어난다.
 - **예측 성능 화면:** 공식 과거 검증(`evaluate_seoul_holdout`)은 3·6·12개월만 계산한다. 2년은 운영 스냅샷이 성숙한 뒤(`m + 26`) 채점된다. 과거 검증표에 2년을 넣을지는 기획안 10장 결정 사항이다.
+
+## 구현 기록 (12-03, `backend`)
+
+- B1~B6 구현. 테스트: `test_mid_direct.py`(B2), `test_w7_tools.py`(B3·B4·B5), `test_horizon_contract.py` 갱신.
+- 설계 대비 변경
+  - 희소: NaN 열 대신 `min_count12 != 3` spec 거부(위 B2).
+  - **승격 차단 검사(`compare_models`)**: 기존 검사는 기준선 spec이 `CURRENT_JOINT_CURVE_SPEC`이 아니면, 그리고 패널에 기준 성능 기록이 없는 회차(F2018~F2020)가 있으면 차단했다. 그대로면 24개월 후보는 승격할 수 없다. `model_contract.CURRENT_MID24_BASELINE_SPEC`(현행 JointCurve spec + `id: mid_direct`, `mid_method: drift`)을 두고 (3,6,12,24) 비교의 기준선은 이 spec이어야 하게 했다. 재현 기록 요구에서는 `long` 회차를 뺐다(핵심 회차 F2021~F2025의 3·6·12개월 재현으로 기준선이 현행인지 확인). 따라서 `B24_drift`는 `--base core`와 기본 spec으로 만들어야 한다.
+  - `validate_api.py`: 응답 기간이 정확히 `[3, 6, 12]`인지 보던 검사를 앞 3개만 보도록 바꿨다(24개월이 뒤에 붙음).
+- 자동 테스트로 확인하지 못한 것: `forecast_tracking.save_snapshots`/`save_outcomes`(DB 테스트는 `JIPFIT_TEST_DSN`이 있어야 돌고 로컬에서는 건너뜀. 코드는 기간을 응답에서 읽고 `ALL_HORIZONS`(24 포함)로 채점해 그대로 동작할 것으로 봄), 일간 게시(`refresh`) 공개 JSON, `benchmark_web.py`(개발용, `[3,6,12]` 고정 그대로).

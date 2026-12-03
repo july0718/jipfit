@@ -20,7 +20,8 @@ from feature_registry import leak_warnings
 from indexed_reference import uses_indexed_reference
 from inference import predict_panel, predict_quantiles_panel
 from joint_model import HORIZONS
-from model_contract import (CURRENT_JOINT_CURVE_SPEC, SAME_MODEL_KEYS, SHORT_HORIZONS, artifact_format,
+from model_contract import (CURRENT_JOINT_CURVE_SPEC, CURRENT_MID24_BASELINE_SPEC, MID24_HORIZONS, SAME_MODEL_KEYS,
+                            SHORT_HORIZONS, artifact_format,
                             artifact_horizons, artifact_quantiles, load_artifact, model_version)
 from model_lab.folds import ALL_FOLDS, FOLDS, REGRESSION, SELECTION, fold_path, folds_for_horizons, select_folds
 from model_lab.panel import file_sha256, load_panel, rejected_rows, with_extra, write_json
@@ -666,10 +667,15 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
     )
     repeated = reproduction(panel.manifest, own_rows)
     baseline = next(iter(sides["baseline"].values()))[1]
-    if baseline.get("spec", getattr(baseline["model"], "spec", None)) != CURRENT_JOINT_CURVE_SPEC:
-        block("기준선이 현행 JointCurve spec이 아님")
+    # A (3, 6, 12, 24) candidate is held against B24_drift: the current joint curve plus the 24-month drift.
+    expected_spec = CURRENT_MID24_BASELINE_SPEC if tuple(horizons) == MID24_HORIZONS else CURRENT_JOINT_CURVE_SPEC
+    if baseline.get("spec", getattr(baseline["model"], "spec", None)) != expected_spec:
+        block("기준선이 현행 JointCurve spec이 아님" if expected_spec is CURRENT_JOINT_CURVE_SPEC
+              else "기준선이 현행 24개월 기준(B24_drift: 현행 JointCurve + drift) spec이 아님")
     recorded = (panel.manifest.get("baseline") or {}).get("folds", {})
-    unrecorded = [fold.name for fold in folds if fold.name not in recorded]
+    # The export records the current recipe on the short-horizon folds only; the long folds (F2018..F2020) of
+    # a 24-month comparison are not reproduced, the core folds still check that the baseline is the current one.
+    unrecorded = [fold.name for fold in folds if fold.name not in recorded and fold.group != "long"]
     if unrecorded:
         block(f"패널에 기준 성능 기록이 없어 재현을 확인하지 못한 회차: {', '.join(unrecorded)}")
     if repeated and not repeated["matches"]:

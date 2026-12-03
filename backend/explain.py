@@ -82,9 +82,22 @@ def group_shapley(predict, table, baseline, groups, chunk=8192):
 
 
 def model_correction(model, months):
-    """Log growth per horizon that no feature drives: the joint curve's calibration ``bias_`` (zero without it)."""
+    """Log growth per horizon that no feature drives: the joint curve's calibration ``bias_`` (zero without it).
+
+    A model with a ``short_model`` (W7 mid_direct) takes the short horizons from that joint curve; its 24-month
+    regressor has no calibration, so that horizon gets zero."""
     from joint_model import JointCurve, basis
 
+    short = getattr(model, "short_model", None)
+    if short is not None:
+        months = [int(month) for month in months]
+        result = np.zeros(len(months))
+        inner = [month for month in months if month <= 12]
+        if inner:
+            values = model_correction(short, inner)
+            for month, value in zip(inner, values):
+                result[months.index(month)] = value
+        return result
     bias = getattr(model, "bias_", None)
     if isinstance(model, JointCurve) and bias is not None:
         return np.asarray(bias, dtype=float) @ basis(months, model.spec.get("gap", 4.)).T
@@ -200,4 +213,5 @@ def explain_rows(model, rows, baseline):
             "horizons": items,
         })
     return result
+
 

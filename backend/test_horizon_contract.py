@@ -6,7 +6,7 @@ import pandas as pd
 
 import features
 import inference
-from model_contract import ALL_HORIZONS, SHORT_HORIZONS, artifact_horizons, horizon_group
+from model_contract import ALL_HORIZONS, MID24_HORIZONS, SHORT_HORIZONS, artifact_horizons, horizon_group
 from model_lab.compare_models import drift_monthly_rate
 from model_lab.folds import ALL_FOLDS, SHORT_FOLDS, folds_for_horizons, select_folds
 from models.registry import RECIPES
@@ -47,8 +47,16 @@ class HorizonContractTests(unittest.TestCase):
         self.assertEqual(horizon_group(24), "mid")
         self.assertEqual(horizon_group(60), "long")
 
-    def test_registry_has_only_joint_curve_and_lstm(self):
-        self.assertEqual(sorted(RECIPES), ["joint_curve", "lstm"])
+    def test_mid24_horizon_set_is_allowed_and_others_are_not(self):
+        self.assertEqual(artifact_horizons({"format": 2, "horizons": [3, 6, 12, 24]}), MID24_HORIZONS)
+        self.assertEqual(artifact_horizons({"format": 2, "horizons": list(ALL_HORIZONS)}), ALL_HORIZONS)
+        for refused in ([3, 6, 12, 24, 36], [24], [3, 6, 24]):
+            with self.subTest(horizons=refused), self.assertRaises(ValueError):
+                artifact_horizons({"format": 2, "horizons": refused})
+        self.assertEqual(artifact_horizons({"cutoff": "2026-11"}), SHORT_HORIZONS)     # Format 1.
+
+    def test_registry_has_joint_curve_lstm_and_mid_direct(self):
+        self.assertEqual(sorted(RECIPES), ["joint_curve", "lstm", "mid_direct"])
 
 
 if __name__ == "__main__":
