@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr
 from importlib import util
 from io import StringIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,6 +16,7 @@ from test_forecast_performance import installed, real_psycopg
 AVAILABLE = installed("sklearn", "pyarrow") and real_psycopg()
 TORCH = util.find_spec("torch") is not None
 FOLDS = "F2023,F2025"
+ROOT = Path(__file__).resolve().parent
 
 
 def synthetic(n=900, seed=0):
@@ -176,6 +178,71 @@ class LSTMTests(unittest.TestCase):
             loaded.predict(table.head(2), (3, 6), sequence=batch.take(slice(0, 2)))
         with self.assertRaisesRegex(ValueError, "Unknown lstm spec"):
             LSTMRecipe({"hiden": 3}, ["b"])
+
+
+@unittest.skipUnless(TORCH, "torch is required (requirements-model.txt or requirements-gpu.txt)")
+class LSTMInnerValidationTests(unittest.TestCase):
+    """The early stopping split uses nothing the validation months or later targets could leak."""
+    CUTOFF = pd.Period("2024-12", freq="M")
+
+    def data(self, n=900):
+        from sequence_inputs import SequenceBatch
+
+        table, y, available = synthetic(n=n)
+        rng = np.random.default_rng(3)
+        values = rng.normal(size=(len(table), 18, 2)).astype(np.float32)
+        values[rng.random(values.shape) < 0.1] = np.nan
+        batch = SequenceBatch(values, rng.random((len(table), 18)) < 0.5, ["x", "z"])
+        y = np.where(available <= self.CUTOFF.ordinal, y, np.nan)         # What is known at the cutoff.
+        return table, y, available, batch
+
+    def fit(self, table, y, available, batch, **spec):
+        from models.lstm import LSTMRecipe
+
+        model = LSTMRecipe({"epochs": 3, "hidden": 8, "batch": 256, "device": "cpu", **spec}, ["b"])
+        return model.fit(table, y, available, self.CUTOFF, sequence=batch)
+
+    def test_the_default_leaves_a_mature_validation_target_for_every_horizon(self):
+        from models.lstm import DEFAULTS
+
+        self.assertEqual(DEFAULTS["valid_months"], 16)
+        self.assertEqual(json.loads((ROOT / "models/lstm.spec.json").read_text(encoding="utf-8"))["valid_months"], 16)
+        table, y, available, batch = self.data()
+        model = self.fit(table, y, available, batch)
+        self.assertEqual(sorted(model.validation_rows_by_horizon_), ["12", "3", "6"])
+        counts = model.validation_rows_by_horizon_
+        self.assertTrue(all(count > 0 for count in counts.values()))
+        self.assertLess(counts["12"], counts["3"])          # The 12-month targets mature last.
+
+    def test_a_validation_without_a_mature_12_month_target_stops_the_fit(self):
+        table, y, available, batch = self.data()
+        with self.assertRaisesRegex(ValueError, "no mature validation target for the 12m horizon; raise valid_months"):
+            self.fit(table, y, available, batch, valid_months=12)
+        self.fit(table, y, available, batch, valid_months=16)
+
+    def test_the_standardization_ignores_the_validation_rows(self):
+        table, y, available, batch = self.data()
+        first_valid = (self.CUTOFF - 16).ordinal
+        inside = pd.PeriodIndex(table.month, freq="M").asi8 >= first_valid
+        shifted = table.assign(b=np.where(inside, table.b + 100.0, table.b))
+        moved = type(batch)(np.where(inside[:, None, None], batch.values + 50.0, batch.values), batch.mask,
+                            batch.channels)
+        plain, other = self.fit(table, y, available, batch), self.fit(shifted, y, available, moved)
+        for name in ("seq_mean_", "seq_scale_", "tab_mean_", "tab_scale_"):
+            np.testing.assert_array_equal(getattr(plain, name), getattr(other, name))
+        self.assertTrue(np.isfinite(plain.tab_mean_).all() and abs(float(plain.tab_mean_[0])) < 1.0)
+
+    def test_a_training_target_that_matures_after_the_first_validation_month_does_not_count(self):
+        table, y, available, batch = self.data()
+        first_valid = (self.CUTOFF - 16).ordinal
+        months = pd.PeriodIndex(table.month, freq="M").asi8
+        late = (months < first_valid)[:, None] & (available > first_valid) & np.isfinite(y)
+        self.assertTrue(late.any())
+        garbage = np.where(late, 5.0, y)
+        plain, other = self.fit(table, y, available, batch), self.fit(table, garbage, available, batch)
+        self.assertEqual(plain.validation_rows_by_horizon_, other.validation_rows_by_horizon_)
+        for key, value in plain.weights_.items():
+            np.testing.assert_array_equal(value, other.weights_[key])
 
 
 if __name__ == "__main__":

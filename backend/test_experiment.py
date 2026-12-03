@@ -137,6 +137,13 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different spec"):
             self.run_it("E1", groups=["activity"])
 
+    def test_a_candidate_that_opens_sparse_rows_is_also_compared_on_them(self):
+        report = self.run_it("E_sparse", overrides={"eligibility": {"min_count12": 1}})
+        self.assertEqual(sorted(report["sparse_verdict"]["horizons"]), ["12", "3", "6"])
+        self.assertTrue((self.lab / "reports/E_sparse/sparse.csv").exists())
+        self.assertNotIn("sparse_verdict", self.reports["E1"])
+        self.assertFalse((self.lab / "reports/E1/sparse.csv").exists())
+
     def test_district_and_complex_extra_files_are_joined_and_used_by_the_model(self):
         with TemporaryDirectory() as directory:
             paths = self.write_extras(directory)

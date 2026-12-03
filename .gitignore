@@ -15,6 +15,7 @@ frontend/public/data/
 
 # Raw, per-complex holdout results must stay local. Publish only aggregated JSON.
 /backend/holdout-output/
+/backend/pilot_cache/seoul-training/*-seoul-residuals.csv
 
 # Local editor settings and database dumps
 .vscode/

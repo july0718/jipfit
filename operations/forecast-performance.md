@@ -107,7 +107,7 @@ docker compose run --rm --no-deps -v "${audit}:/audit" api python import_backtes
 
 ### 공식 결과가 거부될 때
 
-`official`은 이번에 계산한 3·6·12개월 서울 모델의 MAE·Bias가 `frontend/public/metadata/seoul-forecast-reference.json`과 1e-6 안에서 같아야 가져옵니다. 다르면 두 값을 출력하고 아무것도 쓰지 않습니다. 성능 화면과 공개 오차 참고범위가 서로 다른 평가를 가리키지 않게 하는 장치입니다.
+`official`은 이번에 계산한 3·6·12개월 서울 모델의 MAE·Bias가 `frontend/public/metadata/seoul-forecast-reference.json`과 1e-6 안에서 같아야 가져옵니다. 다르면 두 값을 출력하고 아무것도 쓰지 않습니다. 성능 화면과 공개 오차 참고범위가 서로 다른 평가를 가리키지 않게 하는 장치입니다. `--model` 파일의 SHA-256이 공개 JSON의 `model_sha256`과 같은지, 요약·구별·월별 세 CSV의 표본 수(`eligible`·`scored`)가 서로 맞아떨어지는지도 대조합니다(`trend`도 표본 수는 대조).
 
 - 2-1단계(공개 기준 자료 교체)를 건너뛰었으면 거부됩니다. 공개 JSON은 2026-11-21 DB로 만들었고, 그 뒤 거래 정정·해제·추가와 학습 제외 지정이 있었기 때문입니다. 2-1단계를 하고 다시 가져옵니다.
 - 2-1단계를 했는데도 거부되면, 교체한 파일이 `holdout-2025-04`가 아닌 다른 평가에서 나온 것입니다. 허용폭을 넓히지 말고 파일을 확인합니다.
@@ -116,6 +116,10 @@ docker compose run --rm --no-deps -v "${audit}:/audit" api python import_backtes
 ### 지수 자료가 부족할 때
 
 `--test-end`의 달까지 `macro_raw.csv`·`seoul_audit_indexes.csv`가 덮지 못하면 학습 전에 멈추고 `covered through YYYY-MM`을 출력합니다. 기간을 줄일지, 지수 자료를 갱신할지 정한 뒤 다시 실행합니다.
+
+## 평가의 한계
+
+과거 기준월의 입력은 **지금 DB의 거래 상태**(그 뒤의 해제·정정·학습 제외까지 반영)로 다시 만듭니다. 거래마다 수집·해제 시각을 보관하지 않아 그 시점에 알려진 상태를 복원할 수 없고, 단지 특성(학교 거리·주차 등)도 현재 값입니다. 그래서 같은 모델을 다시 평가하면 공개 수치가 조금 달라질 수 있습니다.
 
 ## 실시간 추적 확인
 

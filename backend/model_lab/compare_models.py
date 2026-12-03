@@ -21,7 +21,7 @@ from indexed_reference import uses_indexed_reference
 from inference import predict_panel, predict_quantiles_panel
 from joint_model import HORIZONS
 from model_contract import (CURRENT_JOINT_CURVE_SPEC, SAME_MODEL_KEYS, SHORT_HORIZONS, artifact_format,
-                            artifact_horizons, load_artifact, model_version)
+                            artifact_horizons, artifact_quantiles, load_artifact, model_version)
 from model_lab.folds import ALL_FOLDS, FOLDS, REGRESSION, SELECTION, fold_path, folds_for_horizons, select_folds
 from model_lab.panel import file_sha256, load_panel, rejected_rows, with_extra, write_json
 
@@ -34,6 +34,8 @@ LONG_CAGR_BIAS_LIMIT_PP = 2.5   # Mid/long annualized |Bias| limit (%p/yr).
 LONG_CAGR_MAE_LIMIT_PP = 0.75   # Mid/long per-fold annualized MAE worsening limit (%p/yr).
 COVERAGE_RANGE = (70.0, 90.0)   # Empirical 80% quantile coverage acceptable range.
 DISTRICT_ALERT_PP = 1.0
+SPARSE_MAE_RATIO = 1.5          # A candidate that opens sparse rows: their MAE <= this x the served rows' MAE,
+SPARSE_MIN_ROWS = 100           # on at least this many rows with a known target (plan-model-improvement W5).
 COUNT_BINS = ("3-5", "6-12", "13+")
 BREAKDOWNS = {"summary": [], "district": ["district"], "month": ["month"], "count12": ["count12_bin"],
               "price_band": ["price_band"], "last_trade_band": ["last_trade_band"], "built_band": ["built_band"]}
@@ -204,6 +206,32 @@ def sparse_table(rows):
     return table
 
 
+def sparse_verdict(sparse, summary, horizons):
+    """Whether sparse rows may be opened (plan-model-improvement W5), per short horizon on the pooled selection
+    folds: enough rows with a known target, the candidate's sparse MAE within SPARSE_MAE_RATIO of its MAE on the
+    served rows, and the same sign of Bias as on the served rows (zero counts as either sign)."""
+    sparse = sparse.set_index(["fold", "horizon", "model"]) if sparse is not None else None
+    summary = summary.set_index(["fold", "horizon", "model"])
+    items = {}
+    for horizon in (int(h) for h in horizons if int(h) <= 12):
+        key = (COMBINED, horizon, "candidate")
+        if sparse is None or key not in sparse.index or key not in summary.index:
+            items[str(horizon)] = {"with_target": 0, "ok": False}
+            continue
+        rare, normal = sparse.loc[key], summary.loc[key]
+        with_target = int(rare.with_target)
+        rows_ok = with_target >= SPARSE_MIN_ROWS
+        mae_ok = bool(rare.mae_pp <= SPARSE_MAE_RATIO * normal.mae_pp)
+        bias_ok = bool(np.sign(rare.bias_pp) * np.sign(normal.bias_pp) >= 0)
+        items[str(horizon)] = {
+            "with_target": with_target, "sparse_mae_pp": float(rare.mae_pp), "mae_pp": float(normal.mae_pp),
+            "sparse_bias_pp": float(rare.bias_pp), "bias_pp": float(normal.bias_pp),
+            "rows_ok": bool(rows_ok), "mae_ok": mae_ok, "bias_ok": bias_ok,
+            "ok": bool(rows_ok and mae_ok and bias_ok)}
+    return {"passed": bool(items) and all(item["ok"] for item in items.values()),
+            "mae_ratio_limit": SPARSE_MAE_RATIO, "min_rows": SPARSE_MIN_ROWS, "horizons": items}
+
+
 def with_pooled_selection(rows):
     """The rows, followed by those of the selection folds again as fold ``selection``."""
     selection = {fold.name for fold in ALL_FOLDS if fold.role == SELECTION}
@@ -295,7 +323,37 @@ def regression_bias(summary, horizons=(3, 6, 12)):
     return out
 
 
-def judge(tables, *, horizons=HORIZONS, folds=None):
+def short_coverage(summary, short_h, folds, quantiles_declared):
+    """{horizon: {combined, folds, ok}}: the 80% interval coverage of the short horizons, or None when the
+    candidate gives no interval. Each finite value (pooled selection, and each fold that has one) must lie in
+    COVERAGE_RANGE; an artifact that declares quantiles must have scored at least one."""
+    has_column = "coverage_80_pct" in summary.columns
+    if not has_column and not quantiles_declared:
+        return None
+
+    def finite(key):
+        if not has_column or key not in summary.index:
+            return None
+        value = summary.loc[key].coverage_80_pct
+        return float(value) if np.isfinite(value) else None
+
+    def inside(value):
+        return COVERAGE_RANGE[0] <= value <= COVERAGE_RANGE[1]
+
+    report = {}
+    for horizon in short_h:
+        combined = finite((COMBINED, horizon, "candidate"))
+        by_fold = {fold.name: finite((fold.name, horizon, "candidate")) for fold in folds}
+        by_fold = {name: value for name, value in by_fold.items() if value is not None}
+        scored = ([combined] if combined is not None else []) + list(by_fold.values())
+        ok = all(inside(value) for value in scored) and (bool(scored) or not quantiles_declared)
+        report[str(horizon)] = {"combined": combined, "folds": by_fold, "ok": bool(ok)}
+    if not any(item["combined"] is not None or item["folds"] for item in report.values()) and not quantiles_declared:
+        return None     # No interval anywhere: a model without quantiles is not judged on them.
+    return report
+
+
+def judge(tables, *, horizons=HORIZONS, folds=None, quantiles_declared=None):
     """The verdict fixed before looking (§13-1, plan-long-horizon §3-3, plan-model-env §4-1):
     Short horizons (3, 6, 12m):
       1. selection folds: every horizon's pooled MAE is no worse than baseline, and the mean over the selection
@@ -303,6 +361,8 @@ def judge(tables, *, horizons=HORIZONS, folds=None):
       2. each selection fold: no horizon's MAE is worse by more than 0.5%p;
       3. the regression fold: the same 0.5%p limit; its Bias change per horizon is reported (regression_bias),
          not judged.
+    7. when the candidate gives intervals (short horizons too): 70% <= coverage_80_pct <= 90% pooled and in every
+       fold that scored one (``coverage`` in the verdict); an artifact declaring quantiles must have scored some.
     Mid/long horizons (24, 36, 48, 60m, when present):
       4. pooled selection: candidate MAE <= baseline, flat, and drift; |cagr_bias_pp| <= 2.5%p/yr;
       5. each mature selection fold: cagr_mae worsening <= 0.75%p/yr;
@@ -341,6 +401,10 @@ def judge(tables, *, horizons=HORIZONS, folds=None):
         "regression_fold": all(item["ok"] for item in limits if item["role"] == REGRESSION),
     }
 
+    short_cover = short_coverage(summary, short_h, folds, quantiles_declared) if short_h else None
+    if short_cover is not None:
+        rules["quantile_coverage"] = all(item["ok"] for item in short_cover.values())
+
     if long_h:
         long_checks = {}
         long_fold_ok = True
@@ -372,7 +436,7 @@ def judge(tables, *, horizons=HORIZONS, folds=None):
                     long_fold_ok = False
         rules["long_selection_combined"] = all(all(v.values()) for v in long_checks.values()) if long_checks else False
         rules["long_selection_folds"] = long_fold_ok
-        rules["quantile_coverage"] = coverage_ok
+        rules["quantile_coverage"] = coverage_ok and rules.get("quantile_coverage", True)
         combined.update(long_checks)
 
     district = tables["district"].query("fold == @COMBINED").pivot(
@@ -382,7 +446,7 @@ def judge(tables, *, horizons=HORIZONS, folds=None):
              for (code, horizon), value in change[change > DISTRICT_ALERT_PP].items()]
     return {"passed": all(rules.values()), "rules": rules, "combined": combined, "folds": limits,
             "selection_bias": bias_report, "regression_bias": regression_bias(summary, short_h),
-            "worse_districts": worse}
+            "coverage": short_cover, "worse_districts": worse}
 
 
 def json_records(table):
@@ -579,30 +643,38 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
     used = [name for name in first["model"].features if name in extras.missing]
     for fold in folds:
         warnings += [f"{fold.name} {text}" for text in leak_warnings(frame, used, fold.cutoff)]
+    blockers = []       # A warning that also stops promotion (promote_model.check_artifacts).
+
+    def block(text):
+        warnings.append(text)
+        blockers.append(text)
+
     for side, artifacts in sides.items():
         trained = {artifact.get("panel", {}).get("sha256") for _, artifact in artifacts.values()}
         if trained - {None, panel.sha256}:
-            warnings.append(f"{side}은(는) 다른 패널로 학습한 산출물")
+            block(f"{side}은(는) 다른 패널로 학습한 산출물")
         if any(artifact.get("panel", {}).get("training_exclusions") is False for _, artifact in artifacts.values()):
-            warnings.append(f"{side}은(는) 학습 제외를 적용하지 않은 패널로 학습함 (승격 불가)")
+            block(f"{side}은(는) 학습 제외를 적용하지 않은 패널로 학습함 (승격 불가)")
     if not panel.training_exclusions:
-        warnings.append("학습 제외를 적용하지 않은 비교용 패널에서 평가")
+        block("학습 제외를 적용하지 않은 비교용 패널에서 평가")
     required_folds = folds_for_horizons(horizons)
     verdict = (
-        judge(tables, horizons=horizons, folds=required_folds)
+        judge(tables, horizons=horizons, folds=required_folds,
+              quantiles_declared=artifact_quantiles(first) is not None)
         if {fold.name for fold in folds} == {fold.name for fold in required_folds}
         else None
     )
     repeated = reproduction(panel.manifest, own_rows)
     baseline = next(iter(sides["baseline"].values()))[1]
     if baseline.get("spec", getattr(baseline["model"], "spec", None)) != CURRENT_JOINT_CURVE_SPEC:
-        warnings.append("기준선이 현행 JointCurve spec이 아님")
+        block("기준선이 현행 JointCurve spec이 아님")
     recorded = (panel.manifest.get("baseline") or {}).get("folds", {})
     unrecorded = [fold.name for fold in folds if fold.name not in recorded]
     if unrecorded:
-        warnings.append(f"패널에 기준 성능 기록이 없어 재현을 확인하지 못한 회차: {', '.join(unrecorded)}")
+        block(f"패널에 기준 성능 기록이 없어 재현을 확인하지 못한 회차: {', '.join(unrecorded)}")
     if repeated and not repeated["matches"]:
-        warnings.append("기준선 MAE가 패널 기록과 다름")
+        block("기준선 MAE가 패널 기록과 다름")
+    sparse_frame = sparse_table(pd.concat(sparse, ignore_index=True)) if sparse else None
     report = {
         "headline": headline(tables),
         "folds": [fold.name for fold in folds],
@@ -614,12 +686,13 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         "metrics": json_records(tables["summary"]), "rows": excluded, "verdict": verdict,
         "regression_bias": regression_bias(tables["summary"].set_index(["fold", "horizon", "model"])),
         "selection_common_share": selection_common_share(decomposition, {fold.name for fold in folds}),
-        "baseline_reproduction": repeated, "warnings": warnings,
+        "baseline_reproduction": repeated, "warnings": warnings, "blockers": blockers,
+        **({"sparse_verdict": sparse_verdict(sparse_frame, tables["summary"], horizons)} if include_sparse else {}),
     }
     output.mkdir(parents=True, exist_ok=True)
     tables = {**tables, **prices}
-    if sparse:      # Reported apart: sparse rows are never part of the judged sample.
-        tables["sparse"] = sparse_table(pd.concat(sparse, ignore_index=True))
+    if sparse_frame is not None:    # Reported apart: sparse rows are never part of the judged sample.
+        tables["sparse"] = sparse_frame
     for name, table in tables.items():
         table.to_csv(output / f"{name}.csv", index=False)
     decomposition.to_csv(output / "decomposition.csv", index=False)

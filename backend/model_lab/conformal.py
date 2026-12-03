@@ -330,8 +330,11 @@ def run(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, log=pr
     write_json(spec_path, {"recipe": "conformal", "base": base})
     write_json(spec_path.with_suffix(".run.json"), {"recipe": "conformal", "base": base,
                                                     "extra": [{"path": str(path)} for path in extra]})
+    # A base that opens sparse rows keeps them open, so its promotion needs the sparse verdict as well.
+    opens_sparse = any((artifact.get("eligibility") or {}).get("min_count12") == 1
+                       for _, artifact in artifacts.values())
     report = compare(panel_directory, folds, lab / "candidates" / BASELINE, output, report_directory,
-                     extra or None, ledger=lab / "experiments" / "ledger.csv")
+                     extra or None, ledger=lab / "experiments" / "ledger.csv", include_sparse=opens_sparse)
     summary = pd.read_csv(report_directory / "summary.csv", dtype={"fold": str})
     coverage = coverage_table(summary, with_intervals)
     coverage.to_csv(report_directory / "coverage_by_fold.csv", index=False)

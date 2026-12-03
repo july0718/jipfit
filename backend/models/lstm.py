@@ -6,11 +6,14 @@ weights as joint_curve: horizon weights 1/1/``year_weight``, time decay ``half_l
 availability, each origin month the same total weight. There is no curve constraint between the horizons.
 
 Early stopping holds out the last ``valid_months`` origin months before the cutoff (inside the training data)
-and keeps the weights of the best epoch. torch is imported only here: the service image has no torch, so these
+and keeps the weights of the best epoch. The inner split is honest: the standardization uses the training rows only,
+and a training row keeps only the targets already known at the first validation month (the validation rows are
+weighted as at the cutoff, as the final model is judged). A horizon with no mature validation target stops the fit
+(``validation_rows_by_horizon_`` records the counts). torch is imported only here: the service image has no torch, so these
 artifacts are read where torch is installed (requirements-model.txt or requirements-gpu.txt).
 
 Spec: hidden 64, layers 1, dropout 0.1, epochs 60, patience 8, batch 1024, learning_rate 1e-3,
-weight_decay 1e-5, huber 0.1, valid_months 12, seed 42, device "auto" (cuda when available), year_weight 2,
+weight_decay 1e-5, huber 0.1, valid_months 16, seed 42, device "auto" (cuda when available), year_weight 2,
 half_life 48.
 """
 import copy
@@ -22,7 +25,7 @@ from feature_registry import CORE_FEATURES
 from joint_model import HORIZONS
 
 DEFAULTS = {"hidden": 64, "layers": 1, "dropout": 0.1, "epochs": 60, "patience": 8, "batch": 1024,
-            "learning_rate": 1e-3, "weight_decay": 1e-5, "huber": 0.1, "valid_months": 12, "seed": 42,
+            "learning_rate": 1e-3, "weight_decay": 1e-5, "huber": 0.1, "valid_months": 16, "seed": 42,
             "device": "auto", "year_weight": 2.0, "half_life": 48}
 
 
@@ -112,18 +115,30 @@ class LSTMRecipe:
         rng = np.random.default_rng(int(spec["seed"]))
         cutoff = pd.Period(cutoff, freq="M")
         y = np.asarray(y, dtype=np.float32)
-        self.seq_mean_, self.seq_scale_ = _moments(sequence.values.reshape(-1, sequence.values.shape[-1]), 0)
-        self.tab_mean_, self.tab_scale_ = _moments(table[self.features].to_numpy(np.float64), 0)
-        steps, flat = self._inputs(table, sequence)
-        weight = sample_weights(table, y, available, cutoff, spec).astype(np.float32)
-        weight = weight / weight[weight > 0].mean()
-        target = np.nan_to_num(y)
-
         months = pd.PeriodIndex(table.month, freq="M").asi8
         first_valid = (cutoff - int(spec["valid_months"])).ordinal
         valid = months >= first_valid
         if valid.all() or not valid.any():
             raise ValueError("Early stopping needs training rows before and inside the validation months")
+        # Standardization from the training rows only: the validation rows do not shape the inputs they are judged on.
+        self.seq_mean_, self.seq_scale_ = _moments(
+            sequence.values[~valid].reshape(-1, sequence.values.shape[-1]), 0)
+        self.tab_mean_, self.tab_scale_ = _moments(table[self.features].to_numpy(np.float64)[~valid], 0)
+        steps, flat = self._inputs(table, sequence)
+        weight = sample_weights(table, y, available, cutoff, spec).astype(np.float32)
+        # A training target counts only if it was known at the first validation month; validation targets stay as
+        # known at the cutoff.
+        weight[(~valid)[:, None] & (np.asarray(available) > first_valid)] = 0.0
+        self.validation_rows_by_horizon_ = {str(h): int((weight[valid, j] > 0).sum())
+                                            for j, h in enumerate(self.horizons)}
+        for horizon, count in self.validation_rows_by_horizon_.items():
+            if not count:
+                raise ValueError(f"Early stopping has no mature validation target for the {horizon}m horizon; "
+                                 "raise valid_months")
+        if not (weight[~valid] > 0).any():
+            raise ValueError("No training target is known before the validation months")
+        weight = weight / weight[weight > 0].mean()
+        target = np.nan_to_num(y)
         self.cutoff_, self.training_rows_ = str(cutoff), int(len(table))
         self.validation_rows_ = int(valid.sum())
 

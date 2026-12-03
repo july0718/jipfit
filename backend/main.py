@@ -204,6 +204,8 @@ def list_trades(complex_id: str = Query(min_length=1), area_group: int = Query(g
 @app.get("/api/predict")
 def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0),
             as_of: str | None = Query(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
+    if as_of is not None and as_of < model_fingerprint()["cutoff"]:
+        raise HTTPException(404, "이 달은 현재 예측 모델의 학습 기간 안이라 과거 예측을 다시 계산하지 않습니다.")
     with connect() as db:
         row = db.execute("""
             SELECT m.*, a.representative_area

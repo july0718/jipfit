@@ -21,7 +21,7 @@ from automatic_metadata import address_key, refresh_automatic_metadata
 from districts import DISTRICTS, GWANGJIN, trade_lock_id
 from facilities import ensure_facilities, refresh_sources, sync_complex_facilities
 from feature_registry import compute_extra, extra_records
-from features import build_inputs, input_month_range, is_in_input_window
+from features import build_inputs, input_month_range, is_in_input_window, valid_trades
 from forecast_tracking import evaluate_forecast_outcomes, production_model, snapshot_forecasts
 from inference import serving_min_count12
 from lifecycle_check import run_month
@@ -825,7 +825,8 @@ def add_daily_mortgage_rates(path, day, anchor):
 
 
 def window_trades(db, anchor, district):
-    """The trades a district's inputs of ``anchor`` are built from."""
+    """The trades a district's inputs of ``anchor`` are built from: the same ``valid_trades`` as the training
+    panel and the live scoring (built by the contract year, positive area and price)."""
     first_period, last_period = input_month_range(anchor)
     cur = db.execute("""
         SELECT t.complex_id,t.area_group,t.contract_date,t.area,t.floor,t.price_manwon,c.built
@@ -834,7 +835,12 @@ def window_trades(db, anchor, district):
           AND NOT EXISTS (SELECT 1 FROM complex_training_exclusions x
                           WHERE x.complex_id=t.complex_id AND t.contract_date >= x.exclude_from)
     """, (DISTRICTS[district], first_period.start_time.date(), (last_period + 1).start_time.date()))
-    return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+    frame = pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+    if frame.empty:
+        return frame
+    numbers = frame.assign(area=pd.to_numeric(frame.area), price_manwon=pd.to_numeric(frame.price_manwon),
+                           built=pd.to_numeric(frame.built))
+    return frame[valid_trades(numbers, pd.to_datetime(frame.contract_date))].reset_index(drop=True)
 
 
 def publish(db, anchor, macro_path, district):

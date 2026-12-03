@@ -6,7 +6,7 @@
 | :--- | :--- |
 | `backend/joint_model.joblib` | 운영 모델. api·updater 이미지에 들어감 |
 | `backend/model_manifest.json` | 지금 모델(version, sha256, cutoff, 승격 시각, 보고서)과 이전 이력 |
-| `backend/model_archive/<model_version>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
+| `backend/model_archive/<model_version>-<sha 앞 12자>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
 | `backend/model_lab/golden_cases.json` | 연동 검수 2건(정상, 예측 불가) |
 | `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행, 첫 `compare_models` 실행 때 생김) |
 
@@ -275,6 +275,11 @@ LSTM 산출물은 `torch 2.15.0+cu132`를 요구하므로 비교·요약·LSTM�
 - 골든 케이스의 입력에 새 모델이 읽는 값(`extra`, `sequence`)이 있어야 합니다. 없으면 6단계로 다시 기록합니다.
 - 받은 `.joblib` 파일은 승격 검사가 열기만 해도 그 안의 코드가 `updater` 권한(DB·API 키)으로 실행될 수 있습니다. 승격 명령 전에 PR에 올라온 파일의 sha256(`Get-FileHash -Algorithm SHA256 <파일>`)을 모델 담당자에게 메신저 등 PR과 다른 경로로 받은 값과 맞춰 보고, 다르면 승격하지 않습니다.
 
+- 보고서(`report.json`)에 `blockers` 항목이 없거나 비어 있지 않으면 승격이 거부됩니다. `blockers`는 `compare_models`가 만드는 승격 차단 사유(기준선이 현행 JointCurve spec이 아님, 기준선 MAE가 패널 기록과 다름, 패널에 기준 성능 기록이 없음, 다른 패널로 학습, 학습 제외 미적용)입니다. 이 변경 전에 만든 보고서(`W2_hl48` 등)에는 항목이 없으므로, **`compare_models`를 새 `--output` 폴더로 다시 실행해 그 `report.json`으로 승격**합니다(`experiment`는 기존 보고서가 있으면 재사용하므로 쓰지 않습니다).
+- 80% 구간을 내는 산출물은 3·6·12개월 구간 포함률도 판정합니다(합산과 구간이 있는 각 회차가 70~90%).
+- 희소 면적군을 여는 산출물(`eligibility.min_count12 = 1`)은 `compare_models --include-sparse` 보고서의 `sparse_verdict`가 합격이어야 합니다(기간별로 타깃이 있는 희소 행 100개 이상, 희소 MAE가 정상 행 MAE의 1.5배 이하, Bias 부호가 같음). 서비스 산출물과 회차 산출물의 `eligibility`도 같아야 합니다. 승격하면 다음 일간 갱신(또는 수동 발행)부터 거래 1~2건 면적군이 열립니다.
+- W3 이후 후보는 기준선(JointCurve) 비교와 별도로 운영 후보(`candidates/W2_hl48`)를 `--baseline-dir`로 한 번 더 비교해 운영 모델 대비 개선을 확인합니다(보고만 하며 도구가 강제하지는 않습니다).
+
 검사가 하나라도 실패하면 아무 파일도 바뀌지 않습니다. 코드와 산출물을 저장소 그대로 쓰도록 `backend`를 연결합니다.
 
 ```powershell
@@ -318,13 +323,24 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m mod
 
 ## 롤백
 
-직전 모델을 `model_archive`에서 되돌리고 manifest를 되돌립니다. DB는 필요 없습니다. 물러난 모델도 `model_archive`에 남습니다.
+직전 모델을 `model_archive`에서 되돌리고 manifest를 되돌립니다. DB는 필요 없습니다. 물러난 모델도 `model_archive`에 남습니다. 순서대로 합니다.
 
-```powershell
-docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --rollback
-```
+1. 롤백합니다.
 
-이어서 커밋하고 api·updater를 다시 빌드합니다. 공개 기준 JSON과 official 가져오기도 이전 모델의 평가로 되돌립니다.
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --rollback
+   ```
+
+2. `backend`에 커밋합니다(`joint_model.joblib`, `model_manifest.json`, `model_archive`).
+3. api·updater를 다시 빌드합니다(승격 뒤 1단계의 두 명령. updater는 `--no-deps`).
+4. 공개 기준 JSON(`seoul-forecast-reference.json`)을 이전 모델의 평가본으로 되돌립니다.
+5. `official` **그리고 `trend`**를 같은 평가본으로 다시 가져옵니다([예측 성능 화면 운영 안내](forecast-performance.md)).
+6. 확인합니다.
+   - `/api/performance`의 운영 모델 SHA-256·cutoff가 `model_manifest.json`의 `current`와 같습니다.
+   - official의 `model_sha256`이 4단계 JSON의 값과 같고, trend도 같은 평가 실행에서 가져온 것입니다.
+   - `operations/verify_public.py`가 전부 PASS입니다.
+
+실시간 추적 스냅샷은 저장 당시의 모델 SHA-256을 그대로 두며 되돌리지 않습니다.
 
 ## 알아 둘 것
 

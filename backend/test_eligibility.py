@@ -125,5 +125,38 @@ class ArtifactEligibilityTests(unittest.TestCase):
         self.assertEqual(seen, [3, 1])
 
 
+class WindowTradesTests(unittest.TestCase):
+    """The input window keeps the trades the training panel keeps."""
+
+    def database(self, frame):
+        class Cursor:
+            description = [SimpleNamespace(name=name) for name in frame.columns]
+
+            def fetchall(self):
+                return list(frame.itertuples(index=False, name=None))
+
+        class Database:
+            def execute(self, *args):
+                return Cursor()
+
+        return Database()
+
+    def test_trades_built_after_the_contract_or_without_area_or_price_are_left_out(self):
+        import refresh
+
+        good = trades()
+        ok = good[good.complex_id == group("ok")].iloc[:1]
+        spoiled = pd.concat([ok.assign(built=2027), ok.assign(area=0), ok.assign(price_manwon=0)])
+        kept = refresh.window_trades(self.database(pd.concat([good, spoiled], ignore_index=True)), ANCHOR, "11530")
+        self.assertEqual(len(kept), len(good))
+        self.assertEqual(list(kept.index), list(range(len(good))))
+        self.assertEqual(kept.to_dict("records"), good.to_dict("records"))
+        self.assertEqual(input_eligibility(kept, ANCHOR).set_index("complex_id").count12.to_dict(),
+                         input_eligibility(good, ANCHOR).set_index("complex_id").count12.to_dict())
+        self.assertGreater(input_eligibility(pd.concat([good, spoiled]), ANCHOR).set_index("complex_id")
+                           .count12[group("ok")], 3)      # What the unfiltered window would have counted.
+        self.assertTrue(refresh.window_trades(self.database(good.iloc[:0]), ANCHOR, "11530").empty)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -196,6 +196,29 @@ class PredictResponseTests(unittest.TestCase):
         self.assertEqual({key: response[key] for key in served}, served)
         self.assertTrue(all(math.isfinite(item["price_manwon"]) for item in response["forecasts"]))
 
+    def test_a_month_inside_the_training_period_is_not_recalculated(self):
+        import main
+        from fastapi import HTTPException
+
+        row, = gwangjin_rows(0)
+        inference.model_fingerprint.cache_clear()
+        main.app.state.model = inference.load_model()
+        cutoff = inference.model_fingerprint()["cutoff"]
+        before = str(pd.Period(cutoff, freq="M") - 1)
+
+        class Untouched:
+            def __enter__(self):
+                raise AssertionError("The database is not read for a refused month")
+
+            def __exit__(self, *args):
+                return False
+
+        with patch.object(main, "connect", Untouched):
+            with self.assertRaises(HTTPException) as refused:
+                main.predict(row["complex_id"], row["area_group"], before)
+        self.assertEqual((refused.exception.status_code, refused.exception.detail),
+                         (404, "이 달은 현재 예측 모델의 학습 기간 안이라 과거 예측을 다시 계산하지 않습니다."))
+
 
 if __name__ == "__main__":
     unittest.main()

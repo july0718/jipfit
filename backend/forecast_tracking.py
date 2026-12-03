@@ -112,6 +112,15 @@ def save_snapshots(db, model, fingerprint):
                     served_log = EXCLUDED.served_log, return_pct = EXCLUDED.return_pct,
                     low_pct = EXCLUDED.low_pct, high_pct = EXCLUDED.high_pct
             """, horizon_values)
+            # A horizon the current model no longer gives must not stay under a group saved just now (an earlier run
+            # of the same month by a model with more horizons). One statement for all the groups; scored outcomes stay.
+            cursor.execute("""
+                DELETE FROM forecast_snapshot_horizons h
+                USING unnest(%s::text[], %s::text[], %s::int[]) AS saved(month, complex_id, area_group)
+                WHERE h.month = saved.month AND h.complex_id = saved.complex_id
+                  AND h.area_group = saved.area_group AND h.horizon <> ALL(%s::int[])
+            """, ([row[0] for row in header_values], [row[1] for row in header_values],
+                  [row[2] for row in header_values], sorted({row[3] for row in horizon_values})))
         # A group that left this month's inputs (deleted, merged, no longer predictable) is no longer served.
         cursor.execute("""
             DELETE FROM forecast_snapshots s

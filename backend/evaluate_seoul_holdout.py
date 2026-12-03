@@ -215,6 +215,12 @@ def main():
 
                         observed = np.isfinite(y)
                         if not observed.any():
+                            # A mature district, month and horizon whose targets are all missing: its rows stay in
+                            # the eligible count, so the coverage shows what could not be scored.
+                            records.extend({"district": code, "month": str(month), "horizon": int(h),
+                                            "model": name, "eligible": len(test), "scored": 0,
+                                            "abs_error_sum": 0.0, "error_sum": 0.0, "direction_hits": 0}
+                                           for name in predictions)
                             continue
 
                         actual = 100 * np.expm1(y[observed])
