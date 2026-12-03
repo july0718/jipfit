@@ -155,6 +155,65 @@ class ServedForecasts(unittest.TestCase):
         self.assertTrue(all(item["regime"] in ("상승", "하락", "반등", "둔화") for item in explained))
 
 
+    # X4: the /api/predict field.
+    def test_the_api_field_has_parts_sentences_regime_and_a_note(self):
+        found = explain.api_explanation(self.model, self.rows[0], self.baseline)
+        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "note"})
+        self.assertIn(found["regime"], explain.REGIME_SENTENCES)
+        self.assertIn(self.rows[0]["complex_id"].split(" ")[1], found["regime_sentence"])
+        for item in found["horizons"]:
+            points = sum(f["percent_points"] for f in item["factors"])
+            self.assertAlmostEqual(item["reference_percent"] + points, item["return_percent"], places=9)
+            self.assertTrue(item["sentences"][0].startswith("평상시 시장이라면"))
+            self.assertTrue(item["sentences"][-1].startswith("그래서 예상 변화율은"))
+            self.assertLessEqual(len(item["sentences"]), 2 + explain.SENTENCE_MAX)
+            self.assertEqual(set(item["factors"][0]), {"key", "label", "percent_points"})
+
+    def test_an_explanation_failure_or_a_missing_baseline_gives_none(self):
+        import inference
+
+        self.assertIsNone(inference.explanation(self.model, self.rows[0], None))
+        with self.assertLogs("inference", "ERROR"):
+            self.assertIsNone(inference.explanation(self.model, self.rows[0], self.baseline[:3]))
+
+    def test_the_service_reads_the_baseline_of_its_own_model_only(self):
+        import inference
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / explain.BASELINE_FILE
+            sha = "c" * 64
+            with patch.object(inference, "model_fingerprint", lambda: {"sha256": sha}):
+                with self.assertLogs("inference", "WARNING"):
+                    self.assertIsNone(inference.load_explain_baseline(self.model, path))
+                medians = dict(zip(self.model.features, self.baseline))
+                path.write_text(json.dumps(explain.baseline_document(sha, "m", "2025-06", medians, {})),
+                                encoding="utf-8")
+                np.testing.assert_array_equal(inference.load_explain_baseline(self.model, path), self.baseline)
+            with patch.object(inference, "model_fingerprint", lambda: {"sha256": "d" * 64}),                     self.assertLogs("inference", "WARNING"):
+                self.assertIsNone(inference.load_explain_baseline(self.model, path))
+
+
+class Sentences(unittest.TestCase):
+    def horizon(self, **points):
+        factors = [{"key": key, "label": key, "percent_points": value} for key, value in points.items()]
+        return {"months": 12, "reference_percent": 2.0, "return_percent": 2.0 + sum(points.values()),
+                "factors": factors}
+
+    def test_the_largest_parts_of_at_least_0_3_points_are_named_largest_first(self):
+        lines = explain.sentences(self.horizon(regional=-1.25, macro=0.8, price=0.1, activity=0.5,
+                                               calendar=-0.4))
+        self.assertEqual(lines[0], "평상시 시장이라면 12개월 뒤 +2.0%로 예상됩니다.")
+        self.assertEqual(lines[1], "지역 시장 흐름이 전망을 -1.2%p 낮췄습니다.")
+        self.assertTrue(lines[2].startswith("금리·거시") and lines[2].endswith("+0.8%p 올렸습니다."))
+        self.assertTrue(lines[3].startswith("거래 활동"))
+        self.assertEqual(len(lines), 5)
+        self.assertEqual(lines[-1], "그래서 예상 변화율은 +1.8%입니다.")
+
+    def test_small_parts_only_say_the_forecast_is_near_the_baseline(self):
+        lines = explain.sentences(self.horizon(macro=0.1, correction=-0.2))
+        self.assertEqual(lines[1], "평상시와 크게 다른 요인이 없어 평상시 전망과 비슷합니다.")
+
+
 class BaselineFile(unittest.TestCase):
     def write(self, directory, **changes):
         document = explain.baseline_document("a" * 64, "m@2026-11", "2026-11", {"x": 1., "y": 2.}, {})

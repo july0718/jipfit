@@ -1,11 +1,11 @@
 """Promote a candidate to the production model file, or roll back (plan-model-lab §9, §13-1).
 
     python -m model_lab.promote_model --service candidates/x-2026-11.joblib \\
-        --fold-dir candidates/x --report reports/x/report.json
+        --fold-dir candidates/x --report reports/x/report.json [--explain-baseline baseline.json]
     python -m model_lab.promote_model --rollback
 
 Every check runs before anything changes. The tool only edits files in backend/ (joint_model.joblib,
-model_manifest.json, model_archive/); committing, rebuilding and deploying stay manual
+model_manifest.json, model_archive/, model_explain_baseline.json); committing, rebuilding and deploying stay manual
 (operations/model-promotion.md). Promotion reads the database, rollback does not.
 """
 import argparse
@@ -19,6 +19,7 @@ import shutil
 import psycopg
 
 from districts import DISTRICTS
+from explain import BASELINE_FILE, read_baseline
 from feature_registry import CORE_NAMES, load_providers, provider_definitions
 from inference import artifact_min_count12
 from model_contract import (FORMAT, SAME_MODEL_KEYS, artifact_format, artifact_horizons,
@@ -179,10 +180,29 @@ def replace_production(root, source, manifest):
             staged.unlink(missing_ok=True)
 
 
-def promote(db, service_path, fold_dir, report_path, root=ROOT, golden_path=GOLDEN):
+def check_explain_baseline(path, service_path, service):
+    """The explanation baseline file (model_lab.explain_baseline) must be made for this very service file."""
+    try:
+        read_baseline(path, file_sha256(service_path), service["features"])
+    except ValueError as error:
+        raise Refused(f"--explain-baseline: {error}") from None
+
+
+def install_explain_baseline(root, path):
+    target = Path(root) / BASELINE_FILE
+    staged = target.with_name(target.name + ".tmp")
+    shutil.copyfile(path, staged)
+    os.replace(staged, target)
+
+
+def promote(db, service_path, fold_dir, report_path, root=ROOT, golden_path=GOLDEN, explain_baseline=None):
+    """Replace the production model. With ``explain_baseline`` its explanation baseline is installed beside it
+    (plan X4); without one, /api/predict serves the new model with ``explanation`` null."""
     service_path, report_path = Path(service_path), Path(report_path).resolve()
     manifest = read_manifest(root)
     service = check_artifacts(service_path, fold_dir, report_path)
+    if explain_baseline is not None:
+        check_explain_baseline(explain_baseline, service_path, service)
     check_service_month(db, service["cutoff"])
     check_operational_features(db, service["features"], service["cutoff"])
     check_prediction(service_path, golden_path)
@@ -200,6 +220,8 @@ def promote(db, service_path, fold_dir, report_path, root=ROOT, golden_path=GOLD
     check_archivable(root, entry)       # Its own copy is made when it is replaced; the name must be free then.
     replace_production(root, service_path, {
         "current": entry, "history": [*manifest["history"], {**current, "archive": archive_name(current)}]})
+    if explain_baseline is not None:
+        install_explain_baseline(root, explain_baseline)
     return entry
 
 
@@ -227,19 +249,28 @@ def main(argv=None):
     parser.add_argument("--report", type=Path)
     parser.add_argument("--golden", type=Path, default=GOLDEN)
     parser.add_argument("--rollback", action="store_true")
+    parser.add_argument("--explain-baseline", type=Path,
+                        help="model_lab.explain_baseline output for the --service file (the /api/predict explanation)")
     args = parser.parse_args(argv)
+    if args.rollback and args.explain_baseline:
+        parser.error("--explain-baseline goes with a promotion, not with --rollback")
     given = [args.service, args.fold_dir, args.report]
     if args.rollback == any(given) or (not args.rollback and not all(given)):
         parser.error("Give either --rollback, or --service, --fold-dir and --report")
     try:
         if args.rollback:
             entry = rollback()
-            print(f"Rolled back to {entry['model_version']}. Commit, rebuild api and updater.")
+            print(f"Rolled back to {entry['model_version']}. Commit, rebuild api and updater. "
+                  f"{BASELINE_FILE} still belongs to the replaced model, so explanations are off until "
+                  "model_lab.explain_baseline is run for the restored one.")
             return
         with psycopg.connect(connect_timeout=8) as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            entry = promote(db, *given, golden_path=args.golden)
+            entry = promote(db, *given, golden_path=args.golden, explain_baseline=args.explain_baseline)
         print(f"Promoted {entry['model_version']}. Follow operations/model-promotion.md.")
+        if args.explain_baseline is None:
+            print(f"No --explain-baseline: /api/predict gives explanation null until {BASELINE_FILE} is made "
+                  "for this model.")
     except ValueError as error:
         raise SystemExit(f"Nothing changed: {error}")
 

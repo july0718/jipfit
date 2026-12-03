@@ -8,6 +8,7 @@
 | `backend/model_manifest.json` | 지금 모델(version, sha256, cutoff, 승격 시각, 보고서)과 이전 이력 |
 | `backend/model_archive/<model_version>-<sha 앞 12자>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
 | `backend/model_lab/golden_cases.json` | 연동 검수 2건(정상, 예측 불가) |
+| `backend/model_explain_baseline.json` | 운영 모델의 설명 기준값(학습 기간 피처 중앙값 + 모델 SHA). `/api/predict`의 `explanation`이 씀. 없거나 SHA가 다르면 `explanation: null` |
 | `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행, 첫 `compare_models` 실행 때 생김) |
 
 평가 회차는 `backend/model_lab/folds.py`의 표 하나입니다. F2021~F2024는 후보 선정, F2025는 퇴보 확인용입니다.
@@ -282,9 +283,18 @@ LSTM 산출물은 `torch 2.15.0+cu132`를 요구하므로 비교·요약·LSTM�
 
 검사가 하나라도 실패하면 아무 파일도 바뀌지 않습니다. 코드와 산출물을 저장소 그대로 쓰도록 `backend`를 연결합니다.
 
+설명 기준값(`/api/predict`의 `explanation`, 기획 X4)을 먼저 서비스 산출물로 만듭니다. 기준값은 그 산출물 파일의 SHA-256에 묶이므로, 승격할 바로 그 파일과 서비스 패널로 만듭니다.
+
 ```powershell
-docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --service candidates/x-2026-11.joblib --fold-dir candidates/x --report reports/x/report.json
+docker compose run --rm --no-deps -v "${PWD}/backend:/app" -v "${lab}:/audit" updater python -u -m model_lab.explain_baseline --model /audit/candidates/x-2026-12.joblib --panel /audit/<서비스 패널> --output /audit/reports/x/model_explain_baseline.json
 ```
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --service candidates/x-2026-11.joblib --fold-dir candidates/x --report reports/x/report.json --explain-baseline reports/x/model_explain_baseline.json
+```
+
+- `--explain-baseline`은 다른 산출물용이거나 피처 목록이 다르면 거부되고, 통과하면 `backend/model_explain_baseline.json`으로 설치됩니다(모델 파일과 함께 커밋). 빼면 승격은 되지만 새 모델의 `explanation`은 `null`입니다.
+- 롤백하면 기준값 파일은 바뀐 모델의 것으로 남아 설명이 꺼집니다(`null`). 되살린 모델로 `explain_baseline`을 다시 돌려 그 파일을 `backend/model_explain_baseline.json`에 두고 커밋·재빌드합니다.
 
 ### W7: 24개월 모델(`mid_direct`) 승격
 
@@ -314,7 +324,7 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m mod
 1. `backend`에 커밋하고 api·updater를 다시 빌드합니다.
 
    ```powershell
-   git add backend/joint_model.joblib backend/model_manifest.json backend/model_archive
+   git add backend/joint_model.joblib backend/model_manifest.json backend/model_archive backend/model_explain_baseline.json
    ```
 
    ```powershell

@@ -18,7 +18,8 @@ from facilities import SOURCES as FACILITY_SOURCES
 
 from complex_list import load_home_rows
 import molit
-from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint, unservable
+from inference import (explanation, forecast, indexed_reference_enabled, load_explain_baseline, load_model,
+                       model_fingerprint, unservable)
 from performance_report import load_performance
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -36,6 +37,7 @@ async def lifespan(app):
         db.execute((Path(__file__).parent / "db/long_horizon.sql").read_text(encoding="utf-8"))
     app.state.model = load_model()
     model_fingerprint()  # Read together with the model, so both describe the same file.
+    app.state.explain_baseline = load_explain_baseline(app.state.model)
     yield
 
 
@@ -221,4 +223,6 @@ def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)
     result = forecast(app.state.model, row)
     result["calculated_at"] = datetime.now(timezone.utc)
     result["model_version"] = model_fingerprint()["model_version"]
+    # Why the forecast moves (plan NEW-모델-설명기능 X4); null when the model has no baseline file.
+    result["explanation"] = explanation(app.state.model, row, getattr(app.state, "explain_baseline", None))
     return result

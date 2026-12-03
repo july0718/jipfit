@@ -188,10 +188,23 @@ class PredictResponseTests(unittest.TestCase):
 
         inference.model_fingerprint.cache_clear()
         main.app.state.model = inference.load_model()
+        main.app.state.explain_baseline = None
         with patch.object(main, "connect", OneRow), patch.dict(os.environ, {FLAG: "0"}):
             response = main.predict(row["complex_id"], row["area_group"], row["month"])
             served = inference.forecast(main.app.state.model, row)
-        self.assertEqual(set(response) - set(served), {"calculated_at", "model_version"})
+        self.assertEqual(set(response) - set(served), {"calculated_at", "model_version", "explanation"})
+        self.assertIsNone(response["explanation"])      # No baseline file for this model.
+        # With a baseline row the route adds the explanation of every served horizon (X4).
+        model = main.app.state.model
+        main.app.state.explain_baseline = inference.feature_table(model, [row]).to_numpy(float)[0] * 0.9
+        with patch.object(main, "connect", OneRow), patch.dict(os.environ, {FLAG: "0"}):
+            explained = main.predict(row["complex_id"], row["area_group"], row["month"])["explanation"]
+        main.app.state.explain_baseline = None
+        self.assertEqual([item["months"] for item in explained["horizons"]],
+                         [item["months"] for item in served["forecasts"]])
+        for item, forecast in zip(explained["horizons"], served["forecasts"], strict=True):
+            self.assertAlmostEqual(item["return_percent"], forecast["return_percent"], places=9)
+            self.assertTrue(item["sentences"][-1].startswith("그래서 예상 변화율은"))
         self.assertEqual(response["model_version"], "joint_curve_allhistory@2026-11")
         self.assertEqual({key: response[key] for key in served}, served)
         self.assertTrue(all(math.isfinite(item["price_manwon"]) for item in response["forecasts"]))
