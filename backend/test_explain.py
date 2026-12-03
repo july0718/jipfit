@@ -1,0 +1,264 @@
+"""Forecast explanations (plan NEW-모델-설명기능 X1): factor table, exact Shapley sums, served totals, baseline file
+and the two lab tools."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+import explain
+from feature_registry import CORE_FEATURES, EXPLAIN_FACTOR_OF, EXPLAIN_FACTORS, FEATURE_GROUPS, provider_definitions
+from test_forecast_performance import installed
+
+AVAILABLE = installed("sklearn", "pyarrow")
+LEGACY_FEATURES = [d.legacy_name or d.name for d in CORE_FEATURES]     # The production model's columns.
+
+
+class FactorTable(unittest.TestCase):
+    def test_every_known_feature_has_exactly_one_factor(self):
+        listed = [name for _, _, names in EXPLAIN_FACTORS for name in names]
+        self.assertEqual(len(listed), len(set(listed)), "a feature is listed under two factors")
+        known = {name for d in CORE_FEATURES for name in (d.name, d.legacy_name) if name}
+        known |= {name for names in FEATURE_GROUPS.values() for name in names}
+        known |= set(provider_definitions())
+        self.assertEqual(sorted(known - set(EXPLAIN_FACTOR_OF)), [])
+
+    def test_factors_follow_the_table_order_and_legacy_names(self):
+        groups = explain.factors(["month_sin", "gwangjin_apt_index_change_3m", "my_csv_column", "log_current"])
+        self.assertEqual([key for key, _, _ in groups], ["regional", "price", "calendar", "other"])
+        self.assertEqual([list(columns) for _, _, columns in groups], [[1], [3], [0], [2]])
+        self.assertEqual(groups[0][1], "지역 시장 흐름")
+
+    def test_the_production_and_candidate_feature_sets_have_six_factors(self):
+        self.assertEqual(len(explain.factors(LEGACY_FEATURES)), 6)
+        candidate = [d.name for d in CORE_FEATURES if d.name != "time_index"]
+        candidate += [*FEATURE_GROUPS["activity"], *FEATURE_GROUPS["macro"]]
+        self.assertEqual([key for key, _, _ in explain.factors(candidate)],
+                         ["regional", "price", "activity", "macro", "complex", "calendar"])
+
+
+class Shapley(unittest.TestCase):
+    columns = ["a", "b", "c", "d"]
+    groups = [("g0", "", np.array([0, 1])), ("g1", "", np.array([2])), ("g2", "", np.array([3]))]
+
+    def table(self, rows=5, seed=3):
+        return pd.DataFrame(np.random.default_rng(seed).normal(size=(rows, 4)), columns=self.columns)
+
+    def test_a_linear_model_gets_its_own_terms(self):
+        weights = np.array([[1., 2.], [-3., 0.], [0.5, 1.], [2., -1.]])     # Two horizons.
+        table, baseline = self.table(), np.array([.1, -.2, .3, 0.])
+        reference, parts = explain.group_shapley(lambda t: t.to_numpy() @ weights, table, baseline, self.groups)
+        delta = table.to_numpy() - baseline
+        expected = np.stack([delta[:, :2] @ weights[:2], delta[:, 2:3] @ weights[2:3], delta[:, 3:] @ weights[3:]],
+                            axis=1)
+        np.testing.assert_allclose(parts, expected, atol=1e-12)
+        np.testing.assert_allclose(reference, np.tile(baseline @ weights, (5, 1)), atol=1e-12)
+
+    def test_an_interaction_is_shared_equally(self):
+        table = pd.DataFrame([[2., 0., 3., 0.]], columns=self.columns)
+        _, parts = explain.group_shapley(lambda t: (t.a * t.c).to_numpy()[:, None], table, np.zeros(4), self.groups)
+        np.testing.assert_allclose(parts[0, :, 0], [3., 3., 0.], atol=1e-12)
+
+    def test_the_parts_add_up_to_the_prediction(self):
+        def predict(t):
+            x = t.to_numpy()
+            return np.column_stack([np.tanh(x[:, 0] * x[:, 2]) + x[:, 1] ** 2, np.maximum(x[:, 3], x[:, 0])])
+
+        table = self.table(rows=40, seed=9)
+        reference, parts = explain.group_shapley(predict, table, np.full(4, .3), self.groups, chunk=16)
+        np.testing.assert_allclose(reference + parts.sum(axis=1), predict(table), atol=1e-12)
+
+    def test_the_baseline_must_be_finite_and_complete(self):
+        for baseline in (np.zeros(3), np.array([0., np.nan, 0., 0.])):
+            with self.assertRaises(ValueError):
+                explain.group_shapley(lambda t: np.zeros((len(t), 1)), self.table(), baseline, self.groups)
+
+
+class Percentages(unittest.TestCase):
+    def test_percentage_points_add_up_to_the_return(self):
+        reference, points, total = explain.percent_points(.02, [.05, -.01, .003])
+        self.assertAlmostEqual(reference, 100 * np.expm1(.02))
+        self.assertAlmostEqual(total, 100 * np.expm1(.063))
+        self.assertAlmostEqual(reference + points.sum(), total, places=12)
+        self.assertEqual(list(np.sign(points)), [1., -1., 1.])
+
+    def test_parts_that_cancel_still_add_up(self):
+        reference, points, total = explain.percent_points(.01, [.02, -.02])
+        self.assertAlmostEqual(reference + points.sum(), total, places=12)
+
+    def test_regime_labels(self):
+        self.assertEqual([explain.regime(*pair) for pair in ((.01, .05), (-.01, -.05), (.01, -.05), (-.01, .05))],
+                         ["상승", "하락", "반등", "둔화"])
+        self.assertIsNone(explain.regime(None, .1))
+        self.assertIsNone(explain.regime(float("nan"), .1))
+
+
+@unittest.skipUnless(AVAILABLE, "scikit-learn and pyarrow are required")
+class ServedForecasts(unittest.TestCase):
+    """A small joint curve with a calibration bias, called exactly as the service calls the production model."""
+
+    @classmethod
+    def setUpClass(cls):
+        from joint_model import JointCurve
+        from lab_fixtures import fold_frame
+
+        frame = fold_frame()
+        horizons = np.array([3, 6, 12])
+        available = pd.PeriodIndex(frame.month, freq="M").asi8[:, None] + horizons + 2
+        y = frame[["y3", "y6", "y12"]].to_numpy(float)
+        cls.model = JointCurve({"iterations": 20, "half_life": 48, "recent_short_calibration": .5},
+                               LEGACY_FEATURES).fit(frame, y, available, "2025-06")
+        cls.baseline = frame[LEGACY_FEATURES].median().to_numpy(float)
+        latest = frame.loc[frame.month == frame.month.max()]
+        gangnam = latest.loc[latest.district == "11680"].head(2)
+        cls.rows = [*latest.loc[latest.district != "11680"].head(4).to_dict("records"),
+                    *gangnam.to_dict("records")]
+
+    def test_the_model_has_a_calibration_to_report(self):
+        self.assertIsNotNone(self.model.bias_audit_)
+        self.assertTrue(np.any(explain.model_correction(self.model, [3, 6, 12]) != 0))
+
+    def check_totals(self):
+        from inference import forecast_many
+
+        served = forecast_many(self.model, self.rows)
+        explained = explain.explain_rows(self.model, self.rows, self.baseline)
+        for forecast, explanation in zip(served, explained, strict=True):
+            for item, part in zip(forecast["forecasts"], explanation["horizons"], strict=True):
+                self.assertEqual(item["months"], part["months"])
+                self.assertAlmostEqual(part["return_percent"], item["return_percent"], places=9)
+                points = sum(factor["percent_points"] for factor in part["factors"])
+                self.assertAlmostEqual(part["reference_percent"] + points, item["return_percent"], places=9)
+                self.assertEqual([f["key"] for f in part["factors"]],
+                                 ["regional", "price", "activity", "macro", "complex", "calendar", "correction"])
+        return explained
+
+    def test_the_parts_add_up_to_the_served_return(self):
+        self.check_totals()
+
+    def test_the_reference_offset_of_the_indexed_price_is_model_correction(self):
+        with patch.dict(os.environ, {"JIPFIT_INDEXED_REFERENCE": "1"}):
+            explained = self.check_totals()
+        # 강남 12m keeps the original reference: its offset (log_current - indexed) is part of the correction.
+        gangnam = explained[-1]["horizons"][2]["factors"][-1]["log"]
+        other = explained[0]["horizons"][2]["factors"][-1]["log"]
+        self.assertAlmostEqual(gangnam - other, -0.01, places=9)
+
+    def test_every_row_gets_a_regime(self):
+        explained = explain.explain_rows(self.model, self.rows, self.baseline)
+        self.assertTrue(all(item["regime"] in ("상승", "하락", "반등", "둔화") for item in explained))
+
+
+class BaselineFile(unittest.TestCase):
+    def write(self, directory, **changes):
+        document = explain.baseline_document("a" * 64, "m@2026-11", "2026-11", {"x": 1., "y": 2.}, {})
+        path = Path(directory) / explain.BASELINE_FILE
+        path.write_text(json.dumps({**document, **changes}), encoding="utf-8")
+        return path
+
+    def test_the_baseline_is_read_for_its_own_model_only(self):
+        with TemporaryDirectory() as directory:
+            path = self.write(directory)
+            np.testing.assert_array_equal(explain.read_baseline(path, "a" * 64, ["x", "y"]), [1., 2.])
+            for sha, features in (("b" * 64, ["x", "y"]), ("a" * 64, ["y", "x"]), ("a" * 64, ["x"])):
+                with self.assertRaises(explain.ExplanationUnavailable):
+                    explain.read_baseline(path, sha, features)
+            with self.assertRaises(explain.ExplanationUnavailable):
+                explain.read_baseline(Path(directory) / "absent.json", "a" * 64, ["x", "y"])
+
+    def test_a_feature_without_any_value_is_refused(self):
+        frame = pd.DataFrame({"x": [1., 3., np.nan], "y": [np.nan] * 3})
+        self.assertEqual(explain.baseline_values(frame, ["x"]), {"x": 2.})
+        with self.assertRaises(ValueError):
+            explain.baseline_values(frame, ["x", "y"])
+
+
+@unittest.skipUnless(AVAILABLE, "scikit-learn and pyarrow are required")
+class LabTools(unittest.TestCase):
+    """train_candidate -> explain_baseline -> explain_panel on the synthetic fold panel."""
+
+    @classmethod
+    def setUpClass(cls):
+        import lab_fixtures
+        from model_lab import train_candidate
+
+        cls.panel = lab_fixtures.fold_panel_directory()
+        cls.temporary = TemporaryDirectory()
+        cls.root = Path(cls.temporary.name)
+        spec = cls.root / "spec.json"
+        spec.write_text(json.dumps({"iterations": 20, "half_life": 48, "recent_short_calibration": .5}),
+                        encoding="utf-8")
+        cls.model = cls.root / "candidate.joblib"
+        with redirect_stdout(StringIO()):
+            train_candidate.main(["--panel", str(cls.panel), "--recipe", "joint_curve", "--spec", str(spec),
+                                  "--cutoff", "2025-06", "--output", str(cls.model)])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temporary.cleanup()
+
+    def baseline(self, name="baseline.json"):
+        from model_lab import explain_baseline
+
+        output = self.root / name
+        if not output.exists():
+            with redirect_stdout(StringIO()):
+                explain_baseline.main(["--model", str(self.model), "--panel", str(self.panel),
+                                       "--output", str(output)])
+        return output
+
+    def test_the_baseline_is_the_median_of_the_training_rows(self):
+        from model_lab.panel import file_sha256, load_panel
+
+        document = json.loads(self.baseline().read_text(encoding="utf-8"))
+        self.assertEqual(document["model_sha256"], file_sha256(self.model))
+        frame = load_panel(self.panel).frame
+        known = pd.PeriodIndex(frame.month, freq="M") <= pd.Period("2025-01", freq="M")    # y3 known by 2025-06
+        rows = frame.loc[known & frame.eligible & frame.y3.notna()]
+        self.assertEqual(document["source"]["rows"], len(rows))
+        self.assertAlmostEqual(document["features"]["momentum6"], float(rows.momentum6.median()))
+        self.assertEqual(document["source"]["months"][1], "2025-01")
+
+    def test_an_existing_baseline_needs_replace(self):
+        from model_lab import explain_baseline
+
+        output = self.baseline()
+        with redirect_stdout(StringIO()), patch("sys.stderr", StringIO()), self.assertRaises(SystemExit):
+            explain_baseline.main(["--model", str(self.model), "--panel", str(self.panel), "--output", str(output)])
+
+    def test_the_panel_contributions_add_up(self):
+        from model_lab import explain_panel
+
+        output = self.root / "contributions.csv"
+        with redirect_stdout(StringIO()) as printed:
+            explain_panel.main(["--model", str(self.model), "--baseline", str(self.baseline()),
+                                "--panel", str(self.panel), "--months", "2024-01:2024-02,2025-06",
+                                "--output", str(output)])
+        table = pd.read_csv(output)
+        self.assertEqual(sorted(table.month.unique()), ["2024-01", "2024-02", "2025-06"])
+        self.assertEqual(sorted(table.horizon.unique()), [3, 6, 12])
+        self.assertLessEqual(table.sum_error.abs().max(), explain.SUM_TOLERANCE)
+        self.assertTrue(table.correction.ne(0).any())
+        self.assertTrue(table.loc[table.month == "2024-01", "actual"].notna().all())
+        self.assertIn("합 일치", printed.getvalue())
+
+    def test_a_baseline_of_another_model_is_refused(self):
+        from model_lab import explain_panel
+
+        other = self.root / "other.json"
+        document = json.loads(self.baseline().read_text(encoding="utf-8"))
+        other.write_text(json.dumps({**document, "model_sha256": "0" * 64}), encoding="utf-8")
+        with redirect_stdout(StringIO()), patch("sys.stderr", StringIO()), self.assertRaises(SystemExit):
+            explain_panel.main(["--model", str(self.model), "--baseline", str(other), "--panel", str(self.panel),
+                                "--output", str(self.root / "never.csv")])
+        self.assertFalse((self.root / "never.csv").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
