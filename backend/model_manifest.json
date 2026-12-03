@@ -1,10 +1,23 @@
 {
   "current": {
-    "model_version": "joint_curve_allhistory@2026-11",
-    "sha256": "763bbf4f31f4bd7551fc27f0bd016bdc5a805eb95cb6b167b0fbd4910ec638b9",
-    "cutoff": "2026-11",
-    "promoted_at": null,
-    "report": null
+    "model_version": "joint_curve@2026-12-20261203",
+    "sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+    "cutoff": "2026-12",
+    "promoted_at": "2026-12-03T11:08:55+00:00",
+    "report": "/audit/reports/W2_hl48_r4/report.json",
+    "panel": {
+      "report": "694f579b9fc279e32095f6a385c9fc065f6124c92e34240511e206500c6c2afd",
+      "service": "d345bdaa8c863d6165b1296ad9a3efb313c8c75335337a3f775add86aacc085c"
+    }
   },
-  "history": []
+  "history": [
+    {
+      "model_version": "joint_curve_allhistory@2026-11",
+      "sha256": "763bbf4f31f4bd7551fc27f0bd016bdc5a805eb95cb6b167b0fbd4910ec638b9",
+      "cutoff": "2026-11",
+      "promoted_at": null,
+      "report": null,
+      "archive": "joint_curve_allhistory@2026-11-763bbf4f31f4.joblib"
+    }
+  ]
 }
