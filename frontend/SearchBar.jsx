@@ -36,7 +36,7 @@ function RegionPicker({ districts, region, complexesOf, load, onPickDistrict, on
     return () => { active = false; };
   }, [browsing, load]);
   useEffect(() => {
-    const current = panel.current.querySelector("[aria-current=true]");
+    const current = panel.current.querySelector("[aria-current=true]") || panel.current.querySelector("[data-column] button");
     current?.focus({preventScroll: true});
     current?.scrollIntoView({block: "nearest"});
   }, []);
@@ -78,11 +78,14 @@ function RegionPicker({ districts, region, complexesOf, load, onPickDistrict, on
 }
 
 function FilterMenu({ filters, setFilters }) {
+  const panel = useRef(null);
+  // Opened from the keyboard, the focus moves in; Tab then walks the options without closing the menu.
+  useEffect(() => { panel.current?.querySelector("button, input, select")?.focus(); }, []);
   const set = (key, value) => setFilters(previous => ({...previous, [key]: value}));
   const number = (key, label, step = "1") => <label key={key}>{label}
     <input type="number" min="0" step={step} inputMode="decimal" placeholder="제한 없음" value={filters[key]}
       onChange={e => set(key, e.target.value)}/></label>;
-  return <div className="popup filter-popup" role="dialog" aria-label="조건">
+  return <div ref={panel} className="popup filter-popup" role="dialog" aria-label="조건">
     <section><h3>평형대</h3>
       <Chips label="공급 평형대" bands={PYEONG_BANDS} selected={filters.pyeongBands} toggle={v => set("pyeongBands", v)}/>
       <Chips label="전용면적" bands={EXCLUSIVE_BANDS} selected={filters.exclusiveBands} toggle={v => set("exclusiveBands", v)}/>
@@ -105,7 +108,7 @@ function FilterMenu({ filters, setFilters }) {
   </div>;
 }
 
-function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, setOpen, onPickRegion, onPickComplex }) {
+function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, setOpen, onFocusOpen, onPickRegion, onPickComplex }) {
   const [term, setTerm] = useState("");
   const [active, setActive] = useState(0);
   const [citywide, setCitywide] = useState(false);
@@ -177,7 +180,7 @@ function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, se
     <span className="search-kind">단지</span>
     <input ref={input} type="search" value={query} placeholder="단지명을 입력하세요" aria-label="단지명 검색"
       role="combobox" aria-expanded={shown} aria-controls="search-suggestions" aria-activedescendant={activeId}
-      autoComplete="off" onChange={e => { setQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
+      autoComplete="off" onChange={e => { setQuery(e.target.value); setOpen(true); }} onFocus={onFocusOpen}
       onKeyDown={onKeyDown}/>
     <button type="submit" className="search-submit" aria-label="검색">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/>
@@ -244,6 +247,7 @@ export default function SearchBar({ districts, region, complexesOf, load, filter
       </button>
       <ComplexSearch districts={districts} complexesOf={complexesOf} load={load} query={query} setQuery={setQuery}
         open={menu === "search"} setOpen={value => setMenu(current => value ? "search" : current === "search" ? "" : current)}
+        onFocusOpen={() => setMenu(current => current || "search")}
         onPickRegion={pickRegion} onPickComplex={onPickComplex}/>
     </div>
     {menu === "region" && <RegionPicker districts={districts} region={region} complexesOf={complexesOf} load={load}

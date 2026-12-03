@@ -1,5 +1,5 @@
 import React from "react";
-import { dongOf, formatChange, formatEok, horizonLabel, markerPyeongLabel } from "./display.mjs";
+import { changeClass, dongOf, formatChange, formatEok, horizonLabel, markerPyeongLabel } from "./display.mjs";
 
 const SORTS = [["count", "거래 많은 순"], ["recent", "최근 거래순"], ["return", "예상 변화율순"]];
 
@@ -43,7 +43,7 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
     {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>
-      {loading && !items.length && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
+      {loading && !items.length && !error && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
       {!loading && !error && !items.length &&
         <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
       <ul>{items.slice(0, shown).map(c => <li key={c.complex_id}>
@@ -72,7 +72,6 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
   </section>;
 }
 
-const tone = percent => percent >= 0 ? "positive" : "negative";
 const count = value => Number(value || 0).toLocaleString("ko-KR");
 
 // Market summary of one district from /api/districts; hidden without a summary (older API, static fallback).
@@ -84,13 +83,13 @@ export function DistrictSummary({ district }) {
     <h3>{district.name} 시장 요약</h3>
     {(apt3 != null || apt12 != null) && <div className="latest-trade-line">
       <span>아파트 매매지수</span>
-      <strong>{apt3 != null && <>3개월 <b className={tone(apt3)}>{formatChange(apt3)}</b></>}
+      <strong>{apt3 != null && <>3개월 <b className={changeClass(apt3)}>{formatChange(apt3)}</b></>}
         {apt3 != null && apt12 != null && " · "}
-        {apt12 != null && <>12개월 <b className={tone(apt12)}>{formatChange(apt12)}</b></>}</strong>
+        {apt12 != null && <>12개월 <b className={changeClass(apt12)}>{formatChange(apt12)}</b></>}</strong>
     </div>}
     {jeonse != null && <div className="latest-trade-line">
       <span>아파트 전세지수</span>
-      <strong>12개월 <b className={tone(jeonse)}>{formatChange(jeonse)}</b> <small>({summary.jeonse_month})</small></strong>
+      <strong>12개월 <b className={changeClass(jeonse)}>{formatChange(jeonse)}</b> <small>({summary.jeonse_month})</small></strong>
     </div>}
     <div className="latest-trade-line">
       <span>거래량</span><strong>최근 1년 {count(summary.trades_1y)}건 · 3년 {count(summary.trades_3y)}건</strong>

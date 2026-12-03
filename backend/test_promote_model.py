@@ -82,8 +82,9 @@ class PromotionTests(unittest.TestCase):
         self.root = self.temp / "backend"
         self.root.mkdir()
         (self.root / "joint_model.joblib").write_bytes(b"the production model")
+        self.old_sha = self.sha(self.root / "joint_model.joblib")
         current = {"model_version": "joint_curve_allhistory@2026-11",
-                   "sha256": self.sha(self.root / "joint_model.joblib"), "cutoff": "2026-11",
+                   "sha256": self.old_sha, "cutoff": "2026-11",
                    "promoted_at": None, "report": None}
         self.write_json(self.root / "model_manifest.json", {"current": current, "history": []})
         self.service = self.save("service", artifact("2026-11"))
@@ -108,23 +109,32 @@ class PromotionTests(unittest.TestCase):
         joblib.dump(content, path)
         return path
 
-    def save_folds(self, name, features=None):
+    def save_folds(self, name, features=None, **changes):
         """One candidate artifact per fold, in its own directory."""
         directory = self.temp / name
         directory.mkdir()
         for fold in FOLDS:
             model = Constant(features) if features else Constant()
-            joblib.dump(artifact(fold.cutoff, model), directory / f"new-{fold.cutoff}.joblib")
+            joblib.dump(artifact(fold.cutoff, model, **changes), directory / f"new-{fold.cutoff}.joblib")
         return directory
 
-    def save_report(self, name="report.json", directory=None, folds=FOLDS, passed=True, **candidate_shas):
+    def save_report(self, name="report.json", directory=None, folds=FOLDS, passed=True, blockers=(), extra=None,
+                    **candidate_shas):
+        """``blockers=None`` leaves the key out, as a report made before the blocker check has it."""
         directory = directory or self.folds
         candidate = {fold.name: {"sha256": candidate_shas.get(fold.name)
                                  or self.sha(directory / f"new-{fold.cutoff}.joblib")} for fold in FOLDS}
         path = self.root / name
-        self.write_json(path, {"folds": [fold.name for fold in folds], "candidate": candidate,
-                               "verdict": {"passed": passed} if len(folds) == len(FOLDS) else None})
+        report = {"folds": [fold.name for fold in folds], "candidate": candidate, "panel": {"sha256": "1" * 64},
+                  "verdict": {"passed": passed} if len(folds) == len(FOLDS) else None}
+        if blockers is not None:
+            report["blockers"] = list(blockers)
+        self.write_json(path, {**report, **(extra or {})})
         return path
+
+    def archive_file(self, version, sha):
+        """model_archive/<version>-<first 12 of the SHA>.joblib"""
+        return self.root / f"model_archive/{version}-{sha[:12]}.joblib"
 
     def files(self):
         return {path.relative_to(self.root).as_posix(): path.read_bytes()
@@ -147,13 +157,15 @@ class PromotionTests(unittest.TestCase):
         before = self.files()
         entry = self.promote()
         self.assertEqual((self.root / "joint_model.joblib").read_bytes(), self.service.read_bytes())
-        archived = self.root / "model_archive/joint_curve_allhistory@2026-11.joblib"
+        archived = self.archive_file("joint_curve_allhistory@2026-11", self.old_sha)
         self.assertEqual(archived.read_bytes(), b"the production model")
         manifest = self.manifest()
         self.assertEqual(manifest["current"], entry)
         self.assertEqual((entry["model_version"], entry["sha256"], entry["cutoff"], entry["report"]),
                          ("new@2026-11-20261201", self.sha(self.service), "2026-11", "report.json"))
-        self.assertEqual(manifest["history"], [json.loads(before["model_manifest.json"])["current"]])
+        self.assertEqual(entry["panel"], {"report": "1" * 64, "service": "0" * 64})
+        self.assertEqual(manifest["history"], [{**json.loads(before["model_manifest.json"])["current"],
+                                                "archive": archived.name}])
         self.assertEqual([p for p in self.files() if p.endswith(".tmp")], [])
         self.refused("already the production model")
 
@@ -164,8 +176,10 @@ class PromotionTests(unittest.TestCase):
         self.promote()
         self.module.rollback(self.root)
         self.assertEqual((self.root / "joint_model.joblib").read_bytes(), before["joint_model.joblib"])
-        self.assertEqual(self.manifest(), json.loads(before["model_manifest.json"]))
-        kept = self.root / "model_archive/new@2026-11-20261201.joblib"
+        restored = json.loads(before["model_manifest.json"])
+        restored["current"]["archive"] = self.archive_file("joint_curve_allhistory@2026-11", self.old_sha).name
+        self.assertEqual(self.manifest(), restored)         # The earlier entry, now naming its archived copy.
+        kept = self.archive_file("new@2026-11-20261201", self.sha(self.service))
         self.assertEqual(kept.read_bytes(), self.service.read_bytes())
         # The same pair can be promoted again.
         self.promote()
@@ -173,7 +187,7 @@ class PromotionTests(unittest.TestCase):
 
     def test_rollback_needs_the_archived_file_unchanged(self):
         self.promote()
-        archived = self.root / "model_archive/joint_curve_allhistory@2026-11.joblib"
+        archived = self.archive_file("joint_curve_allhistory@2026-11", self.old_sha)
         archived.write_bytes(b"something else")
         before = self.files()
         with self.assertRaisesRegex(ValueError, "missing or differs"):
@@ -192,7 +206,8 @@ class PromotionTests(unittest.TestCase):
         with patch.object(self.module.os, "replace", failing), self.assertRaisesRegex(OSError, "disk full"):
             self.promote()
         found = self.files()
-        found.pop("model_archive/joint_curve_allhistory@2026-11.joblib")    # A copy only; harmless to keep.
+        found.pop(self.archive_file("joint_curve_allhistory@2026-11", self.old_sha)
+                  .relative_to(self.root).as_posix())    # A copy only; harmless to keep.
         self.assertEqual(found, before)
 
     def test_the_two_artifacts_must_be_the_same_model(self):
@@ -242,7 +257,11 @@ class PromotionTests(unittest.TestCase):
 
     def test_the_archive_is_never_overwritten(self):
         (self.root / "model_archive").mkdir()
-        (self.root / "model_archive/joint_curve_allhistory@2026-11.joblib").write_bytes(b"another")
+        self.archive_file("joint_curve_allhistory@2026-11", self.old_sha).write_bytes(b"another")
+        self.refused("already archived with other content")
+        # The candidate's own archive name must be free as well, before it replaces the production model.
+        self.archive_file("joint_curve_allhistory@2026-11", self.old_sha).unlink()
+        self.archive_file("new@2026-11-20261201", self.sha(self.service)).write_bytes(b"another")
         self.refused("already archived with other content")
 
     def test_the_golden_case_must_answer(self):
@@ -279,6 +298,73 @@ class PromotionTests(unittest.TestCase):
              patch.object(inference, "provider_definitions", lambda: definitions):
             self.assertEqual(self.promote(db=ServiceDatabase(counts=(10, 3)), **arguments)["cutoff"], "2026-11")
 
+    def test_a_report_with_blockers_or_without_the_blocker_list_is_never_promoted(self):
+        old = self.save_report("old.json", blockers=None)
+        self.refused("승격 차단 검사가 생기기 전 형식", report=old)
+        blocked = self.save_report("blocked.json", blockers=["기준선 MAE가 패널 기록과 다름", "다른 패널로 학습한 산출물"])
+        self.refused("승격 차단: 기준선 MAE가 패널 기록과 다름; 다른 패널로 학습한 산출물", report=blocked)
+        entry = self.promote()
+        self.assertEqual(entry["panel"], {"report": "1" * 64, "service": "0" * 64})
+
+    def test_two_candidates_of_one_version_are_archived_apart_and_either_can_be_rolled_back_to(self):
+        first = self.save("first", artifact("2026-11"))
+        second = self.save("second", artifact("2026-11", Constant(growth=0.02)))
+        self.assertEqual(model_contract.model_version(joblib.load(first)),
+                         model_contract.model_version(joblib.load(second)))
+        self.assertNotEqual(self.sha(first), self.sha(second))
+        self.promote(service=first)
+        self.promote(service=second)
+        self.module.rollback(self.root)
+        self.assertEqual((self.root / "joint_model.joblib").read_bytes(), first.read_bytes())
+        self.assertEqual(self.manifest()["current"]["sha256"], self.sha(first))
+        self.module.rollback(self.root)
+        self.assertEqual((self.root / "joint_model.joblib").read_bytes(), b"the production model")
+        self.assertEqual(sorted(path.name for path in (self.root / "model_archive").iterdir()),
+                         sorted([self.archive_file("joint_curve_allhistory@2026-11", self.old_sha).name,
+                                 self.archive_file("new@2026-11-20261201", self.sha(first)).name,
+                                 self.archive_file("new@2026-11-20261201", self.sha(second)).name]))
+
+    def test_a_rollback_still_finds_an_archive_with_the_old_name(self):
+        self.promote()
+        new_name = self.archive_file("joint_curve_allhistory@2026-11", self.old_sha)
+        new_name.rename(new_name.with_name("joint_curve_allhistory@2026-11.joblib"))
+        self.module.rollback(self.root)
+        self.assertEqual((self.root / "joint_model.joblib").read_bytes(), b"the production model")
+
+    def test_a_service_that_opens_sparse_rows_needs_a_passed_sparse_verdict(self):
+        sparse = {"eligibility": {"min_count12": 1}}
+        service = self.save("sparse", artifact("2026-11", **sparse))
+        folds = self.save_folds("sparse-folds", **sparse)
+        arguments = dict(service=service, folds=folds)
+        message = "희소 판정 합격이 필요"
+        self.refused(message, report=self.save_report("none.json", directory=folds), **arguments)
+        for name, verdict in (("no.json", {"passed": False}), ("truthy.json", {"passed": 1}), ("empty.json", {})):
+            with self.subTest(name=name):
+                self.refused(message, report=self.save_report(name, directory=folds, extra={"sparse_verdict": verdict}),
+                             **arguments)
+        passed = self.save_report("yes.json", directory=folds, extra={"sparse_verdict": {"passed": True}})
+        self.assertEqual(self.promote(report=passed, **arguments)["cutoff"], "2026-11")
+
+    def test_the_default_eligibility_needs_no_sparse_verdict_and_the_artifacts_must_agree(self):
+        for name, eligibility in (("three", {"min_count12": 3}), ("none", None)):
+            with self.subTest(name=name):
+                changes = {} if eligibility is None else {"eligibility": eligibility}
+                service = self.save(f"service-{name}", artifact("2026-11", Constant(growth=0.03 + len(name) / 100),
+                                                                **changes))
+                folds = self.save_folds(f"folds-{name}", **changes)
+                self.assertEqual(self.promote(service=service, folds=folds,
+                                              report=self.save_report(f"{name}.json", directory=folds))["cutoff"],
+                                 "2026-11")
+                self.module.rollback(self.root)
+        sparse = {"eligibility": {"min_count12": 1}}
+        report = {"sparse_verdict": {"passed": True}}
+        self.refused("F2021 artifacts differ in: eligibility",
+                     service=self.save("open", artifact("2026-11", **sparse)),
+                     report=self.save_report("plain.json", extra=report))
+        folds = self.save_folds("open-folds", **sparse)
+        self.refused("F2021 artifacts differ in: eligibility", folds=folds,
+                     report=self.save_report("open.json", directory=folds, extra=report))
+
     def test_the_command_needs_one_complete_action(self):
         for argv in ([], ["--service", "a"], ["--rollback", "--report", "r"]):
             with self.subTest(argv=argv), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
@@ -297,10 +383,13 @@ class StoredExtraTests(DatabaseCase):
             cid = f"서울특별시 광진구 구의동|{number}|단지"
             self.home(cid)
             self.model_input(cid, "2026-11")
+        self.db.execute("ALTER TABLE model_inputs DROP COLUMN extra")
         with patch.object(promote_model, "load_providers", lambda: [provider]), self.connect() as db:
             with self.assertRaisesRegex(ValueError, "no extra column"):
                 promote_model.check_operational_features(db, ["households"], "2026-11")
             self.db.execute("ALTER TABLE model_inputs ADD COLUMN extra jsonb")
+            with self.assertRaisesRegex(ValueError, "values in 0 of 2"):
+                promote_model.check_operational_features(db, ["households"], "2026-11")
             self.db.execute("""UPDATE model_inputs SET extra='{"households": 5}'
                 WHERE complex_id LIKE '%%|1|%%'""", ())
             with self.assertRaisesRegex(ValueError, "values in 1 of 2"):

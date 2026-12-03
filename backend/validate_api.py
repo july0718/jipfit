@@ -1,4 +1,8 @@
-"""Compare the running prediction API with every shipped reference price."""
+"""Compare the running prediction API with every shipped reference price.
+
+If the shipped reference month is earlier than the production model's cutoff (after a promotion) the API refuses it,
+so use this tool only with the reference values of that model.
+"""
 import argparse
 import csv
 import json

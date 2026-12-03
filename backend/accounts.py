@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import secrets
+import threading
 
 import psycopg
 
@@ -10,10 +11,47 @@ LIFETIME = 7 * 24 * 3600
 CODE_LIFETIME_SECONDS = 600
 CODE_COOLDOWN_SECONDS = 60
 CODE_MAX_ATTEMPTS = 5
+MAIL_PER_HOUR = 30
+MAIL_PER_DAY = 300
+MAIL_RECIPIENT_COOLDOWN_SECONDS = 60
+HASH_SLOTS = 4
+HASH_WAIT_SECONDS = 10
+
+_hash_slots = threading.BoundedSemaphore(HASH_SLOTS)
+
+
+class Busy(RuntimeError):
+    """Raised when every password-hash slot stays taken for HASH_WAIT_SECONDS."""
 
 
 def hash_password(password, salt):
-    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
+    if not _hash_slots.acquire(timeout=HASH_WAIT_SECONDS):
+        raise Busy()
+    try:
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
+    finally:
+        _hash_slots.release()
+
+
+def reserve_mail(db, email, purpose, *, recipient_cooldown=True):
+    """Count one outgoing mail against the shared limits. Returns "ok", "cooldown" (same address and
+    purpose within the cooldown) or "busy" (hourly or daily limit reached). Only the address hash is kept."""
+    recipient_hash = hashlib.sha256(email.lower().encode()).digest()
+    db.execute("SELECT pg_advisory_xact_lock(hashtext('jipfit_account_mail'))")
+    if recipient_cooldown and db.execute("""
+        SELECT 1 FROM account_mail_log
+        WHERE recipient_hash=%s AND purpose=%s AND sent_at > now() - make_interval(secs => %s)
+    """, (recipient_hash, purpose, MAIL_RECIPIENT_COOLDOWN_SECONDS)).fetchone():
+        return "cooldown"
+    counts = db.execute("""
+        SELECT count(*) FILTER (WHERE sent_at > now() - interval '1 hour') AS hour, count(*) AS day
+        FROM account_mail_log WHERE sent_at > now() - interval '1 day'
+    """).fetchone()
+    if counts["hour"] >= MAIL_PER_HOUR or counts["day"] >= MAIL_PER_DAY:
+        return "busy"
+    db.execute("INSERT INTO account_mail_log(recipient_hash, purpose) VALUES (%s, %s)", (recipient_hash, purpose))
+    db.execute("DELETE FROM account_mail_log WHERE sent_at < now() - interval '2 days'")
+    return "ok"
 
 
 def username_exists(db, username):
@@ -42,6 +80,11 @@ def issue_email_code(db, email, purpose):
         "DELETE FROM account_email_codes WHERE email=%s AND purpose=%s AND expires_at <= now()",
         (normalized, purpose),
     )
+    if db.execute(
+        "SELECT 1 FROM account_email_codes WHERE email=%s AND purpose=%s AND sent_at > now() - interval '60 seconds'",
+        (normalized, purpose),
+    ).fetchone():
+        return None
     code = f"{secrets.randbelow(900_000) + 100_000:06d}"
     salt = secrets.token_bytes(16)
     digest = hash_password(code, salt)
@@ -79,17 +122,16 @@ def consume_email_code(db, email, purpose, code):
     """, (normalized, purpose)).fetchone()
     if not row:
         return False
-    if row["expired"] or row["attempts"] >= CODE_MAX_ATTEMPTS:
+    if row["expired"]:
         db.execute("DELETE FROM account_email_codes WHERE email=%s AND purpose=%s", (normalized, purpose))
         return False
+    if row["attempts"] >= CODE_MAX_ATTEMPTS:
+        return False
     if not hmac.compare_digest(row["code_hash"], hash_password(code, row["salt"])):
-        if row["attempts"] + 1 >= CODE_MAX_ATTEMPTS:
-            db.execute("DELETE FROM account_email_codes WHERE email=%s AND purpose=%s", (normalized, purpose))
-        else:
-            db.execute(
-                "UPDATE account_email_codes SET attempts = attempts + 1 WHERE email=%s AND purpose=%s",
-                (normalized, purpose),
-            )
+        db.execute(
+            "UPDATE account_email_codes SET attempts = attempts + 1 WHERE email=%s AND purpose=%s",
+            (normalized, purpose),
+        )
         return False
     db.execute("DELETE FROM account_email_codes WHERE email=%s AND purpose=%s", (normalized, purpose))
     return True

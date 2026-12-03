@@ -6,17 +6,13 @@
 | :--- | :--- |
 | `backend/joint_model.joblib` | 운영 모델. api·updater 이미지에 들어감 |
 | `backend/model_manifest.json` | 지금 모델(version, sha256, cutoff, 승격 시각, 보고서)과 이전 이력 |
-| `backend/model_archive/<model_version>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
+| `backend/model_archive/<model_version>-<sha 앞 12자>.joblib` | 교체되어 나간 모델. 롤백의 원천이므로 Git에 커밋 |
 | `backend/model_lab/golden_cases.json` | 연동 검수 2건(정상, 예측 불가) |
-| `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행) |
+| `backend/model_lab/holdout-ledger.csv` | `compare_models` 실행 장부(모든 실행, 첫 `compare_models` 실행 때 생김) |
 
 평가 회차는 `backend/model_lab/folds.py`의 표 하나입니다. F2021~F2024는 후보 선정, F2025는 퇴보 확인용입니다.
 
-아래 명령은 모두 저장소 루트에서 실행합니다. `docker compose run --no-deps`는 떠 있는 서비스를 다시 시작하지 않습니다.
-
-```powershell
-cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
-```
+아래 명령은 모두 저장소 루트(`compose.yaml`이 있는 폴더)에서 실행합니다. `docker compose run --no-deps`는 떠 있는 서비스를 다시 시작하지 않습니다.
 
 ## 최초 준비 (한 번)
 
@@ -234,6 +230,16 @@ docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --nam
 docker compose run --rm lab python -u -m model_lab.ensemble --lab /audit --name W8_avg_gbdt --members W2_hl48 W8_lgbm W8_cat
 ```
 
+**컨포멀 구간(W6)** 은 학습된 후보의 점 예측은 그대로 두고 80% 구간(`q10`·`q90`)만 얹습니다. 회차 k의 구간은 앞선 회차의 잔차 중 회차 k 학습 시점에 정답이 알려진 행(`month + h + 2 <= 회차 k의 cutoff`, 학습 데이터와 같은 성숙 규칙)만으로 만듭니다. 그래서 F2021·F2022는 구간이 없고(F2022는 12개월 정답이 아직 없음), 구간 판정과 `reports/<이름>/coverage_by_fold.csv`의 합산 행은 F2023~F2025 기준입니다. 구간이 있는 회차가 2개 미만이면 도구가 아무것도 쓰지 않고 멈춥니다. `--final`도 서비스 산출물의 기준월까지 알려진 잔차만 씁니다. 래핑 전후 점 예측이 같은지 도구가 회차마다 100행으로 확인합니다. 승격에는 `--final` 산출물을 씁니다: 같은 이름으로 한 번 더 실행하면 기준 후보의 서비스 산출물(`candidates/<기준>-<기준월>.joblib` 한 개)을 전체 회차 잔차로 감싸 `candidates/<이름>-<기준월>.joblib`을 만들고, 이 파일을 `--service`로, `candidates/<이름>`을 `--fold-dir`로 승격합니다. 승격 뒤 화면은 바뀌지 않습니다(80% 범위는 값이 올 때만 보임).
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.conformal --lab /audit --name W6_hl48 --base W2_hl48
+```
+
+```powershell
+docker compose run --rm lab python -u -m model_lab.conformal --lab /audit --name W6_hl48 --base W2_hl48 --final
+```
+
 **LSTM** 은 GPU가 있는 PC의 가상환경에서 돌립니다(이미지에는 torch가 없음). 처음 한 번 `backend` 폴더에서 만듭니다(Python 3.14, CUDA 13.2를 지원하는 NVIDIA 드라이버).
 
 ```powershell
@@ -260,13 +266,19 @@ LSTM 산출물은 `torch 2.15.0+cu132`를 요구하므로 비교·요약·LSTM�
 
 모델 담당자의 PR에는 레시피 코드(`backend/models/`), spec, 회차별 산출물 5개와 service 산출물, `report.json`, `model_lab/holdout-ledger.csv`의 새 줄이 있어야 합니다. 경로는 `backend/` 기준입니다.
 
-판정(결과를 보기 전에 고정): ① 선정 4회차 합산에서 3·6·12개월 모두 MAE와 |Bias|가 기준보다 나빠지지 않고, ② 어느 선정 회차·기간에서도 MAE 악화가 0.5%p 이하이며, ③ F2025도 MAE 악화가 0.5%p 이하여야 합니다. 보고서 첫 줄은 12개월 |Bias| 변화입니다.
+판정(결과를 보기 전에 고정): ① 선정 4회차 합산 MAE가 3·6·12개월 모두 기준 이하이고, 선정 회차별 |Bias| 평균이 기준 이하이며(합산 |Bias|는 보고만), ② 어느 선정 회차·기간에서도 MAE 악화가 0.5%p 이하이며, ③ F2025도 MAE 악화가 0.5%p 이하여야 합니다. 보고서 첫 줄은 12개월 |Bias| 변화입니다.
 
 먼저 필요한 것:
 
 - 새 라이브러리를 쓰는 모델은 `backend/requirements.txt`에 같은 버전을 추가하고 이미지를 다시 빌드합니다. 설치본과 버전이 다르면 승격과 서비스 시작이 모두 거부됩니다.
 - 추가 피처를 쓰는 모델은 `backend/feature_providers/`의 공급자와 그 자료(4단계)를 먼저 운영에 반영하고, 일간 갱신으로 `model_inputs.extra`가 채워진 뒤에 승격합니다. `reject_row` 피처는 최신 입력의 모든 행에 값이 있어야 합니다.
 - 골든 케이스의 입력에 새 모델이 읽는 값(`extra`, `sequence`)이 있어야 합니다. 없으면 6단계로 다시 기록합니다.
+- 받은 `.joblib` 파일은 승격 검사가 열기만 해도 그 안의 코드가 `updater` 권한(DB·API 키)으로 실행될 수 있습니다. 승격 명령 전에 PR에 올라온 파일의 sha256(`Get-FileHash -Algorithm SHA256 <파일>`)을 모델 담당자에게 메신저 등 PR과 다른 경로로 받은 값과 맞춰 보고, 다르면 승격하지 않습니다.
+
+- 보고서(`report.json`)에 `blockers` 항목이 없거나 비어 있지 않으면 승격이 거부됩니다. `blockers`는 `compare_models`가 만드는 승격 차단 사유(기준선이 현행 JointCurve spec이 아님, 기준선 MAE가 패널 기록과 다름, 패널에 기준 성능 기록이 없음, 다른 패널로 학습, 학습 제외 미적용)입니다. 이 변경 전에 만든 보고서(`W2_hl48` 등)에는 항목이 없으므로, **`compare_models`를 새 `--output` 폴더로 다시 실행해 그 `report.json`으로 승격**합니다(`experiment`는 기존 보고서가 있으면 재사용하므로 쓰지 않습니다).
+- 80% 구간을 내는 산출물은 3·6·12개월 구간 포함률도 판정합니다(합산과 구간이 있는 각 회차가 70~90%).
+- 희소 면적군을 여는 산출물(`eligibility.min_count12 = 1`)은 `compare_models --include-sparse` 보고서의 `sparse_verdict`가 합격이어야 합니다(기간별로 타깃이 있는 희소 행 100개 이상, 희소 MAE가 정상 행 MAE의 1.5배 이하, Bias 부호가 같음). 서비스 산출물과 회차 산출물의 `eligibility`도 같아야 합니다. 승격하면 다음 일간 갱신(또는 수동 발행)부터 거래 1~2건 면적군이 열립니다.
+- W3 이후 후보는 기준선(JointCurve) 비교와 별도로 운영 후보(`candidates/W2_hl48`)를 `--baseline-dir`로 한 번 더 비교해 운영 모델 대비 개선을 확인합니다(보고만 하며 도구가 강제하지는 않습니다).
 
 검사가 하나라도 실패하면 아무 파일도 바뀌지 않습니다. 코드와 산출물을 저장소 그대로 쓰도록 `backend`를 연결합니다.
 
@@ -300,75 +312,39 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m mod
    docker compose run --rm --no-deps -v "${PWD}/backend/model_lab:/app/model_lab" updater python -m model_lab.check_golden --artifact joint_model.joblib --base-url http://api:8000
    ```
 
+   이어서 25개 구의 목록이 모두 열리는지(상태 200, 행 1개 이상) 확인합니다. 실패한 구와 상태가 표로 나오고, 하나라도 실패하면 종료 코드가 1입니다.
+
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend/model_lab:/app/model_lab" updater python -m model_lab.check_golden --all-districts --base-url http://api:8000
+   ```
+
 3. [예측 성능 화면 운영 안내](forecast-performance.md)의 "과거 검증"을 **F2025 회차 산출물**(`candidates/x/*-2025-04.joblib`)로 실행합니다(1단계 학습은 생략). 평가 → 공개 기준 JSON 교체 → `--role official` 가져오기 순서입니다.
 4. `main`에 병합해 배포합니다.
 
 ## 롤백
 
-직전 모델을 `model_archive`에서 되돌리고 manifest를 되돌립니다. DB는 필요 없습니다. 물러난 모델도 `model_archive`에 남습니다.
+직전 모델을 `model_archive`에서 되돌리고 manifest를 되돌립니다. DB는 필요 없습니다. 물러난 모델도 `model_archive`에 남습니다. 순서대로 합니다.
 
-```powershell
-docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --rollback
-```
+1. 롤백합니다.
 
-이어서 커밋하고 api·updater를 다시 빌드합니다. 공개 기준 JSON과 official 가져오기도 이전 모델의 평가로 되돌립니다.
+   ```powershell
+   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.promote_model --rollback
+   ```
+
+2. `backend`에 커밋합니다(`joint_model.joblib`, `model_manifest.json`, `model_archive`).
+3. api·updater를 다시 빌드합니다(승격 뒤 1단계의 두 명령. updater는 `--no-deps`).
+4. 공개 기준 JSON(`seoul-forecast-reference.json`)을 이전 모델의 평가본으로 되돌립니다.
+5. `official` **그리고 `trend`**를 같은 평가본으로 다시 가져옵니다([예측 성능 화면 운영 안내](forecast-performance.md)).
+6. 확인합니다.
+   - `/api/performance`의 운영 모델 SHA-256·cutoff가 `model_manifest.json`의 `current`와 같습니다.
+   - official의 `model_sha256`이 4단계 JSON의 값과 같고, trend도 같은 평가 실행에서 가져온 것입니다.
+   - `operations/verify_public.py`가 전부 PASS입니다.
+
+실시간 추적 스냅샷은 저장 당시의 모델 SHA-256을 그대로 두며 되돌리지 않습니다.
 
 ## 알아 둘 것
 
 - 모델을 파일 복사로 직접 바꾸면 `model_manifest.json`과 어긋나 승격·롤백과 테스트가 거부합니다.
-- `train_seoul.py`, `evaluate_districts*.py`, `inspect_horizons.py`, `verify_southern.py`는 운영 모델이 JointCurve이고 열 이름이 `gwangjin_*`라고 가정합니다. 다른 방식이나 `district_*` 이름의 모델을 처음 승격하는 PR에서 함께 정리합니다.
+- `train_seoul.py`, `evaluate_districts*.py`, `verify_southern.py`는 운영 모델이 JointCurve이고 열 이름이 `gwangjin_*`라고 가정합니다. 다른 방식이나 `district_*` 이름의 모델을 처음 승격하는 PR에서 함께 정리합니다.
 - 서비스에서 `reject_row`인 추가 피처의 값이 없는 행이 생기면 그 요청(구 전체 목록 포함)이 실패합니다. 승격 검사는 승격 시점의 값만 확인합니다.
 - 운영 모델이 추가 피처를 쓰기 시작하면, 그 공급자가 실패한 날의 게시는 중단되고 이전 입력이 유지됩니다.
-- 중·장기(최대 5년, 7개 기간) 모델은 `spline_curve`·`hierarchical_gbm` 레시피로 학습하며, 현행 3기간 운영 모델(`joint_model.joblib`, 형식 1)이 교체되기 전까지는 기존 3·6·12개월만 서빙됩니다(산출물 주도 `artifact_horizons`).
-
-## 중·장기(최대 5년) 확장 Step 6 수동 일괄 적재·패널 추출 순서
-
-> 월 1일 `05:30 ~ 07:30 KST` 정기 월간 갱신 시간대를 피해 실행합니다.
-
-1. DB 마이그레이션 적용 및 컨테이너 재빌드(`api`, `updater`, `web`):
-   ```powershell
-   Get-Content backend\db\long_horizon.sql | docker compose exec -T db psql -U jipfit -d jipfit
-   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
-   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
-   ```
-2. 시설 카탈로그 갱신(`SEOUL_DATA_API_KEY` 공동주택 + 보강 역 카탈로그 적재):
-   ```powershell
-   docker compose run --rm --no-deps updater python facilities.py refresh
-   ```
-3. 기개통·예정역 시드 적재 및 정합성 확인(`mismatches == []` 확인):
-   ```powershell
-   docker compose run --rm --no-deps updater python station_openings.py load
-   docker compose run --rm --no-deps updater python planned_stations.py load
-   docker compose run --rm --no-deps updater python planned_stations.py report
-   ```
-4. 공급면적 수집 완료 후 `.env`의 임시 `JIPFIT_SUPPLY_MINUTES=150` 제거:
-   ```powershell
-   docker compose run --rm --no-deps updater python supply_areas.py
-   ```
-5. 건축물대장 물리 속성(용적률·건폐율·대지면적) 수집:
-   ```powershell
-   docker compose run --rm --no-deps updater python -u building_ledger.py collect
-   docker compose run --rm --no-deps updater python building_ledger.py report
-   ```
-6. 첫 학습 패널은 정비사업 스냅샷 적재를 건너뜁니다. 기준월 1일 기준으로 이용 가능한 공표본이 없으면
-   `redev_approved_1km_hh`는 결측(`NaN`)으로 기록합니다. 착공·인허가·미분양 지표는 월별 공급 자료로 계산합니다.
-   이후 정비사업 변수를 사용하려면 인가 이력·계획 세대수·좌표를 확인한 공표본을 준비하고
-   `redevelopment.py snapshot --file <CSV> --published-on YYYY-MM-DD`로 읽기 전용 검증을 실행합니다.
-   적재를 승인한 경우에만 전용 접속 설정 `JIPFIT_REDEVELOPMENT_SNAPSHOT_DSN`을 확인하고 `--apply`를 사용합니다.
-7. ECOS·KOSIS 장기 거시·전세지수·착공·미분양·세대수 및 기준금리/매매지수 갱신:
-   ```powershell
-   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python macro_series.py refresh --end-month 2026-10
-   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python fetch_macro.py --refresh --end-month 2026-10 --write-audit-indexes
-   ```
-8. 전월세 실거래 수집·매칭·보고:
-   ```powershell
-   docker compose run --rm --no-deps updater python -u rent_trades.py collect
-   docker compose run --rm --no-deps updater python -u rent_trades.py sync
-   docker compose run --rm --no-deps updater python rent_trades.py report
-   ```
-9. 7기간(`y3~y60`) 전체 패널 추출 및 골든 케이스 생성:
-   ```powershell
-   $lab = (New-Item -ItemType Directory -Force ..\jipfit-model-lab).FullName
-   docker compose run --rm --no-deps -v "${lab}:/audit" updater python -m model_lab.export_panel --asof 2026-11 --output /audit/panel-2026-11
-   docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m model_lab.select_golden --asof 2026-11
-   ```

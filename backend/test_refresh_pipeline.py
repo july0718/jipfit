@@ -1660,7 +1660,8 @@ class RefreshPipelineTests(unittest.TestCase):
                  "predictable": True, "demolition_confirmed": False} for g in (60, 85)]),
             ("SELECT complex_id, count(*)", []),
             ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
-            ("SELECT m.* FROM model_inputs", [{"complex_id": cid, "area_group": 60}, {"complex_id": cid, "area_group": 85}]),
+            ("SELECT m.* FROM model_inputs", [{"complex_id": cid, "area_group": 60, "log_current": 9.0},
+                                              {"complex_id": cid, "area_group": 85, "log_current": 9.0}]),
         ])
         rates = [[math.log(1.01), math.log(1.02), math.log(1.03)], [math.log(0.99), math.log(0.98), math.log(0.97)]]
         with mock.patch.object(complex_list, "predict_growth", return_value=rates):
@@ -1672,6 +1673,93 @@ class RefreshPipelineTests(unittest.TestCase):
         self.assertEqual(by_group[85]["sort_returns"], by_group[60]["returns"])
         self.assertIsNone(by_group[85]["marker_price_manwon"])
         self.assertIsNone(by_group[85]["last_contract_date"])
+
+    def test_home_list_skips_only_the_row_missing_a_required_value(self):
+        import math
+        from unittest import mock
+        import complex_list
+        import feature_registry
+        import inference
+        import numpy as np
+
+        class RequiringModel:
+            input_kind = "tabular"
+            features = ["log_current", "households"]
+
+            def predict(self, table, months=(3, 6, 12)):
+                return np.full((len(table), len(months)), math.log(1.01))
+
+        definitions = {"households": feature_registry.FeatureDef("households", "-", "d", kind="extra",
+                                                                  missing="reject_row")}
+        cid = "서울특별시 광진구 구의동|1|가"
+        db = ScriptedDB([
+            ("SELECT c.complex_id,", [
+                {"complex_id": cid, "name": "가", "address": "서울특별시 광진구 구의동 1", "built": 2000,
+                 "latitude": 37.5, "longitude": 127.0, "area_group": g, "representative_area": g - 0.5,
+                 "predictable": True, "demolition_confirmed": False} for g in (60, 85)]),
+            ("SELECT complex_id, count(*)", []),
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
+            ("SELECT m.* FROM model_inputs", [
+                {"complex_id": cid, "area_group": 60, "log_current": 9.0, "extra": {"households": 100.0}},
+                {"complex_id": cid, "area_group": 85, "log_current": 9.0, "extra": {"households": None}}]),
+        ])
+        with mock.patch.object(inference, "provider_definitions", lambda: definitions):
+            rows = complex_list.load_home_rows(db, district="광진구", include_sort=True, model=RequiringModel())
+        by_group = {row["area_group"]: row for row in rows}
+        self.assertEqual(sorted(by_group[60]["returns"]), [3, 6, 12])
+        self.assertEqual(by_group[85]["returns"], {})
+
+    def test_marker_pyeong_is_the_area_groups_pyeong(self):
+        import complex_list
+
+        cid = "서울특별시 광진구 구의동|1|가"
+        base = {"complex_id": cid, "name": "가", "address": "서울특별시 광진구 구의동 1", "built": 2000,
+                "latitude": 37.5, "longitude": 127.0, "representative_area": 84.5,
+                "predictable": True, "demolition_confirmed": False}
+        db = ScriptedDB([
+            ("SELECT c.complex_id,", [{**base, "area_group": 85}, {**base, "area_group": 100}]),
+            ("SELECT complex_id, count(*)", []),
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", [
+                {"complex_id": cid, "area_group": g, "price_manwon": 100000, "contract_date": None,
+                 "area": 84.9, "supply_area": 97.48} for g in (85, 100)]),
+            ("SELECT t.complex_id, t.area_group, min(u.supply_area)", [
+                {"complex_id": cid, "area_group": 85, "low": 97.48, "high": 97.61}]),
+        ])
+        rows = complex_list.load_home_rows(db, district="광진구", include_sort=True, model=object())
+        by_group = {row["area_group"]: row for row in rows}
+        # Mapped group: the largest supply area's 평형 (97.61 m2 = 30), not the latest trade's 29.
+        self.assertEqual((by_group[85]["pyeong_min"], by_group[85]["pyeong_max"], by_group[85]["last_pyeong"]), (30, 30, 30))
+        # No group value: the latest trade's own.
+        self.assertEqual((by_group[100]["pyeong_max"], by_group[100]["last_pyeong"]), (None, 29))
+
+    def test_home_list_returns_match_the_detail_forecast_with_the_indexed_reference(self):
+        import math
+        from unittest import mock
+        import complex_list
+        import inference
+
+        cid = "서울특별시 강남구 역삼동|1|가"
+        row = {"complex_id": cid, "area_group": 85, "month": "2026-12", "representative_area": 84.9,
+               "log_current": 9.00, "indexed_log_current": 9.08}
+        rates = [[math.log(1.01), math.log(1.02), math.log(1.03)]]
+        db = ScriptedDB([
+            ("SELECT c.complex_id,", [
+                {"complex_id": cid, "name": "가", "address": "서울특별시 강남구 역삼동 1", "built": 2000,
+                 "latitude": 37.5, "longitude": 127.0, "area_group": 85, "representative_area": 84.9,
+                 "predictable": True, "demolition_confirmed": False}]),
+            ("SELECT complex_id, count(*)", []),
+            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
+            ("SELECT m.* FROM model_inputs", [row]),
+        ])
+        with mock.patch.dict(os.environ, {"JIPFIT_INDEXED_REFERENCE": "1"}),              mock.patch.object(complex_list, "predict_growth", return_value=rates):
+            listed = complex_list.load_home_rows(db, district="강남구", include_sort=True, model=object())[0]["returns"]
+            served = inference._served_forecast(row, rates[0], horizons=(3, 6, 12))["forecasts"]
+        self.assertEqual(sorted(listed), [3, 6, 12])
+        for item in served:
+            self.assertAlmostEqual(listed[item["months"]], item["return_percent"], places=9)
+        # 강남 12m keeps the original reference, so it differs from the plain model rate.
+        self.assertNotAlmostEqual(listed[12], 100 * math.expm1(rates[0][2]), places=3)
+        self.assertAlmostEqual(listed[6], 100 * math.expm1(rates[0][1]), places=9)
 
 
 class ScriptedDB:
@@ -1807,7 +1895,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         with patch.object(refresh, "ensure_schema"), \
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month") as fetch:
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         fetch.assert_not_called()
         query, params = next((q, p) for q, p in db.calls if q.startswith("SELECT m::date"))
         self.assertIn("f.month=m::date AND f.next_retry_on > %s::date", query)
@@ -1895,7 +1983,7 @@ class ApprovalIsolationTests(unittest.TestCase):
         with patch.object(refresh, "ensure_schema"), \
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month") as fetch:
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         fetch.assert_not_called()
         self.assertEqual(db.ran("SELECT month FROM ("), [])
         self.assertEqual(db.ran("SELECT 1 FROM historical_rechecks")[0], (self.DISTRICT, today))
@@ -1913,7 +2001,7 @@ class ApprovalIsolationTests(unittest.TestCase):
              patch.object(refresh, "fetch_month", return_value=({}, Counter())), \
              patch.object(refresh, "reconcile",
                           side_effect=ValueError("Empty API month would remove existing trades")):
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         self.assertEqual(db.rollbacks, 0)
         self.assertEqual(db.savepoint_failures, 1)
         self.assertEqual(len(db.ran("SELECT pg_advisory_xact_lock")), 1)
@@ -1952,7 +2040,7 @@ class ApprovalIsolationTests(unittest.TestCase):
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month", return_value=({}, Counter())) as fetch, \
              patch.object(refresh, "reconcile", return_value=(0, 0)):
-            refresh.recheck_history(self.DISTRICT)
+            refresh.recheck_history(self.DISTRICT, today=today)
         fetch.assert_called_once_with("202501", self.DISTRICT)
         (actionable_q, _) = next((q, p) for q, p in db.calls if q.startswith("SELECT month FROM ("))
         self.assertIn("t.complex_id = ANY(p.candidates)", actionable_q)
@@ -1969,7 +2057,7 @@ class ApprovalIsolationTests(unittest.TestCase):
              patch.object(refresh.psycopg, "connect", return_value=db), \
              patch.object(refresh, "fetch_month", return_value=({}, Counter())), \
              patch.object(refresh, "reconcile", return_value=(1, 0)):
-            needs_republish = refresh.recheck_history(self.DISTRICT)
+            needs_republish = refresh.recheck_history(self.DISTRICT, today=today)
         self.assertTrue(needs_republish)
         self.assertEqual(db.ran("INSERT INTO refresh_publish_pending"), [(self.DISTRICT, today, 1, 0)])
 
@@ -1994,7 +2082,7 @@ class ApprovalIsolationTests(unittest.TestCase):
                  patch.object(refresh.psycopg, "connect", return_value=db), \
                  patch.object(refresh, "fetch_month", return_value=({}, Counter())), \
                  patch.object(refresh, "reconcile", return_value=delta):
-                needs_republish = refresh.recheck_history(self.DISTRICT)
+                needs_republish = refresh.recheck_history(self.DISTRICT, today=today)
             self.assertFalse(needs_republish)
             self.assertEqual(db.ran("INSERT INTO refresh_publish_pending"), [])
 
@@ -2553,6 +2641,97 @@ class ApprovalIsolationTests(unittest.TestCase):
         self.assertEqual(wait3, 600)
         self.assertEqual(db_rows[("daily", t0)][0], 2)
 
+    def test_db_outage_does_not_consume_attempts_or_exhaust_the_slot(self):
+        store = refresh.DbAttemptStore()
+        db_rows = {}
+        t0 = datetime(2026, 11, 25, 6, 0, tzinfo=KST)
+
+        class RecoveredDB:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql, params=None):
+                q = " ".join(sql.split())
+                row = None
+                if q.startswith("INSERT INTO refresh_worker_attempts") and "DO NOTHING" in q:
+                    db_rows.setdefault((params[0], params[1]), [0, "deferred", None, None, None])
+                elif q.startswith("SELECT attempts, status, next_attempt_at, lease_until"):
+                    found = db_rows.get((params[0], params[1]))
+                    row = tuple(found) if found is not None else None
+                elif q.startswith("UPDATE refresh_worker_attempts SET attempts=%s, status='running'"):
+                    att, lease, tok, w, sl = params
+                    db_rows[(w, sl)] = [att, "running", None, lease, tok]
+
+                class Res:
+                    rowcount = 1
+
+                    def fetchone(self_inner):
+                        return row
+
+                return Res()
+
+        def down(**kwargs):
+            raise OSError("db down")
+
+        # 06:00-06:40: five failed connections in a row (more than the four attempts a slot allows).
+        waits = []
+        with patch.object(refresh.psycopg, "connect", side_effect=down):
+            for minutes in range(0, 50, 10):
+                outcome, wait = store.claim_attempt(
+                    "daily", t0, t0 + timedelta(minutes=minutes), max_attempts=4, retry_delay=600
+                )
+                self.assertEqual(outcome, "skip")
+                waits.append(wait)
+        self.assertEqual(waits, [600] * 5)
+        self.assertEqual(store._fallback.peek("daily", t0, t0)[:2], (0, "deferred"))
+
+        # 06:50: the DB is back and the slot still has all its attempts.
+        with patch.object(refresh.psycopg, "connect", side_effect=lambda **kw: RecoveredDB()):
+            outcome, claim = store.claim_attempt(
+                "daily", t0, t0 + timedelta(minutes=50), max_attempts=4, retry_delay=600
+            )
+        self.assertEqual(outcome, "claimed")
+        self.assertEqual(claim[0], 1)
+        self.assertEqual(db_rows[("daily", t0)][:2], [1, "running"])
+
+    def test_db_outage_near_the_end_of_a_slot_leaves_the_state_alone(self):
+        store = refresh.DbAttemptStore()
+        t0 = datetime(2026, 11, 25, 6, 0, tzinfo=KST)
+        late = t0 + timedelta(days=1) - timedelta(seconds=300)
+
+        def down(**kwargs):
+            raise OSError("db down")
+
+        with patch.object(refresh.psycopg, "connect", side_effect=down):
+            outcome, wait = store.claim_attempt("daily", t0, late, max_attempts=4, retry_delay=600)
+        self.assertEqual((outcome, wait), ("skip", 300))
+        self.assertIsNone(store._fallback.peek("daily", t0, late))
+
+    def test_sleep_until_due_splits_into_minute_steps(self):
+        clock_now = [datetime(2026, 11, 25, 6, 0, tzinfo=KST)]
+        slept = []
+
+        def fake_sleep(seconds):
+            slept.append(seconds)
+            clock_now[0] += timedelta(seconds=seconds)
+
+        refresh.sleep_until_due(150, now=lambda: clock_now[0], sleep=fake_sleep)
+        self.assertEqual(slept, [60, 60, 30])
+
+    def test_sleep_until_due_wakes_on_time_after_the_pc_slept(self):
+        clock_now = [datetime(2026, 11, 25, 6, 0, tzinfo=KST)]
+        slept = []
+
+        def hibernating_sleep(seconds):
+            slept.append(seconds)
+            clock_now[0] += timedelta(hours=3)  # the wall clock jumps while the PC is suspended
+
+        refresh.sleep_until_due(3600, now=lambda: clock_now[0], sleep=hibernating_sleep)
+        self.assertEqual(slept, [60])
+
     def test_expired_worker_fencing_and_lease_heartbeat_renewal(self):
         import time as pytime
 
@@ -2674,6 +2853,13 @@ class SqlPlaceholderTest(unittest.TestCase):
         "refresh_metadata.py",
         "station_openings.py",
         "rent_trades.py",
+        "accounts.py",
+        "account_api.py",
+        "supply_areas.py",
+        "unit_types.py",
+        "district_summary.py",
+        "redevelopment.py",
+        "model_lab/promote_model.py",
         "feature_providers/jeonse.py",
         "feature_providers/market_activity.py",
         "feature_providers/stations.py",

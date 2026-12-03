@@ -40,8 +40,8 @@ updater 안에서 두 개의 시계가 돌아갑니다. 회차마다 실행 기�
 | 출처 | 가져오는 것 | 들어가는 곳 |
 | :--- | :--- | :--- |
 | 국토부 실거래 API | 25개 구 아파트 매매 | `trades`, `complexes`, `area_groups` |
-| 한국은행, 한국부동산원 | 기준금리, 구별 매매가격지수 | 모델 입력 계산(②-2) |
-| 한국은행 ECOS | 주담대 금리(하루 한 번, `ECOS_API_KEY`가 있을 때) | 모델 입력의 실험용 피처(현행 모델은 쓰지 않음) |
+| 한국은행, 한국부동산원 | 기준금리, 구별 매매가격지수(`ECOS_API_KEY`, `KOSIS_API_KEY`, 필수) | 모델 입력 계산(②-2) |
+| 한국은행 ECOS | 주담대 금리(하루 한 번) | 모델 입력의 실험용 피처(현행 모델은 쓰지 않음) |
 | 네이버 지오코딩 | 좌표 없는 단지의 위도·경도 | `complexes` |
 | `verified-metadata/new-*.json` | 운영자가 승인한 개별 수정 | `complexes` |
 | 건축HUB 전유공용면적 | 최근 거래가 들어온 단지의 공급면적·평형 | `complex_unit_types`, `complex_supply_checks` |
@@ -60,7 +60,8 @@ updater 안에서 두 개의 시계가 돌아갑니다. 회차마다 실행 기�
 | 1 | K-apt | 이름·주소·준공연도를 DB와 비교해 **변경 후보로만 기록**. 실제 수정은 운영자 승인 파일로 |
 | 2 | `verified-metadata/YYYY-MM.json` | 이번 달까지의 검증 파일 전체 반영 |
 | 3 | 서울 열린데이터(공동주택), NEIS(학교), T-data(지하철역) | 시설 원자료 갱신. 새 자료가 기존의 70% 미만이면 교체 보류 |
-| 4 | 건축HUB 대장 API 등 | 단지 생애주기 판정(②-4). `JIPFIT_LIFECYCLE_AUTO=1`일 때 |
+| 4 | 서울 열린데이터(정비사업 현황) | 정비사업 스냅샷(`redevelopment_projects`·`redevelopment_project_snapshots`). 키 없으면 건너뜀 |
+| 5 | 건축HUB 대장 API 등 | 단지 생애주기 판정(②-4). `JIPFIT_LIFECYCLE_AUTO=1`일 때 |
 
 ### 실패하면
 
@@ -128,7 +129,7 @@ updater 안에서 두 개의 시계가 돌아갑니다. 회차마다 실행 기�
   └─ /api/* ─► Pages Worker ─► Quick Tunnel ─► 운영 PC FastAPI ─► PostgreSQL
 ```
 
-Pages Worker는 허용된 15개 경로·메서드만 통과시키고, POST는 집핏 화면에서 온 요청인지(`X-Jipfit-Action`, 출처) 확인하며, 집핏 세션 쿠키 하나만 전달합니다.
+Pages Worker는 `frontend/_worker.js`의 `methods` 목록에 있는 경로·메서드만 통과시키고, POST는 집핏 화면에서 온 요청인지(`X-Jipfit-Action`, 출처) 확인하며, 집핏 세션 쿠키 하나만 전달합니다.
 
 ### 화면과 데이터 로딩
 
@@ -142,6 +143,7 @@ Pages Worker는 허용된 15개 경로·메서드만 통과시키고, POST는 �
 - 지도는 보이는 영역의 마커만 그리고(20·100·전체), 많으면 묶어 보여 줍니다. 멸실 확정 단지와 좌표 없는 단지는 빠집니다.
 - 비교는 최대 4개 단지까지 합니다.
 - 모든 API 응답은 `no-store`라서 새벽에 갱신된 데이터가 바로 보입니다.
+- 회원가입·비밀번호 재설정 메일은 `.env`의 `SMTP_*`로 보냅니다.
 
 ### 장애 시 사용자 화면
 
@@ -246,12 +248,12 @@ flowchart TB
             daily["일간 작업 · 매일 06:00 KST<br/>① 거래 대조·모델 입력 생성 (금리·지수·주담대 금리 수집 포함)<br/>② 좌표 보완<br/>③ 검증 메타데이터 new-*.json 반영<br/>④ 생애주기 배치 반영<br/>⑤ 공급면적·평형 수집<br/>⑥ 단지별 시설 재계산<br/>⑦ 그 달 예측 저장 (실시간 추적)<br/>⑧ 확정된 예측 결과 채점"]
             inbox["묶음 반영 · lifecycle_inbox.apply_inbox<br/>월간 판정 직후 + 일간 ④에서 남은 묶음 재시도"]
 
-            monthly["월간 작업 · 매월 1일 06:00 KST<br/>① K-apt 기본정보 점검<br/>(이 단계의 생애주기 연결은 비어 있음)<br/>② 검증 메타데이터 반영<br/>③ 시설 공공자료 갱신"]
-            monthstep["월간 작업 ④ · run_lifecycle_month"]
+            monthly["월간 작업 · 매월 1일 06:00 KST<br/>① K-apt 기본정보 점검<br/>(이 단계의 생애주기 연결은 비어 있음)<br/>② 검증 메타데이터 반영<br/>③ 시설 공공자료 갱신<br/>④ 정비사업 스냅샷 (SEOUL_DATA_API_KEY 없으면 건너뜀)"]
+            monthstep["월간 작업 ⑤ · run_lifecycle_month"]
             judge["월간 자동 판정<br/>lifecycle_check · stage.run_month → monthly.py 판정 규칙<br/>존치 · 멸실 확정 · 보류<br/>결과 묶음 생성 후 apply_inbox로 즉시 반영"]
 
             daily -->|"④ 미반영 묶음 재시도"| inbox
-            monthly -->|"③ 시도 후"| monthstep
+            monthly -->|"③·④ 시도 후"| monthstep
             monthstep -->|"JIPFIT_LIFECYCLE_AUTO=1일 때<br/>신규 자동 멸실 확정 한도 기본 20건 (MAX_AUTO)"| judge
             judge -->|"작성 직후 즉시 apply_inbox"| inbox
         end

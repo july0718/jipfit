@@ -55,18 +55,16 @@ test("first view requests only the selected district and revisits reuse its resp
   assert.ok(seen.every(url => url.startsWith("/api/") && !url.includes("live_only")));
 });
 
-test("a missing district endpoint uses the existing DB endpoint only once", async t => {
+test("a missing district endpoint raises the error as it is", async t => {
   const seen = [];
   t.mock.method(globalThis, "fetch", async url => {
     seen.push(url);
-    return url === "/api/districts" ? new Response(null, {status: 404})
-      : reflect([row("광진구"), row("강서구")]);
+    return new Response(null, {status: 404});
   });
   const {readDistricts, readHomes} = await fresh("compatibility");
-  assert.deepEqual(await readDistricts(), [{name: "광진구"}, {name: "강서구"}]);
-  assert.deepEqual(await readHomes(["강서구"]), [row("강서구")]);
-  assert.deepEqual(await readHomes(["광진구"]), [row("광진구")]);
-  assert.deepEqual(seen, ["/api/districts", "/api/complexes?include_sort=true"]);
+  await assert.rejects(readDistricts(), {status: 404});
+  await assert.rejects(readHomes(["광진구"]), {status: 404});
+  assert.deepEqual(seen, ["/api/districts", "/api/districts"]);
 });
 
 test("an aborted request does not invalidate the shared district response", async t => {

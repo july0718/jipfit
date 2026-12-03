@@ -4,7 +4,8 @@
 
 Columns: selection-pooled MAE change (candidate - baseline, %p) for each horizon, the worst single fold x horizon
 change (with where it happened), the candidate's |Bias| averaged over the folds per horizon, the regression
-fold's (F2025) MAE change per horizon and the fixed verdict. Negative changes are improvements. ``--detail``
+fold's (F2025) MAE change per horizon and the fixed verdict. Negative changes are improvements. A report with
+quantiles adds ``cov80``: the candidate's 80% interval coverage (%) over the pooled selection folds. ``--detail``
 adds the fold x horizon table of every experiment.
 """
 import argparse
@@ -76,7 +77,8 @@ def pooled_rows(wide):
 def summarize(lab, name):
     """The summary line of one experiment as a dict, and its fold x horizon table."""
     directory = report_directory(lab, name)
-    wide = fold_table(pd.read_csv(directory / "summary.csv", dtype={"fold": str}))
+    table = pd.read_csv(directory / "summary.csv", dtype={"fold": str})
+    wide = fold_table(table)
     report = json.loads((directory / "report.json").read_text(encoding="utf-8"))
     horizons = sorted(int(h) for h in wide.horizon.unique())
     folds = wide[wide.fold != POOLED]
@@ -94,6 +96,9 @@ def summarize(lab, name):
         values = guard.xs(horizon, level="horizon").d_mae if len(guard) else pd.Series(dtype=float)
         row[f"reg_d{horizon}"] = values.mean() if len(values) else np.nan
     row["verdict"] = verdict_text(report.get("verdict"))
+    if "coverage_80_pct" in table:      # Only reports of models with quantiles carry it.
+        pooled_coverage = table[(table.fold == POOLED) & (table.model == "candidate")].coverage_80_pct
+        row["cov80"] = pooled_coverage.mean() if pooled_coverage.notna().any() else np.nan
     return row, wide
 
 

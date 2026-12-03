@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:18
+    restart: unless-stopped
     working_dir: /docker-entrypoint-initdb.d
     environment:
       POSTGRES_DB: jipfit
@@ -18,6 +19,7 @@ services:
       - ./backend/db:/docker-entrypoint-initdb.d:ro
   api:
     build: ./backend
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -43,6 +45,7 @@ services:
       retries: 20
   web:
     build: ./frontend
+    restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
@@ -90,6 +93,7 @@ services:
       JIPFIT_LIFECYCLE_RATE: ${JIPFIT_LIFECYCLE_RATE:-2}
       JIPFIT_LIFECYCLE_RATE_MIN: ${JIPFIT_LIFECYCLE_RATE_MIN:-1}
       JIPFIT_SUPPLY_RATE: ${JIPFIT_SUPPLY_RATE:-16}
+      JIPFIT_SUPPLY_RATE_MIN: ${JIPFIT_SUPPLY_RATE_MIN:-1}
       JIPFIT_SUPPLY_WORKERS: ${JIPFIT_SUPPLY_WORKERS:-8}
       JIPFIT_SEOUL_REDEV_SERVICE: ${JIPFIT_SEOUL_REDEV_SERVICE:-TbSeoulRedevStatus}
     volumes:

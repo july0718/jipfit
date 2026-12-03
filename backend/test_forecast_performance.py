@@ -177,15 +177,16 @@ class NoDatabase:
         return None
 
 
-def run_holdout(module, directory, name, *arguments):
-    """Run the evaluation script on the synthetic trades; returns its output prefix."""
+def run_holdout(module, directory, name, *arguments, trades=holdout_trades):
+    """Run the evaluation script on the synthetic trades (or on ``trades(code, district, cutoff)``); returns its
+    output prefix."""
     directory = Path(directory)
     artifact = directory / "seoul-2025-04.joblib"
     if not artifact.exists():
         joblib.dump({"model": HoldoutModel(), "scope": list(DISTRICTS), "cutoff": "2025-04"}, artifact)
     prefix = directory / name / "holdout"
     with patch.object(module.psycopg, "connect", lambda **kw: NoDatabase()), \
-         patch.object(module, "read_trades", lambda db, code, district, cutoff: holdout_trades(code, district, cutoff)), \
+         patch.object(module, "read_trades", lambda db, code, district, cutoff: trades(code, district, cutoff)), \
          patch.object(module, "train", lambda *args: FlatBaseline()), \
          patch.object(module, "TRADE_START", pd.Period("2022-01", freq="M")), \
          patch("sys.argv", ["evaluate_seoul_holdout.py", "--model", str(artifact), "--output-prefix", str(prefix),
@@ -262,27 +263,55 @@ class HoldoutEvaluationTests(unittest.TestCase):
         self.assertEqual(len(merged), len(default))
         pd.testing.assert_series_equal(merged.mae_pp, merged.mae_pp_long, check_names=False)
 
+    def test_a_district_month_without_observed_targets_stays_in_the_denominator(self):
+        def without_may_to_july(code, district, cutoff):
+            frame = holdout_trades(code, district, cutoff)
+            if code == "11680":     # Nothing to observe for the 3-month target of the April 2025 origin.
+                frame = frame[~frame.period.between(pd.Period("2025-05", freq="M"), pd.Period("2025-07", freq="M"))]
+            return frame
+
+        prefix = run_holdout(self.module, self.temp.name, "unobserved", trades=without_may_to_july)
+        summary = pd.read_csv(csv_path(prefix, "summary")).set_index(["horizon", "model"])
+        for model in ("seoul", "flat", "gwangjin_2025"):
+            self.assertEqual(summary.loc[(3, model), ["eligible", "scored"]].tolist(), [300, 298])
+            self.assertAlmostEqual(summary.loc[(3, model)].coverage_pct, 100 * 298 / 300)
+            self.assertEqual(summary.loc[(6, model), ["eligible", "scored"]].tolist(), [300, 300])
+        district = pd.read_csv(csv_path(prefix, "district"), dtype={"district": str})
+        found = district[(district.district == "11680") & (district.horizon == 3) & (district.model == "seoul")]
+        self.assertEqual(found[["eligible", "scored"]].values.tolist(), [[12, 10]])
+        month = pd.read_csv(csv_path(prefix, "month"))
+        found = month[(month.month == "2025-04") & (month.horizon == 3) & (month.model == "seoul")]
+        self.assertEqual(found[["eligible", "scored"]].values.tolist(), [[50, 48]])
+        self.assertTrue(np.isfinite(summary.loc[(3, "seoul")].mae_pp))
+
     def test_an_uncovered_test_month_stops_with_the_last_covered_month(self):
         with self.assertRaisesRegex(ValueError, r"covered through 202[67]-\d\d; requested through 2027-12"):
             run_holdout(self.module, self.temp.name, "uncovered", "--test-end", "2027-12")
         self.assertFalse((Path(self.temp.name) / "uncovered").exists())
 
 
+def file_digest_of(path):
+    from hashlib import sha256
+
+    return sha256(Path(path).read_bytes()).hexdigest()
+
+
 def evaluation_files(directory, *, months=tuple(f"2025-{m:02d}" for m in range(4, 10)), change=None):
     """Aggregate CSVs shaped like the evaluation output, matching the published official figures."""
     published = {r["months"]: r for r in json.loads(PUBLISHED.read_text(encoding="utf-8"))["horizons"]}
 
-    def row(horizon, model, **keys):
+    def row(horizon, model, eligible=100, scored=75, **keys):
         seoul = model == "seoul"
-        return {**keys, "horizon": horizon, "model": model, "eligible": 100, "scored": 90,
+        return {**keys, "horizon": horizon, "model": model, "eligible": eligible, "scored": scored,
                 "mae_pp": published[horizon]["mae_pp"] if seoul else 20.0 + horizon,
                 "bias_pp": published[horizon]["bias_pp"] if seoul else -1.5,
                 "direction_pct": 61.25, "coverage_pct": 90.0}
 
     models = ("flat", "gwangjin_2025", "seoul")
+    n = len(months)     # Every month holds 100 eligible and 75 scored; the other files add up to the same totals.
     frames = {
-        "summary": [row(h, m) for h in (3, 6, 12) for m in models],
-        "district": [row(h, m, district=code) for code in DISTRICTS for h in (3, 6, 12) for m in models],
+        "summary": [row(h, m, 100 * n, 75 * n) for h in (3, 6, 12) for m in models],
+        "district": [row(h, m, 4 * n, 3 * n, district=code) for code in DISTRICTS for h in (3, 6, 12) for m in models],
         "month": [row(h, m, month=month) for month in months for h in (3, 6, 12) for m in models],
     }
     frames = {scope: pd.DataFrame(rows) for scope, rows in frames.items()}
@@ -296,6 +325,10 @@ def evaluation_files(directory, *, months=tuple(f"2025-{m:02d}" for m in range(4
         csv_path(prefix, scope).write_bytes(b"\xff\xfe not a csv")
     model = Path(directory) / "seoul-2025-04.joblib"
     joblib.dump({"cutoff": "2025-04"}, model)
+    # The published reference as if this model had made it.
+    reference = json.loads(PUBLISHED.read_text(encoding="utf-8"))
+    reference["model_sha256"] = file_digest_of(model)
+    (Path(directory) / "reference.json").write_text(json.dumps(reference), encoding="utf-8")
     return prefix, model
 
 
@@ -348,7 +381,7 @@ class BacktestFileTests(unittest.TestCase):
         cases = (("all 25 districts", drop_district), ("expected seoul and flat", drop_flat),
                  ("non-finite", alter("district", "mae_pp", float("inf"))),
                  ("non-finite", alter("month", "bias_pp", None)),
-                 ("scored exceeds eligible", alter("summary", "scored", 101)),
+                 ("scored exceeds eligible", alter("summary", "scored", 601)),
                  ("horizons must be", alter("month", "horizon", 9)),
                  ("whole numbers", alter("summary", "scored", 89.5)),
                  ("YYYY-MM", alter("month", "month", "2025-13")))
@@ -361,6 +394,44 @@ class BacktestFileTests(unittest.TestCase):
         joblib.dump({"cutoff": "2026-11"}, path)
         with self.assertRaisesRegex(ValueError, "cutoff must be 2025-04"):
             self.importer.model_identity(path)
+
+    def test_the_three_files_must_add_up_to_the_same_counts(self):
+        def shift(scope, column, amount, **where):
+            def change(frames):
+                frame = frames[scope]
+                chosen = (frame.model == "seoul") & (frame.horizon == 6)
+                for key, value in where.items():
+                    chosen &= frame[key] == value
+                frame.loc[chosen, column] += amount
+            return change
+
+        self.refused("holdout-district.csv: the scored of 6m seoul add up to 450, but holdout-summary.csv says 451",
+                     change=shift("summary", "scored", 1))
+        self.refused("holdout-district.csv: the eligible of 6m seoul add up to 600, but holdout-summary.csv says 599",
+                     change=shift("summary", "eligible", -1))
+        self.refused("holdout-district.csv: the eligible of 6m seoul add up to 601",
+                     change=shift("district", "eligible", 1, district="11680"))
+        self.refused("holdout-month.csv: the scored of 6m seoul add up to 449",
+                     change=shift("month", "scored", -1, month="2025-07"))
+        self.check()
+
+    def test_an_official_run_must_come_from_the_model_of_the_published_reference(self):
+        prefix, model = evaluation_files(self.temp)
+        summary, district, month = self.importer.load_results(prefix)
+        digest = file_digest_of(model)
+        self.importer.check_official(summary, month, self.temp / "reference.json", digest)
+        published = json.loads(PUBLISHED.read_text(encoding="utf-8"))["model_sha256"]
+        with self.assertRaises(ValueError) as raised:
+            self.importer.check_official(summary, month, PUBLISHED, digest)
+        self.assertIn(digest, str(raised.exception))
+        self.assertIn(published, str(raised.exception))
+        # Nothing reaches the database: the model is refused before anything is written.
+        with self.assertRaisesRegex(ValueError, "not the model of the published reference"):
+            self.importer.run(None, prefix, model, "official", PUBLISHED)
+        # A trend run is not tied to the published reference.
+        with patch.object(self.importer, "import_run") as store, patch("builtins.print"):
+            self.importer.run(None, prefix, model, "trend", PUBLISHED)
+        store.assert_called_once()
 
     def test_official_months_are_exactly_april_to_september_2025(self):
         for months in (("2025-04", "2025-05"), tuple(f"2025-{m:02d}" for m in range(4, 11))):
@@ -429,8 +500,9 @@ class DatabaseCase(unittest.TestCase):
                    "month_sin", "month_cos", "policy_rate", "policy_rate_change_3m",
                    "gwangjin_apt_index_change_3m", "gwangjin_apt_index_change_12m", "indexed_log_current"]
         row = dict.fromkeys(columns, 1.0)
+        # count12 like a published row (build_inputs keeps 3 or more): servable() leaves out fewer.
         row.update(complex_id=cid, area_group=group, month=month, log_current=log_current, momentum6=0.1,
-                   indexed_log_current=indexed)
+                   indexed_log_current=indexed, count12=12.0)
         self.db.execute(f"INSERT INTO model_inputs({','.join(columns)}) VALUES "
                         f"({','.join(['%s'] * len(columns))})", [row[c] for c in columns])
 
@@ -528,6 +600,19 @@ class SnapshotTests(DatabaseCase):
         self.db.execute("DELETE FROM model_inputs WHERE month='2026-10'")
         self.record(self.NEW)
         self.assertEqual(len(self.rows("2026-10")), 2)
+
+    def test_a_horizon_the_current_model_no_longer_gives_leaves_the_snapshot(self):
+        self.model_input(GURO, "2026-10", group=84)
+        self.record(self.OLD)
+        self.assertEqual(self.value("SELECT count(*) FROM forecast_snapshot_horizons"), 9)
+        # An earlier run of this month by a model that also gave a 24-month horizon.
+        self.db.execute("""INSERT INTO forecast_snapshot_horizons(month, complex_id, area_group, horizon, served_log,
+            return_pct) SELECT month, complex_id, area_group, 24, served_log_12, return_12 FROM forecast_snapshots""")
+        self.assertEqual(self.value("SELECT count(*) FROM forecast_snapshot_horizons WHERE horizon=24"), 3)
+        self.assertEqual(self.record(self.OLD), 3)
+        self.assertEqual(self.db.execute("SELECT DISTINCT horizon FROM forecast_snapshot_horizons ORDER BY 1")
+                         .fetchall(), [(3,), (6,), (12,)])
+        self.assertEqual(self.value("SELECT count(*) FROM forecast_snapshot_horizons"), 9)
 
     def test_each_district_follows_its_own_current_month(self):
         self.model_input(GANGNAM, "2026-11")
@@ -703,7 +788,7 @@ class ImportAndReportTests(DatabaseCase):
 
         with TemporaryDirectory() as temp, patch("builtins.print"):
             prefix, model = evaluation_files(temp, **kwargs)
-            return import_backtest.run(self.db, prefix, model, role, PUBLISHED)
+            return import_backtest.run(self.db, prefix, model, role, Path(temp) / "reference.json")
 
     def report(self):
         from psycopg.rows import dict_row
@@ -744,15 +829,17 @@ class ImportAndReportTests(DatabaseCase):
 
         with TemporaryDirectory() as temp, patch.object(import_backtest.psycopg, "connect", self.connect):
             prefix, model = evaluation_files(temp)
-            arguments = ["--prefix", str(prefix), "--model", str(model), "--role", "official"]
+            arguments = ["--prefix", str(prefix), "--model", str(model), "--role", "official",
+                         "--reference", str(Path(temp) / "reference.json")]
             with self.assertRaises(SystemExit) as raised, patch("sys.stderr", new_callable=StringIO) as error:
-                import_backtest.main(arguments + ["--reference", str(Path(temp) / "missing.json")])
+                import_backtest.main(arguments[:-1] + [str(Path(temp) / "missing.json")])
             self.assertEqual(raised.exception.code, 1)
             self.assertIn("Published reference not found", error.getvalue())
             with redirect_stdout(StringIO()) as output:
                 self.assertEqual(import_backtest.main(arguments), 0)
         self.assertIn("Imported official: 192 rows", output.getvalue())
-        self.assertIn(" 3m seoul MAE 7.634%p", output.getvalue())
+        mae_3m = json.loads(PUBLISHED.read_text(encoding="utf-8"))["horizons"][0]["mae_pp"]
+        self.assertIn(f" 3m seoul MAE {mae_3m:.3f}%p", output.getvalue())
 
     def test_empty_tables_give_an_empty_report(self):
         self.assertEqual(self.report(), {

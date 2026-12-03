@@ -9,15 +9,13 @@
 | 검증 메타데이터 수신함 | `verified-metadata/` | 대기 중인 묶음을 잃음 |
 | 비밀번호·API 키·설정 | `.env` | 키를 다시 발급·설정해야 함 |
 
+모델 작업 폴더(`jipfit-model-lab`)는 DB 백업에 들어 있지 않습니다. 번들 스크립트(`operations\pack_model_lab.ps1`)로 따로 묶습니다.
+
 DB의 `complex_lifecycle_*` 표와 `lifecycle-data/reference/`는 함께 다음 달 판정의 기준이 됩니다. **복원할 때는 반드시 같은 백업 폴더의 덤프와 폴더를 함께 씁니다.**
 
 ## 백업
 
-운영 PC에서 db 컨테이너가 떠 있을 때 실행합니다. DB와 원본 폴더는 바꾸지 않습니다.
-
-```powershell
-cd C:\Users\july0\Desktop\3-2\전전심설\jipfit-prototype\jipfit
-```
+운영 PC에서 db 컨테이너가 떠 있을 때 실행합니다. DB와 원본 폴더는 바꾸지 않습니다. 저장소 루트(`compose.yaml`이 있는 폴더)에서 실행합니다.
 
 ```powershell
 .\operations\backup.ps1

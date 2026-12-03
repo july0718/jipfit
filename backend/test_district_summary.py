@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from district_summary import build_summaries, jeonse_changes, log_percent, month_before
+from district_summary import INDEX_SQL, build_summaries, jeonse_changes, log_percent, month_before
 from districts import DISTRICTS
 
 
@@ -38,6 +38,19 @@ class DistrictSummaryTest(unittest.TestCase):
             "jeonse_month": None, "jeonse_index_change_12m": None, "trades_1y": 120, "trades_3y": 400})
         self.assertEqual(summaries["강남구"]["trades_3y"], 0)
         self.assertIsNone(summaries["강남구"]["apt_index_change_12m"])
+
+    def test_districts_with_different_index_months_both_get_a_summary(self):
+        summaries = build_summaries(
+            [{"name": "광진구", "month": "2026-12", "change_3m": math.log(1.02), "change_12m": math.log(1.1)},
+             {"name": "성동구", "month": "2026-11", "change_3m": math.log(1.01), "change_12m": math.log(1.05)}],
+            [], [])
+        self.assertEqual(summaries["광진구"]["index_month"], "2026-12")
+        self.assertEqual(summaries["성동구"]["index_month"], "2026-11")
+        self.assertEqual(summaries["성동구"]["apt_index_change_12m"], 5.0)
+
+    def test_index_query_uses_each_districts_served_month(self):
+        self.assertIn("district_input_months", INDEX_SQL)
+        self.assertNotIn("max(month) FROM model_inputs", INDEX_SQL)
 
 
 if __name__ == "__main__":

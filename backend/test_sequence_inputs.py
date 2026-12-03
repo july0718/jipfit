@@ -233,8 +233,11 @@ class PublishTests(SequenceCase):
 
     def test_every_publish_stores_the_sequences(self):
         database = self.publish()
-        for column in ("extra", "sequence"):
-            self.assertIn(f"ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS {column} jsonb", database.statements)
+        # The columns come from db/long_horizon.sql, not from the publish transaction.
+        self.assertFalse([statement for statement in database.statements if "ALTER TABLE" in statement])
+        migration = (Path(__file__).with_name("db") / "long_horizon.sql").read_text(encoding="utf-8")
+        for column, kind in (("indexed_log_current", "double precision"), ("extra", "jsonb"), ("sequence", "jsonb")):
+            self.assertIn(f"ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS {column} {kind}", migration)
         self.assertTrue(database.query.endswith("%s::jsonb,%s::jsonb)"))
         self.assertEqual([row["complex_id"] for row in database.inserted], self.inputs.complex_id.tolist())
         batch = build_sequences(trades(), [ANCHOR], self.macro, self.inputs)

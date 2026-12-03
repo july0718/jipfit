@@ -22,7 +22,7 @@ try {
     }
     $public = 'https://jipfit-48v.pages.dev'
     if (Test-Account $public) {
-        $r = Invoke-WebRequest "$public/api/complexes?include_sort=true" -TimeoutSec 90 -SkipHttpErrorCheck
+        $r = Invoke-WebRequest "$public/api/complexes?include_sort=true&district=%EA%B4%91%EC%A7%84%EA%B5%AC" -TimeoutSec 90 -SkipHttpErrorCheck
         if ($r.StatusCode -ne 200 -or -not $r.Content.TrimStart().StartsWith('[')) { throw "Public list failed (HTTP $($r.StatusCode)) although guest account succeeded. Inspect API logs." }
         Write-Host 'PASS public guest and apartment list'
         return

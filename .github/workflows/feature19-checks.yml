@@ -31,14 +31,14 @@ jobs:
             echo "backend=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files=$(git diff --name-only "$BASE"...HEAD)
+          files=$(git -c core.quotepath=false diff --name-only "$BASE"...HEAD)
           echo "$files"
           # Changes to the CI itself run both suites.
           ci='^\.github/(workflows/feature19-checks\.yml|scripts/)'
-          front="^frontend/|$ci"
+          front="^frontend/|^\.github/workflows/deploy-pages\.yml$|$ci"
           # Every backend file (the tests import most modules), files outside backend/ that its tests or
           # the steps below read, and the Pages deploy workflow.
-          back="^backend/|^compose\.yaml$|^\.env\.example$|^\.gitignore$|^development/tools/|^frontend/public/metadata/|^\.github/workflows/deploy-pages\.yml$|$ci"
+          back="^backend/|^frontend/_worker\.js$|^compose\.yaml$|^\.env\.example$|^\.gitignore$|^development/tools/|^frontend/public/metadata/|^\.github/workflows/deploy-pages\.yml$|$ci"
           echo "frontend=$(grep -Eq "$front" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "backend=$(grep -Eq "$back" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
   frontend:
@@ -92,6 +92,7 @@ jobs:
       - name: PostgreSQL 18 client tools
         # pg_dump refuses a newer server, and the runner's own client is older than 18.
         run: |
+          sudo apt-get update
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-18

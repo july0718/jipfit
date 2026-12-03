@@ -13,8 +13,7 @@ BEGIN
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'app_users' AND column_name = 'email'
     ) THEN
-        TRUNCATE TABLE app_users CASCADE;
-        ALTER TABLE app_users ADD COLUMN email text NOT NULL;
+        RAISE EXCEPTION 'app_users has no email column: this is a pre-email dump. Migrate the accounts by hand (operations/backup.md) before starting api or updater.';
     END IF;
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS app_users_email_lower_idx ON app_users (lower(email));
@@ -82,3 +81,13 @@ CREATE TABLE IF NOT EXISTS saved_comparison_lists (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS saved_comparison_lists_user_idx ON saved_comparison_lists(user_id);
+
+-- Outgoing account mail: shared hourly/daily limits and a per-address cooldown. Only a hash of the address is kept.
+CREATE TABLE IF NOT EXISTS account_mail_log (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    recipient_hash bytea NOT NULL,
+    purpose text NOT NULL,
+    sent_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS account_mail_log_sent_idx ON account_mail_log(sent_at);
+CREATE INDEX IF NOT EXISTS account_mail_log_recipient_idx ON account_mail_log(recipient_hash, purpose, sent_at);

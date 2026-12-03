@@ -51,7 +51,9 @@ def verify(base, district=GWANGJIN):
         except (ValueError, KeyError, OSError) as exc:
             failures.append(path)
             print("FAIL", path, exc, flush=True)
-    homes = fetch("/api/complexes", {"include_sort": "true"})
+    homes = []
+    for entry in fetch("/api/districts"):
+        homes += fetch("/api/complexes", {"include_sort": "true", "district": entry["name"]})
     with connect() as db:
         total = db.execute("SELECT count(*) AS n FROM area_groups").fetchone()["n"]
         require(len({(r["complex_id"], r["area_group"]) for r in homes}) == len(homes) == total, "List mismatch")

@@ -1,11 +1,15 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import os
+import threading
+import time
 
 from pathlib import Path
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from fastapi import FastAPI, HTTPException, Query
+import accounts
 from account_api import router
 from database import connect
 from districts import DISTRICTS
@@ -13,7 +17,8 @@ from district_summary import district_summaries
 from facilities import SOURCES as FACILITY_SOURCES
 
 from complex_list import load_home_rows
-from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint
+import molit
+from inference import forecast, indexed_reference_enabled, load_model, model_fingerprint, unservable
 from performance_report import load_performance
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -43,6 +48,11 @@ async def validation_error(request, exc):
     if request.url.path.startswith("/api/account"):
         return JSONResponse({"detail": "아이디·이메일·인증번호·비밀번호 또는 선택 항목의 입력 형식을 확인해 주세요."}, status_code=422)
     return await request_validation_exception_handler(request, exc)
+
+
+@app.exception_handler(accounts.Busy)
+async def hash_busy(request, exc):
+    return JSONResponse({"detail": "요청이 많습니다. 잠시 후 다시 시도해 주세요."}, status_code=503)
 
 
 @app.get("/api/health")
@@ -75,12 +85,49 @@ def list_districts():
             for code, name in DISTRICTS.items()]
 
 
-@app.get("/api/complexes")
-def list_complexes(include_sort: bool = False, district: str | None = None):
-    if district is not None and district not in DISTRICTS.values():
-        raise HTTPException(422, "지원하지 않는 자치구입니다.")
+LIST_CACHE_SECONDS = int(os.environ.get("JIPFIT_LIST_CACHE_SECONDS", "300"))
+_list_cache = {}
+_list_locks = {}
+_list_locks_guard = threading.Lock()
+
+
+def clear_list_cache():
+    with _list_locks_guard:
+        _list_cache.clear()
+
+
+def _list_lock(key):
+    with _list_locks_guard:
+        return _list_locks.setdefault(key, threading.Lock())
+
+
+def _fresh_rows(key):
+    entry = _list_cache.get(key)
+    if entry and time.monotonic() - entry[0] < LIST_CACHE_SECONDS:
+        return entry[1]
+    return None
+
+
+def _load_rows(district, include_sort):
     with connect() as db:
         return load_home_rows(db, district=district, include_sort=include_sort, model=app.state.model)
+
+
+@app.get("/api/complexes")
+def list_complexes(include_sort: bool = False, district: str | None = None):
+    if district is None:
+        raise HTTPException(422, "자치구를 지정해 주세요.")
+    if district not in DISTRICTS.values():
+        raise HTTPException(422, "지원하지 않는 자치구입니다.")
+    if LIST_CACHE_SECONDS <= 0:
+        return _load_rows(district, include_sort)
+    key = (district, include_sort)
+    with _list_lock(key):
+        rows = _fresh_rows(key)
+        if rows is None:
+            rows = _load_rows(district, include_sort)
+            _list_cache[key] = (time.monotonic(), rows)
+        return rows
 
 
 @app.get("/api/facilities")
@@ -115,12 +162,20 @@ def complex_detail(complex_id: str = Query(min_length=1)):
         for group in detail["area_groups"]:
             group["pyeong_min"], group["pyeong_max"] = pyeongs.get((complex_id, group["area_group"]), (None, None))
         detail["supply_status"] = supply_statuses(db, "complex_id = %s", (complex_id,)).get(complex_id)
-        detail["unit_types"] = [
-            {**row, "pyeong": pyeong(row["supply_area"]), "area_group": int(round(float(row["exclusive_area"]) / 5)) * 5}
-            for row in db.execute("""
-                SELECT exclusive_area, supply_area, units FROM complex_unit_types
-                WHERE complex_id = %s ORDER BY exclusive_area
-            """, (complex_id,)).fetchall()]
+        # The area group of the trades at this exact area; the rounded area is only the fallback for a type
+        # without trades (62.50 m2 is group 60, but a 62.504 m2 trade is group 65).
+        unit_rows = db.execute("""
+            SELECT u.exclusive_area, u.supply_area, u.units,
+                   (SELECT t.area_group FROM trades t
+                    WHERE t.complex_id = u.complex_id AND round(t.area, 2) = u.exclusive_area
+                    GROUP BY t.area_group ORDER BY count(*) DESC, t.area_group LIMIT 1) AS trade_area_group
+            FROM complex_unit_types u WHERE u.complex_id = %s ORDER BY u.exclusive_area
+        """, (complex_id,)).fetchall()
+        detail["unit_types"] = []
+        for row in unit_rows:
+            trade_group = row.pop("trade_area_group")
+            group = trade_group if trade_group is not None else molit.area_group(float(row["exclusive_area"]))
+            detail["unit_types"].append({**row, "pyeong": pyeong(row["supply_area"]), "area_group": group})
         # Every district, 광진구 included, records its successful runs here.
         code = next((k for k, v in DISTRICTS.items() if v == complex_id.split(" ")[1]), None)
         detail["last_sync_at"] = db.execute("SELECT max(finished_at) AS ts FROM district_refresh_runs WHERE district=%s",
@@ -138,14 +193,19 @@ def list_trades(complex_id: str = Query(min_length=1), area_group: int = Query(g
             WHERE t.complex_id = %s AND t.area_group = %s
             ORDER BY t.contract_date DESC, t.trade_id DESC
         """, (complex_id, area_group)).fetchall()
+        # One 평형 per area group (the largest traded supply area); without one, each trade's own.
+        group = group_pyeongs(db, "complex_id = %s AND area_group = %s", (complex_id, area_group)).get(
+            (complex_id, area_group), (None, None))[1]
         for row in rows:
-            row["pyeong"] = pyeong(row["supply_area"])
+            row["pyeong"] = group if group is not None else pyeong(row["supply_area"])
         return rows
 
 
 @app.get("/api/predict")
 def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0),
             as_of: str | None = Query(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
+    if as_of is not None and as_of < model_fingerprint()["cutoff"]:
+        raise HTTPException(404, "이 달은 현재 예측 모델의 학습 기간 안이라 과거 예측을 다시 계산하지 않습니다.")
     with connect() as db:
         row = db.execute("""
             SELECT m.*, a.representative_area
@@ -156,6 +216,8 @@ def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)
         """, (complex_id, area_group, as_of)).fetchone()
     if row is None:
         raise HTTPException(404, "선택한 단지와 면적군의 모델 입력이 없습니다.")
+    if unservable(app.state.model, row):
+        raise HTTPException(404, "이 면적군은 이번 달 예측 입력이 부족합니다.")
     result = forecast(app.state.model, row)
     result["calculated_at"] = datetime.now(timezone.utc)
     result["model_version"] = model_fingerprint()["model_version"]

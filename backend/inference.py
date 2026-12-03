@@ -1,6 +1,7 @@
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
+import logging
 import math
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from districts import DISTRICTS
+from features import MIN_COUNT12
 from feature_registry import CORE_NAMES, add_aliases, expand_row, provider_definitions
 from indexed_reference import uses_indexed_reference
 from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, horizon_group,
@@ -17,13 +19,28 @@ from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, hor
 from sequence_inputs import from_records
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
+log = logging.getLogger(__name__)
 
 
 def load_model():
     artifact = validate_artifact(joblib.load(MODEL_PATH))
     if set(artifact.get("scope", ())) != set(DISTRICTS):
         raise ValueError("The production HGB artifact must cover all 25 Seoul districts")
-    return artifact["model"]
+    model = artifact["model"]
+    model.serving_min_count12 = artifact_min_count12(artifact)
+    return model
+
+
+def artifact_min_count12(artifact):
+    """The fewest trades in the last 12 months an input needs to be served: the artifact's
+    ``eligibility.min_count12`` (1 or 3, see validate_artifact), else the service default of 3."""
+    eligibility = artifact.get("eligibility") or {}
+    return int(eligibility.get("min_count12", MIN_COUNT12))
+
+
+def serving_min_count12(model):
+    """The eligibility load_model stamped on ``model``; 3 for a model loaded some other way."""
+    return getattr(model, "serving_min_count12", MIN_COUNT12)
 
 
 @lru_cache(maxsize=1)
@@ -84,20 +101,81 @@ def checked_growth(growth, rows, require_finite=True, horizons=HORIZONS):
     return growth
 
 
+def _required_names(model):
+    """Extra features a format-2 model needs on every row (declared missing == "reject_row"); none for format 1."""
+    if not hasattr(model, "input_kind"):
+        return []
+    extras = [name for name in model.features if name not in CORE_NAMES]
+    if not extras:
+        return []
+    definitions = provider_definitions()
+    return [name for name in extras if definitions.get(name) and definitions[name].missing == "reject_row"]
+
+
+def _first_missing(row, names):
+    """The first of ``names`` whose value in the (expanded) row is absent, None or not finite."""
+    for name in names:
+        value = row.get(name)
+        if value is None or not math.isfinite(value):
+            return name
+    return None
+
+
+def required_missing(model, row):
+    """The first required extra feature (missing == "reject_row") this input row lacks, or None. Always None
+    for a format-1 model."""
+    names = _required_names(model)
+    return _first_missing(expand_row(row), names) if names else None
+
+
+def unservable(model, row):
+    """Why the model cannot serve this input row, or None: ``count12`` when the row has fewer trades in the last
+    12 months than the model's eligibility allows (rows published under an earlier, looser model), else the
+    first missing required feature (see required_missing)."""
+    count12 = row.get("count12")
+    if count12 is not None and float(count12) < serving_min_count12(model):
+        return "count12"
+    return required_missing(model, row)
+
+
+def servable(model, rows):
+    """The rows the model can serve (see unservable)."""
+    rows = list(rows)
+    names = _required_names(model)
+    minimum = serving_min_count12(model)
+    return [row for row in rows
+            if (row.get("count12") is None or float(row["count12"]) >= minimum)
+            and (not names or _first_missing(expand_row(row), names) is None)]
+
+
+def report_unserved(context, model, rows, served):
+    """Log the rows servable() left out: a warning with their count and the first missing feature, an error when
+    nothing is left (usually a feature column or provider that is missing, not a few empty values)."""
+    rows, served = list(rows), list(served)
+    left = len(rows) - len(served)
+    if left <= 0:
+        return
+    kept = {id(row) for row in served}
+    first = next(row for row in rows if id(row) not in kept)
+    message = "%s: input rejected for %d of %d rows (first reason: %s)"
+    arguments = (context, left, len(rows), unservable(model, first))
+    if served:
+        log.warning(message, *arguments)
+    else:
+        log.error(message + "; every row is left out", *arguments)
+
+
 def check_inputs(model, rows):
     """A model that declares its input kind (format 2) gets every feature it names; a value may be missing only
     where the feature declares it. Core columns are guaranteed by model_inputs itself."""
-    extras = [name for name in model.features if name not in CORE_NAMES]
-    definitions = provider_definitions() if extras else {}
+    required = _required_names(model)
     for row in rows:
         absent = [name for name in model.features if name not in row]
         if absent:
             raise ValueError(f"Model input lacks features: {', '.join(absent)}")
-        for name in extras:
-            definition = definitions.get(name)
-            value = row[name]
-            if definition and definition.missing == "reject_row" and (value is None or not math.isfinite(value)):
-                raise ValueError(f"Model input lacks a required value: {name} of {row.get('complex_id')}")
+        name = _first_missing(row, required)
+        if name:
+            raise ValueError(f"Model input lacks a required value: {name} of {row.get('complex_id')}")
 
 
 def _prepare_rows(model, rows):
@@ -175,20 +253,37 @@ def _cagr(return_percent, months):
     return 100.0 * (ratio ** (12.0 / months) - 1.0)
 
 
-def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None):
-    """The API response of one input row and its predicted log growth per horizon."""
+def _served_log_current(row):
     indexed = row.get("indexed_log_current")
-    log_current = row["log_current"]
     if indexed_reference_enabled() and indexed is not None and math.isfinite(indexed):
-        log_current = indexed
-    area = float(row["representative_area"])
-    reference = math.exp(log_current) * area
-    original_log = row["log_current"]
+        return indexed
+    return row["log_current"]
+
+
+def _reference_logs(row, months):
+    """(log_current of the served reference price, log the forecast of ``months`` starts from) of one row."""
+    log_current = _served_log_current(row)
     gangnam_prefix = f"서울특별시 {DISTRICTS['11680']} "
     district = "11680" if row["complex_id"].startswith(gangnam_prefix) else ""
+    forecast_log = log_current if uses_indexed_reference(district, months) else row["log_current"]
+    return log_current, forecast_log
+
+
+def forecast_log_offset(row, months):
+    """forecast_log - log_current of _served_forecast: 0 except where a district/horizon keeps the
+    original reference (강남 12m) while the indexed reference is on."""
+    log_current, forecast_log = _reference_logs(row, months)
+    return forecast_log - log_current
+
+
+def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None):
+    """The API response of one input row and its predicted log growth per horizon."""
+    log_current = _served_log_current(row)
+    area = float(row["representative_area"])
+    reference = math.exp(log_current) * area
     forecasts = []
     for idx, (months, rate) in enumerate(zip(horizons, growth, strict=True)):
-        forecast_log = log_current if uses_indexed_reference(district, months) else original_log
+        _, forecast_log = _reference_logs(row, months)
         ret_pct = 100.0 * math.expm1(forecast_log - log_current + rate)
         item = {
             "months": int(months),

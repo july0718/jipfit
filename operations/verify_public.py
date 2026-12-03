@@ -33,10 +33,13 @@ def verify():
     print("PASS public page and assets")
     if compare("/api/account")["username"] is not None:
         raise ValueError("Expected guest account")
-    homes = compare("/api/complexes?include_sort=true")
-    print("PASS guest account and", len(homes), "area groups")
-    if len(compare("/api/districts")) != 25:
+    districts = compare("/api/districts")
+    if len(districts) != 25:
         raise ValueError("Expected 25 districts")
+    homes = []
+    for entry in districts:
+        homes += compare("/api/complexes?" + urlencode({"include_sort": "true", "district": entry["name"]}))
+    print("PASS guest account and", len(homes), "area groups")
     district = homes[0]["address"].split()[1]
     if not compare("/api/facilities?" + urlencode({"district": district}))["items"]:
         raise ValueError(f"No facilities for {district}")

@@ -14,6 +14,7 @@ import csv
 import json
 import math
 import os
+import sys
 import urllib.parse
 import urllib.request
 
@@ -140,6 +141,8 @@ def ecos_policy_rate_events(key, end_month):
         start_row += len(rows)
         if start_row > 100000:
             raise ValueError("ECOS policy rate pagination stalled")
+    if len(all_rows) != total:
+        raise ValueError(f"ECOS policy rate returned {len(all_rows)} of {total} rows")
 
     daily = []
     for row in all_rows:
@@ -363,7 +366,11 @@ def _load_or_fetch_official(ecos_key, kosis_key, end_month, *, refresh=False):
 
     events = ecos_policy_rate_events(ecos_key, end_month)
     all_indexes = kosis_seoul_indexes(kosis_key, end_month)
-    mortgage = ecos_mortgage_rates(ecos_key, ECOS_FIRST_MONTH, end_month)
+    try:
+        mortgage = ecos_mortgage_rates(ecos_key, ECOS_FIRST_MONTH, end_month)
+    except ValueError as exc:
+        print(f"ECOS mortgage rates unavailable ({exc}); continuing without them.", file=sys.stderr, flush=True)
+        mortgage = {}
     cache_path.write_text(
         json.dumps(
             {

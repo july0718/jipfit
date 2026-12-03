@@ -5,6 +5,7 @@ import csv
 from io import StringIO
 import json
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -234,6 +235,98 @@ class ScoreTests(unittest.TestCase):
                          "선정 합산 MAE 3/6/12: Δ-0.50/+0.00/-0.25%p · F2025 MAE Δ+0.00/+0.00/+0.50%p")
 
 
+def with_coverage(tables, default=80.0, changes=()):
+    """The tables where the candidate rows carry an 80% interval coverage: ``changes`` are (fold, horizon, value)."""
+    summary = tables["summary"].copy()
+    summary["coverage_80_pct"] = np.where(summary.model == "candidate", default, np.nan)
+    for fold, horizon, value in changes:
+        chosen = (summary.fold == fold) & (summary.horizon == horizon) & (summary.model == "candidate")
+        summary.loc[chosen, "coverage_80_pct"] = value
+    return {**tables, "summary": summary}
+
+
+@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
+class ShortCoverageTests(unittest.TestCase):
+    def verdict(self, *changes, default=80.0, **options):
+        from model_lab.compare_models import judge
+
+        return judge(with_coverage(summary_tables(), default, changes), **options)
+
+    def test_a_candidate_without_intervals_is_judged_as_before(self):
+        from model_lab.compare_models import judge
+
+        verdict = judge(summary_tables())
+        self.assertNotIn("quantile_coverage", verdict["rules"])
+        self.assertIsNone(verdict["coverage"])
+        self.assertTrue(verdict["passed"])
+
+    def test_the_pooled_and_each_fold_coverage_must_lie_in_the_range(self):
+        good = self.verdict(default=75.0)
+        self.assertTrue(good["rules"]["quantile_coverage"] and good["passed"])
+        self.assertEqual(good["coverage"]["3"]["combined"], 75.0)
+        self.assertEqual(sorted(good["coverage"]["3"]["folds"]), [fold.name for fold in FOLDS])
+        for label, changes in (("pooled", [("selection", 6, 60.0)]), ("one fold", [("F2023", 12, 95.0)]),
+                               ("regression fold", [("F2025", 3, 69.9)])):
+            with self.subTest(label):
+                bad = self.verdict(*changes)
+                self.assertFalse(bad["rules"]["quantile_coverage"])
+                self.assertFalse(bad["passed"])
+        self.assertTrue(self.verdict(("F2021", 12, 70.0), ("F2022", 12, 90.0))["passed"])      # Edges are inside.
+
+    def test_folds_without_an_interval_are_skipped(self):
+        verdict = self.verdict(("F2021", 3, np.nan), ("F2022", 3, np.nan), ("F2021", 6, np.nan))
+        self.assertTrue(verdict["passed"])
+        self.assertEqual(sorted(verdict["coverage"]["3"]["folds"]), ["F2023", "F2024", "F2025"])
+
+    def test_declared_quantiles_need_a_scored_interval(self):
+        from model_lab.compare_models import judge
+
+        self.assertFalse(judge(summary_tables(), quantiles_declared=True)["rules"]["quantile_coverage"])
+        silent = [(name, horizon, np.nan) for name in ["selection", *(f.name for f in FOLDS)]
+                  for horizon in (3, 6, 12)]
+        verdict = self.verdict(*silent, quantiles_declared=True)
+        self.assertFalse(verdict["rules"]["quantile_coverage"])
+        self.assertFalse(verdict["passed"])
+        self.assertTrue(self.verdict(quantiles_declared=True)["passed"])
+        self.assertFalse(self.verdict(("F2024", 6, np.nan), ("F2024", 3, 50.0), quantiles_declared=True)["passed"])
+
+
+@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
+class SparseVerdictTests(unittest.TestCase):
+    NORMAL = dict(mae_pp=2.0, bias_pp=-1.0)
+
+    def verdict(self, changes=(), drop=(), none=False):
+        from model_lab.compare_models import sparse_verdict
+
+        summary = pd.DataFrame([dict(fold="selection", horizon=h, model="candidate", **self.NORMAL)
+                                for h in (3, 6, 12)])
+        rare = pd.DataFrame([dict(fold="selection", horizon=h, model="candidate", predicted=500, with_target=120,
+                                  mae_pp=3.0, bias_pp=-2.0) for h in (3, 6, 12) if h not in drop])
+        for horizon, column, value in changes:
+            rare.loc[rare.horizon == horizon, column] = value
+        return sparse_verdict(None if none else rare, summary, (3, 6, 12))
+
+    def test_the_sparse_rows_are_judged_per_short_horizon(self):
+        good = self.verdict()
+        self.assertTrue(good["passed"])
+        self.assertEqual((good["mae_ratio_limit"], good["min_rows"]), (1.5, 100))
+        self.assertEqual(sorted(good["horizons"]), ["12", "3", "6"])
+        self.assertTrue(self.verdict([(6, "mae_pp", 3.0)])["passed"])                # Exactly 1.5 x is allowed.
+        for label, changes in (("MAE ratio", [(6, "mae_pp", 3.01)]), ("opposite Bias", [(12, "bias_pp", 0.2)]),
+                               ("few rows", [(3, "with_target", 99)])):
+            with self.subTest(label):
+                bad = self.verdict(changes)
+                self.assertFalse(bad["passed"])
+                self.assertEqual([h for h, item in bad["horizons"].items() if not item["ok"]],
+                                 [str(changes[0][0])])
+        self.assertTrue(self.verdict([(3, "bias_pp", 0.0)])["passed"])               # Zero Bias fits either sign.
+        self.assertTrue(self.verdict([(3, "bias_pp", 0.0), (3, "mae_pp", 1.0)])["passed"])
+
+    def test_missing_sparse_rows_never_pass(self):
+        self.assertFalse(self.verdict(drop=(6,))["passed"])
+        self.assertFalse(self.verdict(none=True)["passed"])
+
+
 @unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
 class DecompositionTests(unittest.TestCase):
     def test_common_components_of_the_squared_error(self):
@@ -284,6 +377,7 @@ class JsonRecordsTests(unittest.TestCase):
         json.dumps(records, allow_nan=False)
 
 
+@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
 class CompareTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -331,6 +425,43 @@ class CompareTests(unittest.TestCase):
             for item in horizons.values():
                 self.assertLess(abs(item["difference_pp"]), 1e-9)
         self.assertEqual(report["warnings"], [])
+        self.assertEqual(report["blockers"], [])
+        self.assertNotIn("sparse_verdict", report)
+
+    def panel_with_manifest(self, change):
+        """A copy of the fold panel whose manifest ``change`` has edited (the manifest holds no own hash)."""
+        target = self.directory / f"panel-{len(list(self.directory.glob('panel-*')))}"
+        shutil.copytree(self.panel, target)
+        manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+        change(manifest)
+        (target / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return target
+
+    def test_what_stops_a_promotion_is_listed_apart_from_the_other_warnings(self):
+        from model_lab.compare_models import compare
+
+        def lower(manifest):
+            for fold in manifest["baseline"]["folds"].values():
+                fold["metrics"][0]["mae_pp"] += 1.0
+
+        def forget(manifest):
+            manifest["baseline"]["folds"].pop("F2023")
+
+        reproduction = compare(self.panel_with_manifest(lower), "all", self.baseline, self.baseline,
+                               self.directory / "lower", ledger=self.ledger)
+        self.assertEqual(reproduction["blockers"], ["기준선 MAE가 패널 기록과 다름"])
+        self.assertIn("기준선 MAE가 패널 기록과 다름", reproduction["warnings"])
+        unrecorded = compare(self.panel_with_manifest(forget), "all", self.baseline, self.baseline,
+                             self.directory / "forget", ledger=self.ledger)
+        self.assertEqual([text[:20] for text in unrecorded["blockers"]], ["패널에 기준 성능 기록이 없어 재현을"])
+        self.assertIn("F2023", unrecorded["blockers"][0])
+        other = stub_folds(self.directory / "other-baseline", "joint_curve", Shifted(0.0))
+        spec = self.compare(self.baseline, baseline=other, name="spec")
+        self.assertIn("기준선이 현행 JointCurve spec이 아님", spec["blockers"])
+        trained = stub_folds(self.directory / "other-panel", "x", Shifted(0.01))
+        other_panel = self.compare(trained, name="panel")
+        self.assertEqual([text for text in other_panel["blockers"]], ["candidate은(는) 다른 패널로 학습한 산출물"])
+        self.assertEqual(set(other_panel["blockers"]) - set(other_panel["warnings"]), set())
 
     def test_a_run_writes_the_reports_and_a_ledger_line(self):
         candidate = stub_folds(self.directory / "far", "far", Shifted(0.5))
@@ -403,6 +534,9 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(report["metrics"], plain["metrics"])
         self.assertEqual(report["rows"], plain["rows"])
         self.assertEqual(report["verdict"], plain["verdict"])
+        self.assertNotIn("sparse_verdict", plain)
+        self.assertEqual(sorted(report["sparse_verdict"]), ["horizons", "mae_ratio_limit", "min_rows", "passed"])
+        self.assertEqual(sorted(report["sparse_verdict"]["horizons"]), ["12", "3", "6"])
         self.assertFalse((self.directory / "plain/sparse.csv").exists())
         table = pd.read_csv(self.directory / "sparse/sparse.csv").set_index(["fold", "horizon", "model"])
         frame = load_panel(self.panel).frame
@@ -448,6 +582,8 @@ class CompareTests(unittest.TestCase):
         self.assertGreater(counts["unanswered"]["candidate"], 0)
         self.assertEqual(counts["scored"], counts["known"] - counts["unanswered"]["candidate"])
         self.assertTrue(any("제외" in warning for warning in report["warnings"]))
+        self.assertTrue(any("다른 패널" in text for text in report["blockers"]))     # The stub trains elsewhere.
+        self.assertFalse(any("제외" in text for text in report["blockers"]))        # Dropped rows only warn.
         # Reproduction still uses every row the baseline answers.
         self.assertTrue(report["baseline_reproduction"]["matches"])
 

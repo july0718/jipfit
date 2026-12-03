@@ -1,7 +1,7 @@
 import re
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 import account_mail
@@ -13,6 +13,8 @@ from psycopg.types.json import Jsonb
 router = APIRouter(prefix="/api/account")
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAIL_BUSY_MESSAGE = "인증 메일 요청이 많아 잠시 후 다시 시도해 주세요."
+COMPARISON_LISTS_MAX = 20
 
 
 def _validate_email(value: str) -> str:
@@ -121,6 +123,30 @@ def _deliver_code(recipient: str, code: str, purpose: str) -> None:
         raise HTTPException(502, "인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.") from None
 
 
+def _after_response(background, task, *args) -> None:
+    """Send after the answer: a known address must not answer later than an unknown one (the SMTP round trip
+    would tell them apart). Direct calls without FastAPI (tests) run the task at once."""
+    if background is None:
+        task(*args)
+    else:
+        background.add_task(task, *args)
+
+
+def _mail_username(recipient: str, username: str) -> None:
+    try:
+        account_mail.send_username_email(recipient, username)
+    except (account_mail.MailConfigError, account_mail.MailDeliveryError) as exc:
+        print(f"find-username mail failed ({type(exc).__name__})", flush=True)
+
+
+def _mail_reset_code(recipient: str, code: str) -> None:
+    try:
+        account_mail.send_verification_email(recipient, code, "reset_password")
+    except (account_mail.MailConfigError, account_mail.MailDeliveryError) as exc:
+        _revoke_failed_code(recipient, "reset_password", code)
+        print(f"reset-code mail failed ({type(exc).__name__})", flush=True)
+
+
 @router.get("")
 def get_profile(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
@@ -146,6 +172,8 @@ def send_register_code(body: EmailRequest):
         code = accounts.issue_email_code(db, body.email, "register")
         if code is None:
             raise HTTPException(429, "인증번호는 1분 뒤에 다시 요청할 수 있습니다.")
+        if accounts.reserve_mail(db, body.email, "register", recipient_cooldown=False) == "busy":
+            raise HTTPException(429, MAIL_BUSY_MESSAGE)
     _deliver_code(body.email, code, "register")
     return {
         "sent": True,
@@ -195,29 +223,38 @@ def logout(request: Request, response: Response):
 
 
 @router.post("/find-username", dependencies=[Depends(require_action)])
-def find_username(body: EmailRequest):
+def find_username(body: EmailRequest, background: BackgroundTasks = None):
+    send = False
     with connect() as db:
         username = accounts.find_username_by_email(db, body.email)
-    if not username:
-        raise HTTPException(404, "가입된 계정이 없습니다.")
-    return {"username": username}
+        if username:
+            state = accounts.reserve_mail(db, body.email, "find_username")
+            if state == "busy":
+                raise HTTPException(429, MAIL_BUSY_MESSAGE)
+            send = state == "ok"
+    if send:
+        _after_response(background, _mail_username, body.email, username)
+    return {"sent": True, "message": "입력한 이메일로 가입된 계정이 있으면 아이디를 메일로 보냈습니다."}
 
 
 @router.post("/send-reset-code", dependencies=[Depends(require_action)])
-def send_reset_code(body: ResetCodeRequest):
+def send_reset_code(body: ResetCodeRequest, background: BackgroundTasks = None):
+    answer = {
+        "sent": True,
+        "expires_in": accounts.CODE_LIFETIME_SECONDS,
+        "message": "입력한 정보와 일치하는 계정이 있으면 인증번호를 메일로 보냈습니다.",
+    }
     with connect() as db:
         user = accounts.find_user_by_username_and_email(db, body.username.lower(), body.email)
         if not user:
-            raise HTTPException(404, "일치하는 회원 정보를 찾을 수 없습니다.")
+            return answer
         code = accounts.issue_email_code(db, body.email, "reset_password")
         if code is None:
-            raise HTTPException(429, "인증번호는 1분 뒤에 다시 요청할 수 있습니다.")
-    _deliver_code(body.email, code, "reset_password")
-    return {
-        "sent": True,
-        "expires_in": accounts.CODE_LIFETIME_SECONDS,
-        "message": "비밀번호 재설정 인증번호를 이메일로 발송했습니다.",
-    }
+            return answer
+        if accounts.reserve_mail(db, body.email, "reset_password", recipient_cooldown=False) == "busy":
+            raise HTTPException(429, MAIL_BUSY_MESSAGE)
+    _after_response(background, _mail_reset_code, body.email, code)
+    return answer
 
 
 @router.post("/reset-password", dependencies=[Depends(require_action)])
@@ -226,8 +263,8 @@ def reset_password(body: ResetPasswordRequest):
     with connect() as db:
         user = accounts.find_user_by_username_and_email(db, body.username.lower(), body.email)
         if not user:
-            raise HTTPException(404, "일치하는 회원 정보를 찾을 수 없습니다.")
-        if not accounts.consume_email_code(db, body.email, "reset_password", body.code):
+            invalid_code = True
+        elif not accounts.consume_email_code(db, body.email, "reset_password", body.code):
             invalid_code = True
         else:
             accounts.reset_password(db, user["id"], body.new_password)
@@ -350,12 +387,23 @@ def save_comparison_list(body: ComparisonList, request: Request):
         raise HTTPException(422, "비교 목록 이름을 입력해 주세요.")
     with connect() as db:
         user = member(db, request)
+        db.execute("SELECT 1 FROM app_users WHERE id=%s FOR UPDATE", (user["id"],))
         for item in body.items:
             if not db.execute("SELECT 1 FROM area_groups WHERE complex_id=%s AND area_group=%s",
                               (item.complex_id, item.area_group)).fetchone():
                 raise HTTPException(404, "등록되지 않은 단지·면적군입니다.")
+        name = body.name.strip()
+        items = Jsonb([item.model_dump() for item in body.items])
+        if db.execute("""
+            SELECT 1 FROM saved_comparison_lists WHERE user_id=%s AND name=%s AND items=%s AND months=%s
+        """, (user["id"], name, items, body.months)).fetchone():
+            return accounts.profile(db, user)
+        count = db.execute("SELECT count(*) AS n FROM saved_comparison_lists WHERE user_id=%s",
+                           (user["id"],)).fetchone()
+        if count["n"] >= COMPARISON_LISTS_MAX:
+            raise HTTPException(409, "비교 목록은 20개까지 저장할 수 있습니다. 쓰지 않는 목록을 지운 뒤 다시 저장해 주세요.")
         db.execute("INSERT INTO saved_comparison_lists(user_id,name,items,months) VALUES (%s,%s,%s,%s)",
-                   (user["id"], body.name.strip(), Jsonb([item.model_dump() for item in body.items]), body.months))
+                   (user["id"], name, items, body.months))
         return accounts.profile(db, user)
 
 

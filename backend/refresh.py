@@ -21,8 +21,9 @@ from automatic_metadata import address_key, refresh_automatic_metadata
 from districts import DISTRICTS, GWANGJIN, trade_lock_id
 from facilities import ensure_facilities, refresh_sources, sync_complex_facilities
 from feature_registry import compute_extra, extra_records
-from features import build_inputs, input_month_range, is_in_input_window
+from features import build_inputs, input_month_range, is_in_input_window, valid_trades
 from forecast_tracking import evaluate_forecast_outcomes, production_model, snapshot_forecasts
+from inference import serving_min_count12
 from lifecycle_check import run_month
 from lifecycle_inbox import apply_inbox
 from lifecycle_results import empty_lifecycle_provider
@@ -824,7 +825,8 @@ def add_daily_mortgage_rates(path, day, anchor):
 
 
 def window_trades(db, anchor, district):
-    """The trades a district's inputs of ``anchor`` are built from."""
+    """The trades a district's inputs of ``anchor`` are built from: the same ``valid_trades`` as the training
+    panel and the live scoring (built by the contract year, positive area and price)."""
     first_period, last_period = input_month_range(anchor)
     cur = db.execute("""
         SELECT t.complex_id,t.area_group,t.contract_date,t.area,t.floor,t.price_manwon,c.built
@@ -833,12 +835,17 @@ def window_trades(db, anchor, district):
           AND NOT EXISTS (SELECT 1 FROM complex_training_exclusions x
                           WHERE x.complex_id=t.complex_id AND t.contract_date >= x.exclude_from)
     """, (DISTRICTS[district], first_period.start_time.date(), (last_period + 1).start_time.date()))
-    return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+    frame = pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+    if frame.empty:
+        return frame
+    numbers = frame.assign(area=pd.to_numeric(frame.area), price_manwon=pd.to_numeric(frame.price_manwon),
+                           built=pd.to_numeric(frame.built))
+    return frame[valid_trades(numbers, pd.to_datetime(frame.contract_date))].reset_index(drop=True)
 
 
 def publish(db, anchor, macro_path, district):
     frame = window_trades(db, anchor, district)
-    inputs = build_inputs(frame, anchor, macro_path)
+    inputs = build_inputs(frame, anchor, macro_path, serving_min_count12(production_model()))
     sequences = to_records(build_sequences(frame, [anchor], macro_path, inputs))
     extra = extra_records(compute_extra(db, inputs, anchor,
                                         serving_features=lambda: production_model().features,
@@ -846,9 +853,6 @@ def publish(db, anchor, macro_path, district):
     with db.cursor() as cur:
         cur.executemany("UPDATE area_groups SET representative_area=%s WHERE complex_id=%s AND area_group=%s",
                         inputs[["representative_area","complex_id","area_group"]].itertuples(index=False,name=None))
-        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS indexed_log_current double precision")
-        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS extra jsonb")
-        cur.execute("ALTER TABLE model_inputs ADD COLUMN IF NOT EXISTS sequence jsonb")
         columns = inputs.drop(columns="representative_area")
         clean = columns.astype(object).where(columns.notna(), None)
         # Object series: pandas would otherwise turn a missing text into NaN.
@@ -1578,6 +1582,7 @@ class DbAttemptStore:
         next_slot = next_slot or (slot_start + timedelta(days=1))
         raw_remaining = (next_slot - now).total_seconds()
         remaining = max(1, raw_remaining)
+        # A DB outage is not a failed job: keep the attempt count, never turn the slot into "exhausted".
         mem = self._fallback.peek(worker, slot_start, now)
         if mem:
             att, st, nxt, _, *_ = mem
@@ -1585,14 +1590,12 @@ class DbAttemptStore:
                 return ("skip", remaining)
             if st == "deferred" and nxt is not None and nxt > now:
                 return ("skip", min(remaining, max(1, (nxt - now).total_seconds())))
-            new_att = att + 1
         else:
-            new_att = 1
-        if new_att < max_attempts and raw_remaining > retry_delay:
+            att = 0
+        if raw_remaining > retry_delay:
             next_at = now + timedelta(seconds=retry_delay)
-            self._fallback.sync(worker, slot_start, new_att, "deferred", next_at, None, None)
-            return ("skip", retry_delay)
-        self._fallback.sync(worker, slot_start, new_att, "exhausted", None, None, None)
+            self._fallback.sync(worker, slot_start, att, "deferred", next_at, None, None)
+            return ("skip", min(retry_delay, remaining))
         return ("skip", remaining)
 
     def claim_attempt(
@@ -1756,6 +1759,18 @@ def worker_names(district=None, metadata_dir=None):
     base_meta = f"metadata:{district}" if district else "metadata"
     metadata_key = base_meta if metadata_dir else f"{base_meta}:auto-only"
     return daily_key, metadata_key
+
+
+def sleep_until_due(wait, *, now=lambda: datetime.now(KST), sleep=None):
+    """Sleep ``wait`` seconds of wall-clock time in short steps, so a PC that slept or hibernated wakes the
+    worker on time instead of finishing the old monotonic sleep."""
+    sleep = sleep or clock.sleep
+    deadline = now() + timedelta(seconds=max(1, wait))
+    while True:
+        left = (deadline - now()).total_seconds()
+        if left <= 0:
+            return
+        sleep(min(60, left))
 
 
 def run_slot(
@@ -1957,7 +1972,7 @@ def main():
 
         while True:
             wait = run_slot(daily_worker_name, job, store=store, max_retries=3, retry_delay=600)
-            clock.sleep(max(1, wait))
+            sleep_until_due(wait)
 
     # 2. 월간 메타데이터·검증배치·멸실·재건축 판정 전용 반복문
     def metadata_worker():
@@ -2001,7 +2016,7 @@ def main():
                 next_slot=m_next,
                 retention_days=65,
             )
-            clock.sleep(max(1, wait))
+            sleep_until_due(wait)
 
     ensure_schema()
     seed_facilities()

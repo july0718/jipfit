@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { readStaticReference, referenceBandPoints } from "./forecastReference.mjs";
-import { formatChange, formatEok, formatWon, groupPyeongLabel, horizonLabel, targetMonth } from "./display.mjs";
+import { changeClass, formatChange, formatEok, formatWon, groupPyeongLabel, horizonLabel, targetMonth } from "./display.mjs";
 
 function monthNum(ym) {
   const [year, month] = ym.split("-").map(Number);
@@ -165,7 +165,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
     {futurePoints.length > 0 && (selectedPoint
       ? <p className="chart-callout" role="status">
           <strong>{selectedPoint.horizon} ({selectedPoint.label})</strong> · {formatWon(selectedPoint.price)} ·{" "}
-          <span className={selectedPoint.returnPercent >= 0 ? "positive" : "negative"}>
+          <span className={changeClass(selectedPoint.returnPercent)}>
             {formatChange(selectedPoint.returnPercent)}
           </span>
           {selectedPoint.months >= 24 && selectedPoint.cagrPercent != null &&

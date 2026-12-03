@@ -3,7 +3,9 @@
   python import_backtest.py --prefix /audit/holdout-2025-04 --model /audit/seoul-2025-04.joblib --role official
   python import_backtest.py --prefix /audit/holdout-2025-04-trend --model /audit/seoul-2025-04.joblib --role trend
 
-Reads only <prefix>-summary.csv, -district.csv and -month.csv and keeps the seoul and flat models.
+Reads only <prefix>-summary.csv, -district.csv and -month.csv and keeps the seoul and flat models. The three files must
+agree (the district and month rows add up to the summary's counts) and an official run must come from the model the
+published reference names.
 The per-complex files next to them are never opened. Importing a role again replaces it.
 """
 import argparse
@@ -88,16 +90,37 @@ def load_results(prefix):
     require(month.month.min() == TEST_MONTHS[0], f"{path('month').name}: test months must start in {TEST_MONTHS[0]}")
     for value, rows in month.groupby("month"):
         expect_pairs(rows, f"{path('month').name} {value}", sorted(set(rows.horizon.astype(int))))
+    check_totals(summary, ((path("district").name, district), (path("month").name, month)), path("summary").name)
     return summary, district, month
 
 
-def check_official(summary, month, reference_path):
-    """The official run covers the published test months and reproduces the published Seoul figures."""
+def check_totals(summary, others, name):
+    """Per horizon and model the summary's eligible and scored counts equal the sums of the district and the month
+    rows: the three files then describe the same evaluation. Says which value of which file differs."""
+    keys = ["horizon", "model"]
+    expected = summary.assign(horizon=summary.horizon.astype(int)).set_index(keys)[list(COUNTS)]
+    for other_name, frame in others:
+        found = frame.assign(horizon=frame.horizon.astype(int)).groupby(keys)[list(COUNTS)].sum()
+        for key in expected.index.union(found.index):
+            for column in COUNTS:
+                want = int(expected[column].get(key, 0)) if key in expected.index else None
+                have = int(found[column].get(key, 0)) if key in found.index else None
+                require(want == have, f"{other_name}: the {column} of {key[0]}m {key[1]} add up to {have}, "
+                        f"but {name} says {want}")
+
+
+def check_official(summary, month, reference_path, model_sha=None):
+    """The official run was made by the model the published reference names (when ``model_sha`` is given), covers
+    the published test months and reproduces the published Seoul figures."""
+    published = check_file(reference_path)
+    if model_sha is not None:
+        require(published["model_sha256"] == model_sha,
+                f"--model is not the model of the published reference ({Path(reference_path).name}); nothing was "
+                f"imported.\n  --model sha256: {model_sha}\n  published:     {published['model_sha256']}")
     months = tuple(sorted(set(month.month)))
     require(months == TEST_MONTHS, f"Official test months must be exactly {TEST_MONTHS[0]}..{TEST_MONTHS[-1]}, "
             f"got {', '.join(months)}")
     expect_pairs(month, "official month results", HORIZONS)
-    published = check_file(reference_path)
     seoul = summary.loc[summary.model == "seoul"].set_index("horizon")
     differences = []
     for item in published["horizons"]:
@@ -143,7 +166,7 @@ def run(db, prefix, model, role, reference=REFERENCE):
     model_sha = model_identity(model)
     summary, district, month = load_results(prefix)
     if role == "official":
-        check_official(summary, month, reference)
+        check_official(summary, month, reference, model_sha)
     rows = metric_rows(role, summary, district, month)
     import_run(db, role, model_sha, month.month.min(), month.month.max(), rows)
     print(f"Imported {role}: {len(rows)} rows, test months {month.month.min()}..{month.month.max()}, "

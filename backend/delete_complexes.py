@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 
 from districts import DISTRICTS, lock_district_writes
 from refresh import KST, ensure_schema
@@ -111,8 +112,9 @@ def refuse_unlisted_tables(db, ids):
             continue
         if table in listed:
             continue
-        # Names come from the catalog and are quoted.
-        query = f'SELECT 1 FROM "{table}" WHERE "{column}" = ANY(%s::text[]) LIMIT 1'
+        # Names come from the catalog; sql.Identifier quotes them.
+        query = sql.SQL("SELECT 1 FROM {} WHERE {} = ANY(%s::text[]) LIMIT 1").format(
+            sql.Identifier(table), sql.Identifier(column))
         if db.execute(query, (ids,)).fetchone():
             raise ValueError(f"보관 목록에 없는 표가 삭제 대상을 참조합니다: {table}.{column}")
     return present_optional

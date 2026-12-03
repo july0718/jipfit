@@ -31,7 +31,7 @@ export function groupPyeongLabel(group) {
   return exclusiveLabel(group?.representative_area) ?? "평형 미상";
 }
 
-// The marker names the size of the very trade whose price it shows.
+// The marker names the area group's representative 평형 (the largest supply area traded in it).
 export function markerPyeongLabel(row) {
   if (positive(row?.last_pyeong)) return row.last_pyeong + "평";
   return exclusiveLabel(row?.last_area) ?? groupPyeongLabel(row);
@@ -168,6 +168,12 @@ const change = new Intl.NumberFormat("ko-KR", {
 const missingNumber = value => value == null || !Number.isFinite(Number(value));
 
 export const formatChange = percent => missingNumber(percent) ? EMPTY : change.format(Number(percent)) + "%";
+
+// CSS class of a change in a text panel (the map pins use changeTone). Values that read as 0.00% have none.
+export function changeClass(percent) {
+  if (missingNumber(percent) || Math.abs(Number(percent)) < 0.005) return "";
+  return Number(percent) > 0 ? "positive" : "negative";
+}
 
 export function changeTone(percent) {
   if (missingNumber(percent)) return null;

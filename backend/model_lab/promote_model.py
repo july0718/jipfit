@@ -20,6 +20,7 @@ import psycopg
 
 from districts import DISTRICTS
 from feature_registry import CORE_NAMES, load_providers, provider_definitions
+from inference import artifact_min_count12
 from model_contract import (FORMAT, SAME_MODEL_KEYS, artifact_format, artifact_horizons,
                             load_artifact, model_version)
 from model_lab.check_golden import check_offline
@@ -48,7 +49,18 @@ def read_manifest(root):
     return manifest
 
 
+def archive_name(entry):
+    """File name of the entry's archived copy: the recorded one, else version and the first 12 of the SHA
+    (two candidates of one recipe and cutoff share a version but never a SHA)."""
+    return entry.get("archive") or f"{entry['model_version']}-{entry['sha256'][:12]}.joblib"
+
+
 def archive_path(root, entry):
+    return paths(root)[2] / archive_name(entry)
+
+
+def legacy_archive_path(root, entry):
+    """The name before SHA was part of it; read only, as a fallback for a rollback."""
     return paths(root)[2] / f"{entry['model_version']}.joblib"
 
 
@@ -69,6 +81,10 @@ def check_artifacts(service_path, fold_dir, report_path):
         raise Refused("The report does not judge every fold")
     if not report["verdict"].get("passed"):
         raise Refused("The verdict is not a pass")
+    if "blockers" not in report:
+        raise Refused("이 보고서는 승격 차단 검사가 생기기 전 형식입니다. compare_models를 다시 실행해 새 보고서로 승격하세요")
+    if report["blockers"]:
+        raise Refused("승격 차단: " + "; ".join(report["blockers"]))
     for fold in required_folds:
         path = fold_path(Path(fold_dir), fold)
         artifact = load_artifact(path)
@@ -79,6 +95,8 @@ def check_artifacts(service_path, fold_dir, report_path):
             raise Refused(f"Service and {fold.name} artifacts differ in: {', '.join(different)}")
         if str(artifact["cutoff"]) != fold.cutoff:
             raise Refused(f"The {fold.name} artifact cutoff must be {fold.cutoff}, not {artifact['cutoff']}")
+        if service.get("eligibility") != artifact.get("eligibility"):
+            raise Refused(f"Service and {fold.name} artifacts differ in: eligibility")
         if report.get("candidate", {}).get(fold.name, {}).get("sha256") != file_sha256(path):
             raise Refused(f"The report judged another file than the {fold.name} artifact")
     artifacts = [service, *(load_artifact(fold_path(Path(fold_dir), fold)) for fold in required_folds)]
@@ -87,6 +105,8 @@ def check_artifacts(service_path, fold_dir, report_path):
         raise Refused("Trained or judged on a panel without the training exclusions: for comparison only")
     if set(service["scope"]) != set(DISTRICTS):
         raise Refused("The service artifact does not cover all 25 Seoul districts")
+    if artifact_min_count12(service) == 1 and (report.get("sparse_verdict") or {}).get("passed") is not True:
+        raise Refused("희소 면적군을 여는 산출물은 --include-sparse 비교의 희소 판정 합격이 필요합니다")
     return service
 
 
@@ -173,9 +193,13 @@ def promote(db, service_path, fold_dir, report_path, root=ROOT, golden_path=GOLD
     check_archivable(root, current)
     base = Path(root).resolve()
     report = report_path.relative_to(base).as_posix() if report_path.is_relative_to(base) else str(report_path)
+    judged = json.loads(report_path.read_text(encoding="utf-8")).get("panel") or {}
     entry = {"model_version": model_version(service), "sha256": sha, "cutoff": str(service["cutoff"]),
-             "promoted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "report": report}
-    replace_production(root, service_path, {"current": entry, "history": [*manifest["history"], current]})
+             "promoted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "report": report,
+             "panel": {"report": judged.get("sha256"), "service": (service.get("panel") or {}).get("sha256")}}
+    check_archivable(root, entry)       # Its own copy is made when it is replaced; the name must be free then.
+    replace_production(root, service_path, {
+        "current": entry, "history": [*manifest["history"], {**current, "archive": archive_name(current)}]})
     return entry
 
 
@@ -185,6 +209,10 @@ def rollback(root=ROOT):
         raise Refused("There is no earlier model to roll back to")
     *history, previous = manifest["history"]
     source = archive_path(root, previous)
+    if not source.is_file():
+        legacy = legacy_archive_path(root, previous)
+        if legacy.is_file() and file_sha256(legacy) == previous["sha256"]:
+            source = legacy
     if not source.is_file() or file_sha256(source) != previous["sha256"]:
         raise Refused(f"model_archive/{source.name} is missing or differs from the manifest")
     check_archivable(root, manifest["current"])     # The rolled back model is archived too, never lost.

@@ -73,6 +73,12 @@ try {
     Invoke-Checked 'Database check (is the db container up?)' { docker compose exec -T db pg_isready -U jipfit -d jipfit } | Out-Null
     Assert-NoMonthlyCheck
 
+    # Required items: a backup without them cannot restore the server.
+    if (-not (Test-Path '.env')) { throw '.env is missing: a backup without the API keys cannot restore the server.' }
+    if (-not (Test-Path 'lifecycle-data/reference') -or -not (Get-ChildItem 'lifecycle-data/reference' -Recurse -File -Force | Select-Object -First 1)) {
+        throw 'lifecycle-data/reference is missing or empty.'
+    }
+
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     New-Item -ItemType Directory -Force $Destination | Out-Null
     $final = Join-Path (Resolve-Path $Destination) "jipfit-backup-$stamp"
@@ -103,7 +109,7 @@ try {
     # 2. Files outside the DB.
     Copy-Folder 'lifecycle-data' (Join-Path $partial 'lifecycle-data')
     Copy-Folder 'verified-metadata' (Join-Path $partial 'verified-metadata')
-    if (Test-Path '.env') { Copy-Item '.env' (Join-Path $partial '.env') }
+    Copy-Item '.env' (Join-Path $partial '.env')
     $lifecycle = Get-FolderSummary 'lifecycle-data'
     Write-Host ("  lifecycle-data: {0:N0} files, {1:N0} MB" -f $lifecycle.files, ($lifecycle.bytes / 1MB))
 

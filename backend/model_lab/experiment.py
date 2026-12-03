@@ -152,8 +152,9 @@ def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_director
         log(f"{name}: 기존 비교 보고서를 사용합니다 ({report_directory}).")
         report = read_json(report_directory / "report.json")
     else:
+        opens_sparse = (spec.get("eligibility") or {}).get("min_count12") == 1     # Promotion needs its sparse verdict.
         report = compare(panel_directory, folds, lab / "candidates" / BASELINE, output, report_directory,
-                         extra or None, ledger=lab / "experiments" / "ledger.csv")
+                         extra or None, ledger=lab / "experiments" / "ledger.csv", include_sparse=opens_sparse)
     reused = "" if trained else " (reused)"
     with_baseline = " incl. baseline" if baseline_trained else ""
     log(f"== {name}: train {trained_at - started:.0f}s{reused}{with_baseline}, "

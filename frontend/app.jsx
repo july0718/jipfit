@@ -438,7 +438,7 @@ function App() {
           </div>}
           <div className={paneClass("account")}>
             <Account account={account} home={home} homes={allRows} resolveHome={resolveHome} onSelect={selectSaved}
-              compared={compared} horizon={horizon} onOpenComparison={openSavedComparison}
+              compared={compared} horizon={horizon} onOpenComparison={openSavedComparison} onAddCompared={toggleCompared}
               districts={districts} onApplyPreferences={explore}/>
           </div>
         </div>
@@ -460,7 +460,7 @@ function App() {
             active={panel.open && panel.view === "account"}/>
         </div>
       </div>
-      {!panel.open && <button type="button" className="panel-handle"
+      {!panel.open && <button type="button" className={"panel-handle" + (compared.length > 0 ? " with-tray" : "")}
         onClick={() => setPanel(p => ({...p, open: true}))}>{panel.view === "list" ? "목록" : PANEL_TITLES[panel.view]} ›</button>}
       {compared.length > 0 && <CompareTray items={compared} remove={removeCompared}
         clear={() => setCompared([])} open={openCompare}/>}

@@ -10,9 +10,10 @@ async function accountRequest(action, body) {
     headers: body ? {"Content-Type": "application/json", "X-Jipfit-Action": "1"} : {},
     body: body ? JSON.stringify(body) : undefined
   });
-  const result = await response.json();
+  const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(typeof result.detail === "string" ? result.detail : "입력 형식을 확인해 주세요.");
+    const fallback = response.status >= 500 ? "서버에 잠시 연결할 수 없습니다. 잠시 후 다시 시도해 주세요." : "입력 형식을 확인해 주세요.";
+    const error = new Error(typeof result.detail === "string" ? result.detail : fallback);
     error.status = response.status;
     throw error;
   }
@@ -79,7 +80,7 @@ export function NoteEditor({ initial, busy, save, label }) {
     <button disabled={busy}>메모 저장</button></form>;
 }
 
-function Account({account, home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison, districts, onApplyPreferences}) {
+function Account({account, home, homes, resolveHome, onSelect, compared, horizon, onOpenComparison, onAddCompared, districts, onApplyPreferences}) {
   const {profile, setProfile, busy, setBusy, message, setMessage, notice, setNotice, submit: submitAccount} = account;
   const [mode, setMode] = useState("");
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -102,7 +103,6 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
 
   const [findTab, setFindTab] = useState("id");
   const [findEmail, setFindEmail] = useState("");
-  const [foundUsername, setFoundUsername] = useState("");
   const [resetUsername, setResetUsername] = useState("");
   const [resetEmail, setResetEmail] = useState("");
   const [resetCodeSent, setResetCodeSent] = useState(false);
@@ -211,10 +211,9 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
     setBusy(true);
     setMessage("");
     setNotice("");
-    setFoundUsername("");
     try {
       const res = await accountRequest("/find-username", {email: findEmail});
-      setFoundUsername(res.username);
+      setNotice(res.message);
     } catch (err) {
       setMessage(err.message);
     } finally {
@@ -418,30 +417,10 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
           <label>가입한 이메일
             <input name="email" type="email" required minLength={5} maxLength={254}
               autoComplete="email" placeholder="example@domain.com"
-              value={findEmail} onChange={e => { setFindEmail(e.target.value); setFoundUsername(""); }}/>
+              value={findEmail} onChange={e => setFindEmail(e.target.value)}/>
           </label>
           <button disabled={busy}>아이디 찾기</button>
         </form>
-        {foundUsername && <div className="account-result-box">
-          <p>회원님의 아이디는 <strong>{foundUsername}</strong> 입니다.</p>
-          <div className="account-inline-field">
-            <button type="button" disabled={busy} onClick={() => {
-              const target = foundUsername;
-              resetTempStates();
-              setLoginUsername(target);
-              setMode("login");
-            }}>이 아이디로 로그인</button>
-            <button type="button" disabled={busy} onClick={() => {
-              const target = foundUsername;
-              const email = findEmail;
-              setResetUsername(target);
-              setResetEmail(email);
-              setFindTab("pw");
-              setMessage("");
-              setNotice("");
-            }}>비밀번호 재설정</button>
-          </div>
-        </div>}
       </> : <form key="find-pw" onSubmit={handleResetPassword}>
         <label>아이디
           <input name="username" required minLength={3} maxLength={32} pattern="[A-Za-z0-9_]+"
@@ -535,7 +514,13 @@ function Account({account, home, homes, resolveHome, onSelect, compared, horizon
               <button disabled={busy || (compared.length >= 4 && !compared.some(c => c.complex_id === f.complex_id))}
                 onClick={() => openSaved([[f.complex_id, f.area_group]], ([item]) => {
                   const included = compared.some(c => c.complex_id === item.complex_id);
-                  onOpenComparison(included ? compared.map(c => c.complex_id === item.complex_id ? item : c) : [...compared, item], horizon);
+                  const next = included ? compared.map(c => c.complex_id === item.complex_id ? item : c) : [...compared, item];
+                  // One home is not a comparison yet: put it in the tray and keep the comparison window closed.
+                  if (next.length < 2) {
+                    if (!compared.some(c => c.complex_id === item.complex_id && c.area_group === item.area_group)) onAddCompared(item);
+                    return;
+                  }
+                  onOpenComparison(next, horizon);
                 })}>비교 담기</button>
               <button className="account-secondary-action" disabled={busy} onClick={() => submit("/favorite", {complex_id: f.complex_id, area_group: f.area_group, save: false})}>관심 해제</button>
             </div></li>)}</ul>}

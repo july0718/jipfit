@@ -6,7 +6,7 @@ export function isSeoulHoldoutReference(ref) {
   return ref?.schema_version === 1 && ref?.kind === "seoul_hgb_holdout" &&
     ref.training_cutoff === "2025-04" &&
     ref.holdout_start === "2025-04" && ref.holdout_end === "2025-09" &&
-    ref.as_of === "2026-11" && ref.calibrated_for_current_model === false &&
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(ref.as_of || "") && ref.calibrated_for_current_model === false &&
     /^[a-f0-9]{64}$/.test(ref.model_sha256 || "") &&
     Array.isArray(ref.horizons);
 }
