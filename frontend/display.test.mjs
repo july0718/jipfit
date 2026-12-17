@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
-  formatWon, groupPyeongLabel, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
+  formatWon, groupPyeongLabel, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
   markerGroup, markerPyeongLabel, perPyeong, pyeongBasis, targetMonth, targetWindow, tradePyeongLabel,
   unitTypeLines } from "./display.mjs";
 
@@ -144,4 +144,17 @@ test("changeClass colours only changes that show as non-zero", () => {
   assert.deepEqual([0.004, 0.005, -0.003, -0.005, 1.5, -2, 0].map(changeClass),
     ["", "positive", "", "negative", "positive", "negative", ""]);
   assert.deepEqual([null, undefined, NaN, "x"].map(changeClass), ["", "", "", ""]);
+});
+
+test("explanations match only the selected period and keep the API text and correction separate", () => {
+  const factors = [{key: "price", percent_points: 0.4}, {key: "macro", percent_points: -1.2},
+    {key: "correction", percent_points: 0}];
+  const explanation = {horizons: [{months: 3, factors: []}, {months: 12, factors, sentences: ["응답 문장"]}]};
+  assert.equal(horizonExplanation(null, 12), null);
+  assert.equal(horizonExplanation(explanation, 6), null);
+  const result = horizonExplanation(explanation, 12);
+  assert.deepEqual(result.sentences, ["응답 문장"]);
+  assert.deepEqual(result.factors.map(f => f.key), ["macro", "price"]);
+  assert.equal(result.correction, factors[2]);
+  assert.equal(factors[0].key, "price");
 });

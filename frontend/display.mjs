@@ -186,3 +186,11 @@ export function changeTone(percent) {
   if (missingNumber(percent)) return null;
   return Math.abs(percent) < 0.5 ? "flat" : percent > 0 ? "up" : "down";
 }
+
+export function horizonExplanation(explanation, months) {
+  const horizon = explanation?.horizons?.find(item => item.months === months);
+  if (!horizon) return null;
+  const factors = horizon.factors.filter(f => f.key !== "correction")
+    .sort((a, b) => Math.abs(b.percent_points) - Math.abs(a.percent_points));
+  return {...horizon, factors, correction: horizon.factors.find(f => f.key === "correction")};
+}
