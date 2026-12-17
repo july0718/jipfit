@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ForecastTimeline } from "./PriceCharts";
 import { readTrades } from "./staticData";
 import { tradeSummary } from "./tradeSummary.mjs";
+import { NearbyInfo } from "./NearbyInfo";
 import { FutureInfo } from "./FutureInfo";
 import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
@@ -90,18 +91,20 @@ function useComplexInfo(complexId) {
   return { detail, error };
 }
 
-function useForecast(complexId, areaGroup) {
+export function useForecast(complexId, areaGroup) {
   const [state, setState] = useState({ data: undefined, error: "" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    if (!complexId) return;
     setState({ data: undefined, error: "" });
     readForecast(new URLSearchParams({ complex_id: complexId, area_group: areaGroup }), controller.signal)
-      .then(data => { if (!controller.signal.aborted) setState({ data, error: "" }); })
-      .catch(err => { if (!controller.signal.aborted) setState({ data: undefined, error: err.message }); });
+      .then(data => { if (!controller.signal.aborted) setState({ complexId, areaGroup, data, error: "" }); })
+      .catch(err => { if (!controller.signal.aborted) setState({ complexId, areaGroup, data: undefined, error: err.message }); });
     return () => controller.abort();
   }, [complexId, areaGroup, attempt]);
-  return { ...state, retry: () => setAttempt(n => n + 1) };
+  const current = state.complexId === complexId && state.areaGroup === areaGroup ? state : {};
+  return { ...current, retry: () => setAttempt(n => n + 1) };
 }
 
 function useTrades(complexId, areaGroup) {
@@ -307,6 +310,7 @@ export default function ComplexDetail({
   onBack,
   comparedGroup,
   onToggleCompare,
+  forecastState,
   showFacilities,
   setShowFacilities,
   report,
@@ -318,7 +322,8 @@ export default function ComplexDetail({
   noteSlot
 }) {
   const { detail } = useComplexInfo(complex.complex_id);
-  const { data: forecast, error: forecastError, retry: retryForecast } = useForecast(home.complex_id, home.area_group);
+  const { data: forecast, error: forecastError, retry: retryForecast } = forecastState;
+  const explanation = forecast?.explanation;
   const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
 
   const [years, setYears] = useState(3);
@@ -446,9 +451,10 @@ export default function ComplexDetail({
       <FacilityList fields={scaleFields} facilities={complex.facilities}/>
       <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
       <FacilityList fields={distanceFields} facilities={complex.facilities}/>
-      {complex.facilities && <label className="facility-toggle">
+      <NearbyInfo info={explanation?.nearby}/>
+      {(complex.facilities || explanation?.nearby || explanation?.future_info?.stations?.length > 0) && <label className="facility-toggle">
         <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
-        지도에 역·학교 표시
+        지도에 역·학교·생활시설·개통 예정 역 표시
       </label>}
       <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
         {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>

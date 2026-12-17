@@ -7,7 +7,7 @@ import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, groupComplexes, insi
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { DistrictSummary, sortComplexes } from "./ComplexList";
-import ComplexDetail from "./ComplexDetail";
+import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
@@ -248,6 +248,8 @@ function App() {
   const home = selectedComplex ? selectedComplex.groups.find(g => g.area_group === selection.areaGroup) ||
     markerGroup(selectedComplex.groups) || selectedComplex.groups[0] : null;
 
+  const forecastState = useForecast(home?.complex_id, home?.area_group);
+
   const select = useCallback((complexId, areaGroup) => {
     request.current += 1;
     if (!navState.current?.selection) pushNav("detail");
@@ -425,6 +427,7 @@ function App() {
             {home ? <ComplexDetail complex={selectedComplex} home={home} onBack={closeDetail}
                 onChangeGroup={areaGroup => setSelection({complexId: selection.complexId, areaGroup})}
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
+                forecastState={forecastState}
                 showFacilities={showFacilities} setShowFacilities={setShowFacilities}
                 report={report} onOpenPerformance={openPerformance}
                 favorite={favorite} onToggleFavorite={() => toggleFavorite()}
@@ -447,6 +450,7 @@ function App() {
     <main className="map-area">
       <DistrictMap complexes={mapped} districts={districts} districtCounts={districtCounts}
         selectedId={selection?.complexId} hoveredId={hovered} showBadges={showBadges} horizon={horizon}
+        explanation={showFacilities && panel.view === "detail" ? forecastState.data?.explanation : undefined}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>
       <div className="map-overlay">

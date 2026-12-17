@@ -20,6 +20,7 @@ import pandas as pd
 
 from feature_registry import EXPLAIN_FACTOR_OF, EXPLAIN_FACTORS, OTHER_FACTOR, expand_row
 from future_info import future_info
+from nearby_places import nearby
 
 BASELINE_FORMAT = 1
 BASELINE_FILE = "model_explain_baseline.json"
@@ -329,5 +330,6 @@ def api_explanation(model, row, baseline):
         "reference_help": REFERENCE_HELP,
         "school_reference": school_reference(row["complex_id"]),
         "future_info": future_info(row["complex_id"]),
+        "nearby": nearby(row["complex_id"]),
         "note": NOTE,
     }

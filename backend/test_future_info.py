@@ -24,7 +24,8 @@ class SnapshotTests(unittest.TestCase):
 
     def test_a_complex_near_a_planned_station(self):
         info = future_info.future_info(STATION_COMPLEX)
-        self.assertIn({"line": "GTX-A", "name": "삼성", "status": "공사 중", "opening": "2028-12", "distance_m": 558},
+        self.assertIn({"line": "GTX-A", "name": "삼성", "status": "공사 중", "opening": "2028-12", "distance_m": 558,
+                       "latitude": 37.508844, "longitude": 127.06316},
                       info["stations"])
         self.assertTrue(all(item["distance_m"] <= 1000 for item in info["stations"] + info["projects"]))
         self.assertEqual(info["note"], "예측에 쓰지 않은 사실 정보이며, 예정 일정은 바뀔 수 있습니다.")

@@ -90,9 +90,7 @@ def build(sources=SOURCES, stations_path=STATIONS):
             for station in stations:
                 metres = distance_m(lat, lon, station["latitude"], station["longitude"])
                 if metres <= RADIUS_M:
-                    near_stations.append({"line": station["line"], "name": station["name"],
-                                          "status": station["status"], "opening": station["opening"],
-                                          "distance_m": round(metres)})
+                    near_stations.append({**station, "distance_m": round(metres)})
             for project in projects:
                 metres = distance_m(lat, lon, project["latitude"], project["longitude"])
                 same = own_name and (own_name in project["name"] or project["name"] in own_name)
