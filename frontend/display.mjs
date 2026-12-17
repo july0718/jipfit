@@ -119,7 +119,7 @@ export function markerGroup(groups) {
 export const dongOf = complexId => complexId?.trim().split(/\s+/)[2]?.split("|")[0] || "";
 
 export const ONE_YEAR_FORECAST_CAUTION =
-  "1년 예측은 과거 검증에서 최근 평균 추세를 그대로 연장한 단순 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
+  "1년 예측은 시장 방향이 바뀐 최근(2021~2025) 검증에서 단순 추세 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
 
 export const isOneYearHorizon = months => Number(months) === 12;
 

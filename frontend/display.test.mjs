@@ -173,7 +173,7 @@ test("explanations match only the selected period and keep the API text and corr
 
 test("one-year forecast caution appears only when a 12-month forecast is present", () => {
   const expected =
-    "1년 예측은 과거 검증에서 최근 평균 추세를 그대로 연장한 단순 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
+    "1년 예측은 시장 방향이 바뀐 최근(2021~2025) 검증에서 단순 추세 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
   assert.equal(ONE_YEAR_FORECAST_CAUTION, expected);
 
   assert.equal(isOneYearHorizon(12), true);
