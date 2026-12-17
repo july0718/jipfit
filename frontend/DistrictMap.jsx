@@ -3,7 +3,7 @@ import { facilityPlaces } from "./nearbyPlaces.mjs";
 import { DISTRICT_ZOOM, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
 import {
   ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
-  isOneYearHorizon, markerGroup, markerPyeongLabel
+  isOneYearHorizon, markerGroup, markerPyeongLabel, pickReturn
 } from "./display.mjs";
 
 // Gwangjin, until the district bounds arrive.
@@ -61,15 +61,28 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     (pin.complex_id === hoveredId || pin.ids?.includes(hoveredId) ? " hovered" : "");
   if (pin.count) return {className: "cluster-pin" + state, lines: [["b", pin.count + "개 단지"]],
     title: pin.count + "개 단지 확대", anchor: [40, 16]};
+  if (pin.highlight) {
+    const group = pin.group;
+    const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
+    if (pin.highlight.favorite) lines.push(["em", "♥", "pin-mark favorite"]);
+    if (pin.highlight.number != null) lines.push(["em", String(pin.highlight.number), "pin-mark compare"]);
+    const className = "price-pin highlight" + (pin.highlight.favorite ? " favorite" : "") +
+      (pin.highlight.number != null ? " compared" : "") + state;
+    const title = [pin.name, formatEok(group?.marker_price_manwon), markerPyeongLabel(group),
+      ...(pin.highlight.favorite ? ["관심 단지"] : []),
+      ...(pin.highlight.number != null ? ["비교 " + pin.highlight.number] : [])].join(" · ");
+    return {className, lines, title, anchor: [58, 66], highlight: true};
+  }
   const group = markerGroup(pin.groups);
   const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
-  const change = showBadges && group?.returns?.[horizon] != null ? Number(group.returns[horizon]) : null;
+  const shownReturn = pickReturn(group?.returns, horizon);
+  const change = showBadges && shownReturn ? shownReturn.value : null;
   if (change != null) {
     const tone = changeTone(change) || "flat";
     const arrow = tone === "up" ? "▲ " : tone === "down" ? "▼ " : "";
-    lines.push(["em", `${horizonLabel(horizon)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
+    lines.push(["em", `${horizonLabel(shownReturn.months)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
   }
-  const caution = change != null && isOneYearHorizon(horizon) ? ONE_YEAR_FORECAST_CAUTION : null;
+  const caution = change != null && isOneYearHorizon(shownReturn.months) ? ONE_YEAR_FORECAST_CAUTION : null;
   return {className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
     title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]};
 }
@@ -90,7 +103,7 @@ function markerContent({className, lines}) {
 const facilityLabel = ([name, kind]) => name + " · " + kind;
 
 // The map stays mounted for the life of the page, so its position and zoom survive panel changes.
-function DistrictMap({ complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, facilities, explanation, onSelect, onViewport, onReady }) {
+function DistrictMap({ complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, facilities, explanation, highlights = [], onSelect, onViewport, onReady }) {
   const box = useRef(null);
   const canvas = useRef(null);
   const instance = useRef(null);
@@ -106,7 +119,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   // otherwise the fit is computed for a 0×0 map and opens at the widest zoom.
   const pending = useRef(null);
   const props = useRef(null);
-  props.current = {complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, onSelect, onViewport};
+  props.current = {complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, highlights, onSelect, onViewport};
 
   // Movements requested by the parent. They also update the coordinate view, which takes over on failure.
   function apply(map, next) {
@@ -185,13 +198,14 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
       if (!window.naver?.maps) return;
       const bounds = map.getBounds();
       if (!bounds) return;
-      const {complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, onViewport} = props.current;
+      const {complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, highlights, onViewport} = props.current;
       const sw = bounds.getSW(), ne = bounds.getNE(), center = map.getCenter(), zoom = map.getZoom();
       onViewport({bounds: [sw.lat(), sw.lng(), ne.lat(), ne.lng()], zoom, center: [center.lat(), center.lng()]});
       setView(previous => previous.zoom === zoom && previous.center[0] === center.lat() &&
         previous.center[1] === center.lng() ? previous : {center: [center.lat(), center.lng()], zoom});
       const inside = complexes.filter(c => bounds.hasLatLng(new maps.LatLng(c.latitude, c.longitude)));
-      const pins = mapPins(inside, districts, zoom, selectedId);
+      const marked = highlights.filter(pin => bounds.hasLatLng(new maps.LatLng(pin.latitude, pin.longitude)));
+      const pins = mapPins(inside, districts, zoom, selectedId, marked);
       const shown = new Set(pins.map(pin => pin.complex_id));
       for (const [id, entry] of markers) {
         if (!shown.has(id)) {
@@ -213,7 +227,8 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
         const position = new maps.LatLng(pin.latitude, pin.longitude);
         const marker = new maps.Marker({
           map, position, title: description.title,
-          zIndex: description.className.includes("hovered") ? 101 : id === selectedId ? 100 : 1,
+          zIndex: description.className.includes("hovered") ? 121 : id === selectedId ? 120 :
+            description.className.includes("highlight") ? 110 : 1,
           icon: {content, anchor: new maps.Point(...description.anchor)}
         });
         const entry = {marker, pin, signature};
@@ -240,7 +255,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
     };
   }, [maps, failure]);
 
-  useEffect(() => { redraw.current?.(); }, [complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon]);
+  useEffect(() => { redraw.current?.(); }, [complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, highlights]);
 
   useEffect(() => {
     if (!instance.current || !size[0] || !size[1]) return;
@@ -273,7 +288,8 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
     const [x, y] = screenPoint(latitude, longitude, view, width, height);
     return {left: x + "px", top: y + "px"};
   };
-  const pins = bounds ? mapPins(complexes.filter(c => insideBounds(c, bounds)), districts, view.zoom, selectedId) : [];
+  const pins = bounds ? mapPins(complexes.filter(c => insideBounds(c, bounds)), districts, view.zoom, selectedId,
+    highlights.filter(pin => insideBounds(pin, bounds))) : [];
   const zoomBy = step => move({center: view.center, zoom: Math.max(6, Math.min(18, view.zoom + step))});
 
   return <div ref={box} className="map-box">

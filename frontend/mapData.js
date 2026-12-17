@@ -173,8 +173,15 @@ export function stabilizeList(items, prevIds, sortFn, loading) {
 }
 
 // What the map shows at a zoom level: district names from afar, otherwise clusters and complexes.
-export function mapPins(complexes, districts, zoom, selectedId) {
-  if (zoom > DISTRICT_ZOOM) return clusterMarkers(complexes, zoom, selectedId);
+// Highlighted complexes (favorites, the comparison tray) are never clustered and are drawn last, on top.
+export function mapPins(complexes, districts, zoom, selectedId, highlights = []) {
+  if (zoom > DISTRICT_ZOOM) {
+    const marked = highlights || [];
+    if (!marked.length) return clusterMarkers(complexes, zoom, selectedId);
+    const pinned = new Set(marked.map(pin => pin.complex_id));
+    const ordinary = (complexes || []).filter(complex => !pinned.has(complex.complex_id));
+    return [...clusterMarkers(ordinary, zoom, selectedId), ...marked];
+  }
   return districts.filter(d => d.bounds).map(d => {
     const [latitude, longitude] = boundsCenter(d.bounds);
     return {complex_id: "district:" + d.name, district: d, latitude, longitude};

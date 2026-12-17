@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { EMPTY_FILTERS } from "./housingAnalysis.mjs";
 import { groupPyeongLabel } from "./display.mjs";
 
@@ -55,38 +55,32 @@ export function AccountActions({account, onAccount, onLogout, active = false}) {
   </div>;
 }
 
-export function Entry({districts, onExplore, onAccount, account, onLogout}) {
-  const [mode, setMode] = useState("start");
+// The former first-screen condition form, opened as a dialog from the top bar.
+export function ConditionsDialog({districts, onApply, onClose}) {
+  const dialog = useRef(null);
   const [value, setValue] = useState(emptyPreferences);
   const [error, setError] = useState("");
-  return <main className="entry-page">
-    <header><Brand/><AccountActions account={account} onAccount={onAccount} onLogout={onLogout}/></header>
-    <section className="entry-content">
-      {mode === "start" ? <>
-        <p className="entry-kicker">내 조건에 맞는 집을 찾는 집핏</p>
-        <h1>지금 가격부터 미래 전망까지,<br/>나에게 맞는 집을 비교하세요.</h1>
-        <p className="entry-intro">실거래로 현재를 확인하고, 알고리즘의 가격 전망과 검증 근거를 함께 살펴보세요.</p>
-        <div className="entry-value-strip" aria-label="집핏으로 비교하는 순서">
-          <span><b>01</b> 내 조건으로 후보 찾기</span><span><b>02</b> 현재 가격·미래 전망 비교</span><span><b>03</b> 근거 확인 후 저장</span>
-        </div>
-        <div className="entry-choices">
-          <button type="button" onClick={() => setMode("conditions")}><span className="entry-choice-symbol">⌕</span>
-            <strong>조건에 만족하는 집을<br/>보고 싶어요!</strong><span>예산과 면적을 정하고, 내 조건에 맞는 후보부터 찾아보세요.</span><b>조건 고르기 →</b></button>
-          <button type="button" onClick={() => onExplore(null)}><span className="entry-choice-symbol">⌖</span>
-            <strong>지역별로 자세하게<br/>보고 싶어요</strong><span>지도에서 관심 지역의 단지와 거래 내역을 살펴보세요.</span><b>지역 둘러보기 →</b></button>
-        </div><p className="entry-guest">회원가입 없이 검색·비교·가격 전망을 이용할 수 있어요.</p>
-      </> : <>
-        <button type="button" className="link-button" onClick={() => setMode("start")}>← 처음으로</button>
-        <p className="entry-kicker">조건으로 찾기</p><h1>어떤 집이면 좋을까요?</h1>
-        <p>우선 지역·예산·면적만 골라보세요. 나중에 바꿔도 괜찮아요.</p>
-        <form onSubmit={e => {e.preventDefault(); const problem = preferencesError(value); setError(problem); if (!problem) onExplore(value);}}>
-          <ConditionFields value={value} setValue={setValue} districts={districts}/>
-          {error && <p role="alert">{error}</p>}
-          <div className="entry-actions"><span>현재 제공 범위: 서울 아파트 매매</span><button className="primary-button">이 조건으로 집 찾기 →</button></div>
-        </form>
-      </>}
-    </section><footer>서울 아파트 매매 · 베타 서비스</footer>
-  </main>;
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  function submit(event) {
+    event.preventDefault();
+    const problem = preferencesError(value);
+    setError(problem);
+    if (problem) return;
+    onApply(value);
+    dialog.current?.close();
+  }
+  return <dialog ref={dialog} className="conditions-dialog" aria-labelledby="conditions-title" onClose={onClose}>
+    <div className="conditions-heading">
+      <div><p className="entry-kicker">조건으로 찾기</p><h2 id="conditions-title">어떤 집이면 좋을까요?</h2></div>
+      <button type="button" className="conditions-close" onClick={() => dialog.current.close()}>닫기</button>
+    </div>
+    <form className="conditions-body" onSubmit={submit}>
+      <p>우선 지역·예산·면적만 골라보세요. 나중에 바꿔도 괜찮아요.</p>
+      <ConditionFields value={value} setValue={setValue} districts={districts}/>
+      {error && <p role="alert">{error}</p>}
+      <div className="entry-actions"><span>현재 제공 범위: 서울 아파트 매매</span><button className="primary-button">이 조건으로 집 찾기 →</button></div>
+    </form>
+  </dialog>;
 }
 
 export function PreferenceEditor({initial, districts, busy, onSave, onSkip}) {

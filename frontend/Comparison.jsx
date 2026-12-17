@@ -6,8 +6,8 @@ import { formatPp, pastError, readReportOnce } from "./performance.mjs";
 import { readTrades } from "./staticData";
 import { facilityFields, readApi, readForecast } from "./ComplexDetail";
 import {
-  ONE_YEAR_FORECAST_CAUTION, formatChange, formatWon, groupPyeongLabel, hasOneYearForecast,
-  horizonLabel, isOneYearHorizon, targetMonth, tradePyeongLabel
+  ONE_YEAR_FORECAST_CAUTION, MEDIUM_CONFIDENCE_BADGE, formatChange, formatWon, groupPyeongLabel,
+  hasOneYearForecast, horizonLabel, isMediumConfidence, isOneYearHorizon, targetMonth, tradePyeongLabel
 } from "./display.mjs";
 
 function useComparedHome(item) {
@@ -107,7 +107,7 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
                   <dd>{prediction ? formatWon(prediction.price_manwon) : "이 기간의 예측 없음"}
                     {prediction && <small>예측 기준 대비 {formatChange(prediction.return_percent)}</small>}</dd></div></dl>
               <p className="outlook-data-note">이 면적군 유효 거래 {data.count.toLocaleString("ko-KR")}건
-                {data.forecast?.confidence_tier === "medium" && " · 최근 거래 적음, 참고용"}</p>
+                {isMediumConfidence(data.forecast) && " · " + MEDIUM_CONFIDENCE_BADGE}</p>
             </>}
           </article>;
         })}</div>

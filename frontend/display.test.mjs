@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EXCLUSIVE_BANDS, ONE_YEAR_FORECAST_CAUTION, PRICE_BANDS, PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
-  formatWon, groupPyeongLabel, hasOneYearForecast, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
-  isOneYearHorizon, markerGroup, markerPyeongLabel, oneYearCautionFor, perPyeong, pyeongBasis, schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel,
-  unitTypeLines } from "./display.mjs";
+import { EXCLUSIVE_BANDS, MEDIUM_CONFIDENCE_BADGE, MEDIUM_CONFIDENCE_NOTE, ONE_YEAR_FORECAST_CAUTION, PRICE_BANDS,
+  PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok, formatWon, groupPyeongLabel,
+  hasOneYearForecast, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
+  isMediumConfidence, isOneYearHorizon, markerGroup, markerPyeongLabel, oneYearCautionFor, perPyeong, pickReturn, pyeongBasis,
+  schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel, unitTypeLines } from "./display.mjs";
 
 const confirmed = (low, high = low) => ({pyeong_min: low, pyeong_max: high});
 
@@ -192,4 +193,23 @@ test("one-year forecast caution appears only when a 12-month forecast is present
   assert.equal(oneYearCautionFor({months: 6, price_manwon: 145000}), null);
   assert.equal(oneYearCautionFor(null), null);
   assert.equal(oneYearCautionFor(undefined), null);
+});
+
+test("low-trade notices use the approved factual wording", () => {
+  assert.equal(MEDIUM_CONFIDENCE_BADGE, "최근 1년 거래 2건 · 3개월 예측만 제공");
+  assert.equal(MEDIUM_CONFIDENCE_NOTE, "거래가 적어 6개월·1년 예측은 제공하지 않습니다.");
+  assert.equal(isMediumConfidence({confidence_tier: "medium"}), true);
+  assert.deepEqual([null, undefined, {}, {confidence_tier: "high"}, {confidence_tier: null}].map(isMediumConfidence),
+    [false, false, false, false, false]);
+});
+
+test("a missing selected horizon falls back to the longest available period for display", () => {
+  assert.deepEqual(pickReturn({3: 2.1, 6: 3.4, 12: 5}, 6), {months: 6, value: 3.4});
+  assert.deepEqual(pickReturn({3: 2.1}, 6), {months: 3, value: 2.1});
+  assert.deepEqual(pickReturn({"3": 2.1, "6": null}, "6"), {months: 3, value: 2.1});
+  assert.deepEqual(pickReturn({3: 1, 6: null, 12: 4}, 6), {months: 12, value: 4});
+  assert.deepEqual(pickReturn({3: 0, 6: null}, 6), {months: 3, value: 0});
+  assert.equal(pickReturn({}, 6), null);
+  assert.equal(pickReturn(null, 6), null);
+  assert.equal(pickReturn({3: null, 6: "x"}, 6), null);
 });

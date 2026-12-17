@@ -342,6 +342,19 @@ test("from afar the map shows districts by name instead of complexes", () => {
   assert.deepEqual(mapPins(points, districts, 12), points);
 });
 
+test("highlighted complexes stay out of clusters and are drawn as their own pins on top", () => {
+  const points = [0, 1, 2].map(i => ({complex_id: String(i), latitude: 37.55, longitude: 127.1}));
+  const mark = {...points[1], highlight: {favorite: true, number: null}};
+  const pins = mapPins(points, districts, 13, undefined, [mark]);
+  assert.deepEqual(pins.map(p => p.highlight ? "mark:" + p.complex_id : "cluster:" + p.count), ["cluster:2", "mark:1"]);
+  assert.equal(mapPins(points, districts, 13)[0].count, 3);
+  // A highlighted pin also shows when its complex is not in the filtered complexes list, and is never clustered.
+  const extra = {...points[0], complex_id: "9", highlight: {favorite: false, number: 1}};
+  assert.deepEqual(mapPins([], districts, 13, undefined, [extra]), [extra]);
+  // Far away the map still shows district bubbles, not individual highlights.
+  assert.deepEqual(mapPins(points, districts, 11, undefined, [mark]).map(p => p.district.name), ["광진구", "강서구"]);
+});
+
 test("while districts are still loading, existing rows keep their order and new rows append behind", () => {
   const byCount = list => [...list].sort((a, b) => b.count - a.count);
   const items = [{complex_id: "prime", count: 50}, {complex_id: "eunma", count: 500}, {complex_id: "new2", count: 100}];
