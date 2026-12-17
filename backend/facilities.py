@@ -16,8 +16,10 @@ import math
 import os
 from pathlib import Path
 import re
+import time
 import unicodedata
-from urllib.parse import urlencode
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 import numpy as np
@@ -27,8 +29,8 @@ ROOT = Path(__file__).resolve().parent
 SEED = ROOT / "facilities_seed"
 KST = timezone(timedelta(hours=9))
 LOCK = 1121507  # One replacement of the catalogs or of complex_facilities at a time.
-SOURCES = ("apartments", "stations", "schools")
 NEARBY_SOURCES = ("marts", "hospitals", "parks", "academies")
+SOURCES = ("apartments", "stations", "schools", "marts", "hospitals", "parks", "academies")
 CATALOGS = {
     "apartments": ("facility_apartments", ("gu", "dong", "name", "latitude", "longitude", "households", "parking")),
     "stations": ("facility_stations", ("seq", "name", "lines", "latitude", "longitude")),
@@ -42,13 +44,37 @@ NEARBY_CATALOGS = {
 }
 ALL_CATALOGS = {**CATALOGS, **NEARBY_CATALOGS}
 ANCHORS = ("facility_school_anchors", ("name", "level", "address", "latitude", "longitude"))
-KEYS = {"apartments": "SEOUL_DATA_API_KEY", "stations": "TDATA_SUBWAY_API_KEY", "schools": "NEIS_API_KEY"}
+KEYS = {"apartments": "SEOUL_DATA_API_KEY", "stations": "TDATA_SUBWAY_API_KEY", "schools": "NEIS_API_KEY",
+        "marts": "SEOUL_DATA_API_KEY", "hospitals": "SEOUL_DATA_API_KEY", "parks": "SEOUL_DATA_API_KEY",
+        "academies": "NEIS_API_KEY"}
 LEVELS = ("초등학교", "중학교", "고등학교")
 # Same-name station rows this close are one transfer station (서울역's platforms span 510 m); 신촌's
 # 2호선 and 경의중앙선 stations, 715 m apart, have no transfer and stay separate.
 TRANSFER_METRES = 600
 EARTH = 6371008.8
 RADIANS = math.pi / 180
+NAVER_URL = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode"
+GEOCODE_INTERVAL_SEC = 0.205
+
+# Living-facility selection, copied from jipfit-model-lab/scripts/X8_amenity/build_x8_amenity.py
+# (prepare_marts, prepare_hospitals, prepare_parks, prepare_academies).
+SSM_OR_NON_MART_EXCLUDE = re.compile(
+    r"익스프레스|에브리데이|노브랜드|GS\s*THE\s*FRESH|지에스더프레시|하이마트|"
+    r"영풍문고|세운상가|미소종합유통|현대화유통기업|건강백화점",
+    re.IGNORECASE,
+)
+MART_DEPT_BRAND_INCLUDE = re.compile(
+    r"이마트|트레이더스|홈플러스|롯데마트|코스트코|하나로마트|농협유통|킴스클럽|"
+    r"롯데백화점|롯데쇼핑.*관악점|신세계백화점|\(주\)신세계\s*타임스퀘어점|하우스오브신세계|"
+    r"현대백화점|THE\s*HYUNDAI\s*SEOUL|갤러리아백화점|아이파크.*백화점|엔씨백화점|NC구로점|NC백화점|"
+    r"뉴코아백화점|이랜드리테일\s*(?:강남점|강서점)|행복한백화점|건영옴니백화점",
+    re.IGNORECASE,
+)
+ROAD_BLDG_RE = re.compile(
+    r"^((?:서울특별시|경기도|인천광역시)\s+\S+(?:시\s+\S+구|시|구|군)\s+\S+(?:대로|로|길)\s*(?:지하\s*)?\d+(?:-\d+)?)\b"
+)
+PARK_AREA_RE = re.compile(r"([\d,]+(?:\.\d+)?)\s*(?:㎡|㎥|m²|m2|제곱미터)")
+_last_geocode_at = 0.0
 
 
 def distance(lat, lon, y, x):
@@ -205,13 +231,187 @@ def compute_nearby(complexes, catalog, exclusions=None):
     return result
 
 
-def _request(url, fields=None, referer=None):
-    headers = {"User-Agent": "Jipfit/1.0"}
+def _request(url, fields=None, referer=None, headers=None, timeout=40):
+    merged = {"User-Agent": "Jipfit/1.0"}
     if referer:
-        headers["Referer"] = referer
-    request = Request(url, data=urlencode(fields).encode() if fields else None, headers=headers)
-    with urlopen(request, timeout=40) as response:
+        merged["Referer"] = referer
+    if headers:
+        merged.update(headers)
+    request = Request(url, data=urlencode(fields).encode() if fields else None, headers=merged)
+    with urlopen(request, timeout=timeout) as response:
         return response.read()
+
+
+def normalize_query_address(addr, gu_hint=""):
+    """Normalize a Korean road/lot address for Naver Geocoding, as the X8 prepare_* helpers do."""
+    s = str(addr or "").strip()
+    if not s or s == "호":
+        return ""
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = s.split("(")[0].split(",")[0]
+    s = re.sub(r"-0\b", "", s)
+    s = re.sub(r"(\d+)\s*번지\s*(\d+)\s*호", r"\1-\2", s)
+    s = re.sub(r"(\d+)\s*번지", r"\1", s)
+    s = re.sub(r"\b(\d+)\s*호\b", r"\1", s)
+    s = " ".join(s.split())
+    s = re.sub(r"^서울시\s+", "서울특별시 ", s)
+    s = re.sub(r"^서울\s+", "서울특별시 ", s)
+    # Collapse accidental space between road stem and N길 (e.g. '화곡로 13길' -> '화곡로13길')
+    s = re.sub(r"(\S+(?:대로|로))\s+(\d+[가-하]?길)\b", r"\1\2", s)
+
+    if gu_hint:
+        has_gu = bool(re.search(r"\S+구\b", s))
+        if s.startswith("서울특별시 ") and not has_gu:
+            s = s.replace("서울특별시 ", f"서울특별시 {gu_hint} ", 1)
+        elif not s.startswith(("서울", "경기", "인천")) and not has_gu:
+            s = f"서울특별시 {gu_hint} {s}"
+        elif not s.startswith(("서울", "경기", "인천")) and has_gu:
+            s = f"서울특별시 {s}"
+
+    m = ROAD_BLDG_RE.match(s)
+    if m:
+        return " ".join(m.group(1).split())
+    return s
+
+
+def _mart_kind(name, biz_type):
+    """The two kinds shown for a large store: a department store or a hypermarket."""
+    if biz_type == "백화점" or "백화점" in name or "이랜드리테일" in name:
+        return "백화점"
+    return "대형마트"
+
+
+def _park_area(value):
+    match = PARK_AREA_RE.search(str(value or "").replace(" ", ""))
+    if not match:
+        return None
+    return float(match.group(1).replace(",", ""))
+
+
+def _naver_geocode(address, key_id, key_secret):
+    """The building/lot point Naver Geocoding returns for one address, or None when unresolved."""
+    global _last_geocode_at
+    now = time.monotonic()
+    if _last_geocode_at and now - _last_geocode_at < GEOCODE_INTERVAL_SEC:
+        time.sleep(GEOCODE_INTERVAL_SEC - (now - _last_geocode_at))
+    _last_geocode_at = time.monotonic()
+    url = f"{NAVER_URL}?{urlencode({'query': address})}"
+    headers = {
+        "X-NCP-APIGW-API-KEY-ID": key_id,
+        "X-NCP-APIGW-API-KEY": key_secret,
+        "Accept": "application/json",
+    }
+    try:
+        payload = json.loads(_request(url, headers=headers, timeout=20))
+    except HTTPError as exc:
+        if exc.code in (400, 404, 422):
+            return None
+        raise
+    if not isinstance(payload, dict) or payload.get("status") != "OK":
+        return None
+    for candidate in payload.get("addresses") or []:
+        elements = {kind: (element.get("longName") or "").strip()
+                    for element in (candidate.get("addressElements") or [])
+                    for kind in (element.get("types") or [])}
+        # Reject administrative-area-only centroid fallbacks; require a building or lot number.
+        if not (elements.get("BUILDING_NUMBER") or elements.get("LAND_NUMBER")):
+            continue
+        try:
+            lat, lon = float(candidate["y"]), float(candidate["x"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if valid(lat, lon):
+            return lat, lon
+    return None
+
+
+def _checked_month(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return f"{value:%Y-%m}"
+    return str(value)[:7]
+
+
+def geocode_addresses(db, addresses, today, *, dry_run=False, state=None):
+    """Resolve normalized addresses with the facility_geocode cache, then Naver for new or retried ones.
+
+    Successful cache rows are reused without an API call. A failed row is skipped for the rest of its
+    checked month (the facility is left out that month) and tried again in a later month. New attempts
+    are written to facility_geocode unless dry_run. state keeps one refresh's lookups in memory.
+    """
+    state = state if state is not None else {}
+    cache = state.setdefault("cache", {})
+    requested = list(dict.fromkeys(str(address).strip() for address in addresses if str(address or "").strip()))
+    missing = [address for address in requested if address not in cache]
+    if missing:
+        rows = db.execute(
+            "SELECT address, latitude, longitude, status, checked_at FROM facility_geocode "
+            "WHERE address = ANY(%s)", (missing,)).fetchall()
+        for row in rows:
+            if isinstance(row, dict):
+                address, lat, lon, status, checked = (
+                    row["address"], row["latitude"], row["longitude"], row["status"], row["checked_at"])
+            else:
+                address, lat, lon, status, checked = row
+            cache[address] = (status, lat, lon, _checked_month(checked))
+        for address in missing:
+            cache.setdefault(address, None)
+
+    month = f"{today:%Y-%m}"
+    resolved, pending = {}, []
+    for address in requested:
+        entry = cache.get(address)
+        if entry is not None:
+            status, lat, lon, checked = entry
+            if status == "ok" and valid(lat, lon):
+                resolved[address] = (float(lat), float(lon))
+                continue
+            if status == "failed" and checked == month:
+                continue
+        pending.append(address)
+    if not pending:
+        return resolved
+
+    key_id = (os.environ.get("NAVER_MAPS_API_KEY_ID") or "").strip()
+    key_secret = (os.environ.get("NAVER_MAPS_API_KEY") or "").strip()
+    if not (key_id and key_secret):
+        if not state.get("geocode_skip_reported"):
+            print("Facilities geocoding skipped (Naver credentials not configured)", flush=True)
+            state["geocode_skip_reported"] = True
+        return resolved
+    checked_at = datetime(today.year, today.month, today.day, 12, tzinfo=KST)
+    updates = []
+    for address in pending:
+        point = _naver_geocode(address, key_id, key_secret)
+        if point:
+            resolved[address] = point
+            updates.append((address, point[0], point[1], "ok", checked_at))
+            cache[address] = ("ok", point[0], point[1], month)
+        else:
+            updates.append((address, None, None, "failed", checked_at))
+            cache[address] = ("failed", None, None, month)
+    if updates and not dry_run:
+        with db.transaction():
+            with db.cursor() as cur:
+                cur.executemany("""
+                    INSERT INTO facility_geocode(address, latitude, longitude, status, checked_at)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (address) DO UPDATE SET latitude = EXCLUDED.latitude,
+                        longitude = EXCLUDED.longitude, status = EXCLUDED.status, checked_at = EXCLUDED.checked_at
+                """, updates)
+    return resolved
+
+
+def _address_resolver(today, *, dry_run=False):
+    """A geocode(addresses) callable for the new-source fetch helpers, with one refresh-wide lookup state."""
+    state = {}
+
+    def resolve(addresses):
+        with psycopg.connect(connect_timeout=8) as db:
+            return geocode_addresses(db, addresses, today, dry_run=dry_run, state=state)
+
+    return resolve
 
 
 def _coordinates(lat, lon):
@@ -407,6 +607,180 @@ def fetch_schools(key, anchors):
     return "나이스 서울 학교 명부 · 기존 도로명주소 일치 좌표", rows
 
 
+def _localdata_rows(key, service):
+    """All rows of one Seoul open-data service (LOCALDATA_*), 1,000 rows per call."""
+    encoded = quote(key, safe="")
+    rows, start, total = [], 1, None
+    while True:
+        end = start + 999
+        url = f"http://openapi.seoul.go.kr:8088/{encoded}/json/{service}/{start}/{end}/"
+        data = json.loads(_request(url))
+        body = data.get(service) if isinstance(data, dict) else None
+        if not isinstance(body, dict) or "row" not in body:
+            raise ValueError(f"unexpected {service} response")
+        if total is None:
+            total = int(body.get("list_total_count") or 0)
+        part = body.get("row") or []
+        if isinstance(part, dict):
+            part = [part]
+        rows.extend(part)
+        if not part or start + len(part) - 1 >= total:
+            break
+        start += len(part)
+        if start > 100000:
+            raise ValueError(f"{service} pagination stalled")
+    return rows
+
+
+def fetch_marts(key, geocode=None):
+    """(source label, rows) of open 대형마트·백화점 from LOCALDATA_082501, X8 prepare_marts rules.
+
+    geocode(addresses) maps normalized addresses to (lat, lon); a facility whose addresses do not
+    resolve is left out of this month's rows.
+    """
+    raw = _localdata_rows(key, "LOCALDATA_082501")
+    selected = []
+    for r in raw:
+        if r.get("SALS_STTS_CD") != "01" or r.get("DTL_SALS_STTS_NM") == "영업개시전":
+            continue
+        if r.get("STOR_SE_NM") == "준대규모점포":
+            continue
+        name = str(r.get("BPLC_NM") or "").strip()
+        if SSM_OR_NON_MART_EXCLUDE.search(name):
+            continue
+        biz = str(r.get("BZSTAT_SE_NM") or "").strip()
+        store = str(r.get("STOR_SE_NM") or "").strip()
+        if (store == "대규모점포" and biz in ("대형마트", "백화점")) or (
+                biz != "전문점" and MART_DEPT_BRAND_INCLUDE.search(name)):
+            selected.append((r, normalize_query_address(r.get("ROAD_NM_ADDR")),
+                             normalize_query_address(r.get("LOTNO_ADDR"))))
+    points = {}
+    if geocode:
+        points.update(geocode(list(dict.fromkeys(qr for _, qr, _ in selected if qr))) or {})
+        fallbacks = [ql for _, qr, ql in selected if (not qr or qr not in points) and ql]
+        if fallbacks:
+            points.update(geocode(list(dict.fromkeys(fallbacks))) or {})
+    rows = []
+    for r, qr, ql in selected:
+        point = points.get(qr) if qr else None
+        if point is None and ql:
+            point = points.get(ql)
+        if point is None:
+            continue
+        biz = str(r.get("BZSTAT_SE_NM") or "").strip()
+        name = str(r.get("BPLC_NM") or "").strip()
+        rows.append([name, _mart_kind(name, biz), qr or ql, float(point[0]), float(point[1])])
+    return "서울 열린데이터광장 대규모점포 인허가 LOCALDATA_082501", rows
+
+
+def fetch_hospitals(key, geocode=None):
+    """(source label, rows) of open 종합병원 from LOCALDATA_010101, X8 prepare_hospitals rules."""
+    raw = _localdata_rows(key, "LOCALDATA_010101")
+    selected = [(r, normalize_query_address(r.get("RDNWHLADDR")),
+                 normalize_query_address(r.get("SITEWHLADDR")))
+                for r in raw if r.get("TRDSTATEGBN") == "01" and r.get("UPTAENM") == "종합병원"]
+    points = {}
+    if geocode:
+        points.update(geocode(list(dict.fromkeys(qr for _, qr, _ in selected if qr))) or {})
+        fallbacks = [ql for _, qr, ql in selected if (not qr or qr not in points) and ql]
+        if fallbacks:
+            points.update(geocode(list(dict.fromkeys(fallbacks))) or {})
+    rows = []
+    for r, qr, ql in selected:
+        point = points.get(qr) if qr else None
+        if point is None and ql:
+            point = points.get(ql)
+        if point is None:
+            continue
+        rows.append([str(r.get("BPLCNM") or "").strip(), qr or ql,
+                     float(point[0]), float(point[1])])
+    return "서울 열린데이터광장 병원 인허가 LOCALDATA_010101", rows
+
+
+def fetch_parks(key, geocode=None):
+    """(source label, rows) of Seoul major parks from SearchParkInfoService, X8 prepare_parks rules.
+
+    Only the Seoul major park source is fetched monthly. The nationwide standard dataset stays in the
+    bundled seed (the fixed prefix of parks.json), and refresh_sources joins the two.
+    """
+    encoded = quote(key, safe="")
+    data = json.loads(_request(
+        f"http://openapi.seoul.go.kr:8088/{encoded}/json/SearchParkInfoService/1/500/"))
+    body = data.get("SearchParkInfoService") if isinstance(data, dict) else None
+    if not isinstance(body, dict):
+        raise ValueError("unexpected SearchParkInfoService response")
+    records = body.get("row") or []
+    if isinstance(records, dict):
+        records = [records]
+    rows, missing = [], []
+    for r in records:
+        area = _park_area(r.get("AREA"))
+        if area is None:
+            continue
+        if area < 10000.0:
+            continue
+        point = _coordinates(r.get("YCRD"), r.get("XCRD"))
+        if point is not None:
+            rows.append([str(r.get("PARK_NM") or "").strip(), area, point[0], point[1]])
+        else:
+            query = normalize_query_address(r.get("PARK_ADDR"), str(r.get("RGN") or ""))
+            missing.append((r, area, query))
+    if missing and geocode:
+        points = geocode(list(dict.fromkeys(query for _, _, query in missing if query))) or {}
+        for r, area, query in missing:
+            point = points.get(query)
+            if point is not None:
+                rows.append([str(r.get("PARK_NM") or "").strip(), area, float(point[0]), float(point[1])])
+    return "서울시 주요 공원 SearchParkInfoService (표준데이터는 씨앗 유지)", rows
+
+
+def fetch_academies(key, geocode=None):
+    """(source label, rows) of Seoul academies from NEIS acaInsTiInfo, X8 prepare_academies rules.
+
+    Names are not kept: rows are [address, latitude, longitude] only.
+    """
+    url = "https://open.neis.go.kr/hub/acaInsTiInfo?"
+    raw, page, processed = [], 1, 0
+    while True:
+        data = json.loads(_request(url + urlencode(
+            {"KEY": key, "Type": "json", "ATPT_OFCDC_SC_CODE": "B10", "pIndex": page, "pSize": 1000})))
+        result = data["acaInsTiInfo"]
+        total = int(result[0]["head"][0]["list_total_count"])
+        records = result[1].get("row") or []
+        raw.extend(records)
+        processed += len(records)
+        if processed >= total:
+            break
+        if not records or processed > total:
+            raise ValueError("incomplete academy catalog")
+        page += 1
+    selected = [r for r in raw
+                if r.get("ACA_INSTI_SC_NM") == "학원" and r.get("REG_STTUS_NM") == "개원"
+                and r.get("REALM_SC_NM") == "입시.검정 및 보습"]
+    items = []
+    for r in selected:
+        raw_address = str(r.get("FA_RDNMA") or "").strip()
+        gu = str(r.get("ADMST_ZONE_NM") or "").strip()
+        primary = normalize_query_address(raw_address, gu)
+        fallback = " ".join(re.sub(r"\([^)]*\)", " ", raw_address).split(",")[0].split())
+        items.append((primary, fallback))
+    points = {}
+    if geocode:
+        points.update(geocode(list(dict.fromkeys(q1 for q1, _ in items if q1))) or {})
+        fallbacks = [q2 for q1, q2 in items if (not q1 or q1 not in points) and q2 and q2 != q1]
+        if fallbacks:
+            points.update(geocode(list(dict.fromkeys(fallbacks))) or {})
+    rows = []
+    for q1, q2 in items:
+        point = points.get(q1) if q1 else None
+        if point is None and q2 and q2 != q1:
+            point = points.get(q2)
+        if point is None:
+            continue
+        rows.append([q1 or q2, float(point[0]), float(point[1])])
+    return "나이스 학원교습소정보 acaInsTiInfo", rows
+
+
 def _lock(db):
     db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
 
@@ -442,6 +816,13 @@ def _seed(name):
     return json.loads((SEED / f"{name}.json").read_text(encoding="utf-8"))
 
 
+def standard_park_rows():
+    """The fixed standard-dataset prefix of the bundled park seed, kept every month."""
+    document = _seed("parks")
+    fixed = int(document.get("fixed_rows", 0))
+    return [list(row) for row in document["rows"][:fixed]]
+
+
 def ensure_facilities(db, *, compute=True):
     """Load the bundled snapshot into empty catalog tables, then compute complex_facilities if it is empty.
 
@@ -451,7 +832,7 @@ def ensure_facilities(db, *, compute=True):
     """
     with db.transaction():
         _lock(db)
-        for source in (*SOURCES, *NEARBY_SOURCES):
+        for source in SOURCES:
             if not _row_count(db, ALL_CATALOGS[source][0]):
                 document = _seed(source)
                 _replace_catalog(db, source, document["rows"], document["source"], None)
@@ -459,6 +840,11 @@ def ensure_facilities(db, *, compute=True):
         table, columns = ANCHORS
         if not _row_count(db, table):
             _insert(db, table, columns, [tuple(row) for row in _seed("school-anchors")])
+        if not _row_count(db, "facility_geocode"):
+            document = _seed("geocode")
+            _insert(db, "facility_geocode", ("address", "latitude", "longitude", "status", "checked_at"),
+                    [tuple(row) for row in document["rows"]])
+            print(f"Facilities seed geocode: {len(document['rows']):,}", flush=True)
         computed = _row_count(db, "complex_facilities")
     if compute and not computed:
         sync_complex_facilities(db)
@@ -534,8 +920,19 @@ def refresh_sources(today, *, dry_run=False):
                 label, rows = fetch_apartments(key)
             elif source == "stations":
                 label, rows = fetch_stations(key)
-            else:
+            elif source == "schools":
                 label, rows = fetch_schools(key, anchors)
+            else:
+                resolve = _address_resolver(today, dry_run=dry_run)
+                if source == "marts":
+                    label, rows = fetch_marts(key, resolve)
+                elif source == "hospitals":
+                    label, rows = fetch_hospitals(key, resolve)
+                elif source == "parks":
+                    label, rows = fetch_parks(key, resolve)
+                    rows = standard_park_rows() + rows
+                else:
+                    label, rows = fetch_academies(key, resolve)
             with psycopg.connect(connect_timeout=8) as db:
                 if not dry_run:
                     _lock(db)

@@ -11,6 +11,7 @@ updater가 공공자료를 DB에 갱신하고, 화면은 `/api/facilities`로 �
 | 종합병원 | `hospitals.json` 59건. 서울 열린데이터광장 병원 인허가 `LOCALDATA_010101` 중 영업/정상 종합병원을 X8 `prepare_hospitals` 규칙으로 고른 뒤 지오코딩한 주소·좌표다. |
 | 공원(1만㎡ 이상) | `parks.json` 413건. 공공데이터포털 전국도시공원정보표준데이터(15012890, 서울)와 서울시 주요 공원 `SearchParkInfoService`를 X8 `prepare_parks` 규칙으로 고른 원자료 좌표·면적이다. |
 | 학원 | `academies.json` 8,469건. 나이스 학원교습소정보 중 서울·개원·입시·검정 및 보습을 X8 `prepare_academies` 규칙으로 골라 지오코딩한 주소·좌표다. 학원명은 저장하지 않는다. |
+| 지오코딩 캐시 | `geocode.json` 5,241건(X8 2026-12-17 캐시, 성공 5,171·실패 70). `facility_geocode`가 비었을 때 적재한다. |
 
 세대당 주차대수는 총주차대수 ÷ 세대수다. 법정동과 정규화한 단지명이 같고 좌표 차이가 350 m 이내인 일대일 후보만 연결한다. 거리 지표는 자료에 포함된 시설과 단지 좌표 사이의 직선거리다. 거리가 같으면 원자료에서 먼저 나온 시설을 고른다.
 
@@ -28,7 +29,9 @@ updater가 공공자료를 DB에 갱신하고, 화면은 `/api/facilities`로 �
 
 - 키는 `.env`의 `SEOUL_DATA_API_KEY`(공동주택 세대수·주차), `TDATA_SUBWAY_API_KEY`(역), `NEIS_API_KEY`(학교)다.
 - 키가 없으면 그 출처는 저장된 자료를 유지한다. 요청이 실패하거나 받은 행이 저장된 행의 70% 미만이어도 유지하고, 월간 재시도에서 다시 받는다.
-- 마트·병원·공원·학원은 이번 단계에서 시드와 DB 계산으로 옮겼고, 월간 공공자료 수집은 다음 단계에서 연결한다.
+- 마트·병원·공원·학원은 `facility_marts`·`facility_hospitals`·`facility_parks`·`facility_academies`에 매달 갱신한다. 키는 `SEOUL_DATA_API_KEY`(마트·병원·공원)와 `NEIS_API_KEY`(학원), 주소 지오코딩은 `NAVER_MAPS_API_KEY_ID`·`NAVER_MAPS_API_KEY`다.
+- 마트·병원·학원 주소는 `facility_geocode` 캐시를 먼저 보고 새 주소만 네이버 지오코딩으로 조회한다. 실패한 주소는 그 달에는 그 시설을 빼고 다음 달에 다시 시도한다.
+- 공원은 서울시 주요 공원(`SearchParkInfoService`)만 매달 받는다. `parks.json`의 앞 `fixed_rows` 293행(전국도시공원 표준데이터 서울·1만㎡ 이상)은 씨앗 그대로 두고, 뒤 120행(서울 주요 공원)만 갱신해 합친다. 1만㎡ 미만과 좌표를 얻지 못한 공원은 제외한다.
 
 바로 갱신할 때는 먼저 반영 없이 받은 행 수만 확인한다.
 

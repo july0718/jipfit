@@ -31,6 +31,8 @@ NEARBY_CATALOG = {
     "parks": [["공원", 10000.0, 37.5, 127.1]],
     "academies": [["서울특별시 광진구 구의동 1", 37.5, 127.1]],
 }
+GEOCODE_ROW = {"address": "서울특별시 광진구 구의동 1", "latitude": 37.5, "longitude": 127.1,
+               "status": "ok", "checked_at": "2026-12-17T00:00:00+09:00"}
 
 
 def other(number, **changes):
@@ -101,6 +103,10 @@ class FacilityDB:
         if q == "SELECT 1 FROM facility_sources WHERE source = %s AND refreshed_month = %s":
             return Rows((1,) for row in self.tables["facility_sources"]
                         if (row["source"], row["refreshed_month"]) == params)
+        if q == ("SELECT address, latitude, longitude, status, checked_at FROM facility_geocode "
+                 "WHERE address = ANY(%s)"):
+            wanted = set(params[0])
+            return Rows(dict(row) for row in self.tables["facility_geocode"] if row["address"] in wanted)
         if q.startswith("INSERT INTO facility_sources("):
             row = dict(zip(("source", "label", "row_count", "refreshed_month"), params))
             self.tables["facility_sources"] = [
@@ -121,10 +127,15 @@ class FacilityDB:
         q = " ".join(sql.split())
         found = re.match(r"INSERT INTO (\w+) ?\(([^)]*)\) VALUES", q)
         columns = found[2].split(", ")
+        table = found[1]
         for row in rows:
             check_placeholders(sql, row)
             self.log.append((q, row))
-            self.tables[found[1]].append(dict(zip(columns, row, strict=True)))
+            item = dict(zip(columns, row, strict=True))
+            if table == "facility_geocode" and "ON CONFLICT (address) DO UPDATE" in q:
+                self.tables[table] = [r for r in self.tables[table] if r["address"] != item["address"]] + [item]
+            else:
+                self.tables[table].append(item)
 
 
 def stored(source, *rows, month=None, label=None):
@@ -136,8 +147,9 @@ def stored(source, *rows, month=None, label=None):
                                   "refreshed_month": month}]}
 
 
-def catalog_db(catalog=CATALOG, homes=(HOME,), nearby=NEARBY_CATALOG, **extra):
-    tables = {"facility_sources": [], "complexes": [dict(home) for home in homes]}
+def catalog_db(catalog=CATALOG, homes=(HOME,), nearby=NEARBY_CATALOG, geocode=(GEOCODE_ROW,), **extra):
+    tables = {"facility_sources": [], "complexes": [dict(home) for home in homes],
+              "facility_geocode": [dict(row) for row in geocode]}
     for source, rows in {**catalog, **nearby}.items():
         part = stored(source, *rows)
         tables["facility_sources"] += part.pop("facility_sources")
@@ -214,6 +226,10 @@ class SeedTests(unittest.TestCase):
                 json.dumps({"source": f"{source} 사본", "rows": rows}, ensure_ascii=False), encoding="utf-8")
         (root / "school-anchors.json").write_text(
             json.dumps([["S", "초등학교", "도로 1", 37.501, 127.1]], ensure_ascii=False), encoding="utf-8")
+        (root / "geocode.json").write_text(
+            json.dumps({"source": "geocode 사본", "rows": [[
+                "서울특별시 광진구 구의동 1", 37.5, 127.1, "ok", "2026-12-17T00:00:00+09:00"]]},
+                ensure_ascii=False), encoding="utf-8")
         return patch.object(facilities, "SEED", root)
 
     def test_empty_tables_take_the_snapshot_in_file_order_and_are_computed_once(self):
@@ -280,6 +296,14 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(len(db.tables["facility_school_anchors"]), 1317)
         self.assertEqual([r["seq"] for r in db.tables["facility_schools"]], list(range(1317)))
         self.assertEqual([r["seq"] for r in db.tables["facility_academies"]], list(range(8469)))
+        self.assertEqual(len(db.tables["facility_geocode"]), 5241)
+        self.assertEqual(sum(r["status"] == "ok" for r in db.tables["facility_geocode"]), 5171)
+
+    def test_the_park_seed_keeps_the_standard_prefix_fixed_and_the_major_rows_last(self):
+        document = json.loads((ROOT / "facilities_seed" / "parks.json").read_text(encoding="utf-8"))
+        self.assertEqual((document["fixed_rows"], len(document["rows"])), (293, 413))
+        self.assertEqual(facilities.standard_park_rows(), document["rows"][:293])
+        self.assertEqual(document["rows"][293][0], "남산공원")
 
     def test_a_failed_seed_is_reported_by_type_and_the_updater_goes_on(self):
         with patch.object(refresh.psycopg, "connect", return_value=FacilityDB()), \
@@ -365,14 +389,19 @@ class SyncTests(unittest.TestCase):
 
 class RefreshSourceTests(unittest.TestCase):
     NEW = {"apartments": [APT, APT], "stations": [["B", "2호선", 37.5, 127.1], ["C", "3호선", 37.6, 127.1]],
-           "schools": [["T", "중학교", "도로 2", 37.5, 127.1]]}
+           "schools": [["T", "중학교", "도로 2", 37.5, 127.1]],
+           "marts": [["새마트", "대형마트", "서울특별시 광진구 구의동 1", 37.5, 127.1]],
+           "hospitals": [["새병원", "서울특별시 광진구 구의동 1", 37.5, 127.1]],
+           "parks": [["새공원", 15000.0, 37.5, 127.1]],
+           "academies": [["서울특별시 광진구 구의동 1", 37.5, 127.1]]}
 
     def setUp(self):
         self.db = catalog_db(facility_school_anchors=[
             {"name": "S", "level": "초등학교", "address": "도로 1", "latitude": 37.501, "longitude": 127.1}])
         self.fetched, self.anchors = [], None
 
-    def run_refresh(self, *, keys=("SEOUL_DATA_API_KEY", "TDATA_SUBWAY_API_KEY", "NEIS_API_KEY"), fail=(), rows=None, **options):
+    def run_refresh(self, *, keys=("SEOUL_DATA_API_KEY", "TDATA_SUBWAY_API_KEY", "NEIS_API_KEY"), fail=(), rows=None,
+                    fixed_parks=(), **options):
         rows = {**self.NEW, **(rows or {})}
 
         def fetcher(source):
@@ -391,6 +420,11 @@ class RefreshSourceTests(unittest.TestCase):
              patch.object(facilities, "fetch_apartments", fetcher("apartments")), \
              patch.object(facilities, "fetch_stations", fetcher("stations")), \
              patch.object(facilities, "fetch_schools", fetcher("schools")), \
+             patch.object(facilities, "fetch_marts", fetcher("marts")), \
+             patch.object(facilities, "fetch_hospitals", fetcher("hospitals")), \
+             patch.object(facilities, "fetch_parks", fetcher("parks")), \
+             patch.object(facilities, "fetch_academies", fetcher("academies")), \
+             patch.object(facilities, "standard_park_rows", return_value=list(fixed_parks)), \
              patch.object(facilities, "sync_complex_facilities") as sync:
             failed = facilities.refresh_sources(TODAY, **options)
         output = "\n".join(str(c.args[0]) for c in printed.call_args_list)
@@ -407,7 +441,11 @@ class RefreshSourceTests(unittest.TestCase):
         self.assertEqual(self.sources(), {
             "apartments": ("apartments 출처 · 조회 2026-12-01", 2, "2026-12"),
             "stations": ("stations 출처 · 조회 2026-12-01", 2, "2026-12"),
-            "schools": ("schools 출처 · 조회 2026-12-01", 1, "2026-12")})
+            "schools": ("schools 출처 · 조회 2026-12-01", 1, "2026-12"),
+            "marts": ("marts 출처 · 조회 2026-12-01", 1, "2026-12"),
+            "hospitals": ("hospitals 출처 · 조회 2026-12-01", 1, "2026-12"),
+            "parks": ("parks 출처 · 조회 2026-12-01", 1, "2026-12"),
+            "academies": ("academies 출처 · 조회 2026-12-01", 1, "2026-12")})
         self.assertEqual([(r["seq"], r["name"]) for r in self.db.tables["facility_stations"]], [(0, "B"), (1, "C")])
         self.assertEqual(self.anchors, [["S", "초등학교", "도로 1", 37.501, 127.1]])
         sync.assert_called_once_with(self.db)
@@ -423,17 +461,18 @@ class RefreshSourceTests(unittest.TestCase):
         for row in self.db.tables["facility_sources"]:
             row["refreshed_month"] = "2026-11"
         self.run_refresh()
-        self.assertEqual(self.fetched, ["apartments", "stations", "schools"])
+        self.assertEqual(self.fetched, list(facilities.SOURCES))
 
     def test_a_source_without_its_key_is_skipped_without_failing(self):
         failed, sync, output = self.run_refresh(keys=("SEOUL_DATA_API_KEY",))
-        self.assertEqual((failed, self.fetched), ([], ["apartments"]))
+        self.assertEqual((failed, self.fetched), ([], ["apartments", "marts", "hospitals", "parks"]))
         self.assertEqual(self.sources()["stations"], ("stations", 1, None))
         self.assertIn("NEIS_API_KEY not configured", output)
         sync.assert_called_once()
         failed2, sync2, output2 = self.run_refresh(keys=())
-        self.assertEqual((failed2, self.fetched), ([], ["apartments"]))
+        self.assertEqual((failed2, self.fetched), ([], ["apartments", "marts", "hospitals", "parks"]))
         self.assertIn("TDATA_SUBWAY_API_KEY not configured", output2)
+        self.assertIn("academies skipped", output2)
         sync2.assert_not_called()
 
     def test_a_short_or_empty_result_keeps_the_stored_rows(self):
@@ -442,9 +481,26 @@ class RefreshSourceTests(unittest.TestCase):
         failed, sync, _ = self.run_refresh(keys=("SEOUL_DATA_API_KEY",), rows={"apartments": [APT, APT]})  # 2 of 3 is under 70%.
         self.assertEqual((failed, len(self.db.tables[table])), (["apartments"], 3))
         self.assertEqual(self.sources()["apartments"], ("apartments", 1, None))
-        sync.assert_not_called()
+        sync.assert_called_once()
         self.db.tables[table] = []
-        self.assertEqual(self.run_refresh(keys=("SEOUL_DATA_API_KEY",), rows={"apartments": []})[0], ["apartments"])
+        failed2, sync2, _ = self.run_refresh(keys=("SEOUL_DATA_API_KEY",), rows={"apartments": []})
+        self.assertEqual((failed2, len(self.db.tables[table])), (["apartments"], 0))
+        sync2.assert_not_called()
+
+    def test_a_short_new_source_result_is_rejected_and_keeps_old_rows(self):
+        self.db.tables["facility_marts"] = self.db.tables["facility_marts"] * 3
+        failed, sync, _ = self.run_refresh(rows={"marts": [self.NEW["marts"][0]]})  # 1 of 3 is under 70%.
+        self.assertIn("marts", failed)
+        self.assertEqual(len(self.db.tables["facility_marts"]), 3)
+        self.assertEqual(self.sources()["marts"], ("marts", 1, None))
+        sync.assert_called_once()
+
+    def test_parks_refresh_keeps_the_fixed_standard_prefix_and_adds_seoul_major_rows(self):
+        fixed = [["표준공원", 12000.0, 37.6, 127.1]]
+        failed, _, _ = self.run_refresh(fixed_parks=fixed)
+        self.assertEqual(failed, [])
+        self.assertEqual([row["name"] for row in self.db.tables["facility_parks"]], ["표준공원", "새공원"])
+        self.assertEqual(self.sources()["parks"][1], 2)
 
     def test_a_failed_source_is_named_and_the_others_still_update(self):
         failed, sync, output = self.run_refresh(fail=("stations",))
@@ -466,8 +522,200 @@ class RefreshSourceTests(unittest.TestCase):
         with patch.dict("os.environ", {"SEOUL_DATA_API_KEY": "secret"}, clear=True), patch("builtins.print"), \
              patch.object(facilities.psycopg, "connect", return_value=self.db), \
              patch.object(facilities, "fetch_apartments", return_value=("출처", [APT])), \
+             patch.object(facilities, "fetch_marts", return_value=("출처", self.NEW["marts"])), \
+             patch.object(facilities, "fetch_hospitals", return_value=("출처", self.NEW["hospitals"])), \
+             patch.object(facilities, "fetch_parks", return_value=("출처", self.NEW["parks"])), \
+             patch.object(facilities, "standard_park_rows", return_value=[]), \
              patch.object(facilities, "sync_complex_facilities", side_effect=RuntimeError("x")):
             self.assertEqual(facilities.refresh_sources(TODAY), ["sync"])
+
+
+class LivingFacilityFetchTests(unittest.TestCase):
+    def seoul_page(self, service, rows):
+        return json.dumps({service: {"list_total_count": len(rows), "row": rows}}, ensure_ascii=False).encode()
+
+    def test_marts_keep_open_large_stores_and_apply_type_and_brand_filters(self):
+        def mart(name, **changes):
+            row = {"BPLC_NM": name, "SALS_STTS_CD": "01", "DTL_SALS_STTS_NM": "영업중",
+                   "STOR_SE_NM": "대규모점포", "BZSTAT_SE_NM": "대형마트",
+                   "ROAD_NM_ADDR": "서울특별시 광진구 아차산로 100 (구의동)",
+                   "LOTNO_ADDR": "서울특별시 광진구 구의동 100"}
+            row.update(changes)
+            return row
+
+        rows = [
+            mart("이마트 테스트점"),
+            mart("휴업 마트", SALS_STTS_CD="02", ROAD_NM_ADDR="서울특별시 광진구 휴업로 1"),
+            mart("개시전 마트", DTL_SALS_STTS_NM="영업개시전", ROAD_NM_ADDR="서울특별시 광진구 개시로 2"),
+            mart("GS THE FRESH 구의점", ROAD_NM_ADDR="서울특별시 광진구 편의로 3"),
+            mart("준대규모 테스트", STOR_SE_NM="준대규모점포", ROAD_NM_ADDR="서울특별시 광진구 준대로 4"),
+            mart("전문점 테스트", BZSTAT_SE_NM="전문점", ROAD_NM_ADDR="서울특별시 광진구 전문로 5"),
+            mart("롯데백화점 테스트점", BZSTAT_SE_NM="복합쇼핑몰",
+                 ROAD_NM_ADDR="서울특별시 광진구 백화로 6"),
+            mart("지오 실패마트", ROAD_NM_ADDR="서울특별시 광진구 없는로 999",
+                 LOTNO_ADDR="서울특별시 광진구 구의동 999"),
+        ]
+        asked = []
+        known = {facilities.normalize_query_address(row["ROAD_NM_ADDR"]) for row in rows[:1] + rows[6:7]}
+
+        def resolve(addresses):
+            asked.append(list(addresses))
+            return {address: (37.5, 127.1) for address in addresses if address in known}
+
+        with patch.object(facilities, "_request", return_value=self.seoul_page("LOCALDATA_082501", rows)):
+            label, found = facilities.fetch_marts("secret", resolve)
+        self.assertIn("LOCALDATA_082501", label)
+        self.assertEqual(found, [
+            ["이마트 테스트점", "대형마트", "서울특별시 광진구 아차산로 100", 37.5, 127.1],
+            ["롯데백화점 테스트점", "백화점", "서울특별시 광진구 백화로 6", 37.5, 127.1]])
+        queried = {address for call in asked for address in call}
+        for excluded in ("서울특별시 광진구 휴업로 1", "서울특별시 광진구 개시로 2",
+                         "서울특별시 광진구 편의로 3", "서울특별시 광진구 준대로 4",
+                         "서울특별시 광진구 전문로 5"):
+            self.assertNotIn(excluded, queried)
+
+    def test_hospitals_keep_open_general_hospitals_and_use_the_site_address_fallback(self):
+        def hospital(name, **changes):
+            row = {"BPLCNM": name, "TRDSTATEGBN": "01", "UPTAENM": "종합병원",
+                   "RDNWHLADDR": "서울특별시 광진구 능동로 10", "SITEWHLADDR": "서울특별시 광진구 구의동 10"}
+            row.update(changes)
+            return row
+
+        rows = [
+            hospital("포함병원"),
+            hospital("폐업병원", TRDSTATEGBN="02", RDNWHLADDR="서울특별시 광진구 폐업로 1"),
+            hospital("한방병원", UPTAENM="한방병원", RDNWHLADDR="서울특별시 광진구 한방로 2"),
+            hospital("주소폴백병원", RDNWHLADDR="", SITEWHLADDR="서울특별시 광진구 구의동 20"),
+            hospital("지오실패병원", RDNWHLADDR="서울특별시 광진구 없는로 3",
+                     SITEWHLADDR="서울특별시 광진구 구의동 30"),
+        ]
+        known = {facilities.normalize_query_address("서울특별시 광진구 능동로 10"),
+                 facilities.normalize_query_address("서울특별시 광진구 구의동 20")}
+
+        def resolve(addresses):
+            return {address: (37.51, 127.11) for address in addresses if address in known}
+
+        with patch.object(facilities, "_request", return_value=self.seoul_page("LOCALDATA_010101", rows)):
+            label, found = facilities.fetch_hospitals("secret", resolve)
+        self.assertIn("LOCALDATA_010101", label)
+        self.assertEqual(found, [
+            ["포함병원", "서울특별시 광진구 능동로 10", 37.51, 127.11],
+            ["주소폴백병원", "서울특별시 광진구 구의동 20", 37.51, 127.11]])
+
+    def test_parks_fetch_only_seoul_major_and_keep_the_10000m2_rule(self):
+        rows = [
+            {"PARK_NM": "큰공원", "AREA": "25,000㎡ 임야 : 100㎡", "YCRD": "37.55", "XCRD": "126.99"},
+            {"PARK_NM": "작은공원", "AREA": "9,999㎡", "YCRD": "37.55", "XCRD": "126.99"},
+            {"PARK_NM": "단위없음", "AREA": "큰숲", "YCRD": "37.55", "XCRD": "126.99"},
+            {"PARK_NM": "주소공원", "AREA": "12,000.5㎡", "YCRD": "", "XCRD": "",
+             "PARK_ADDR": "서울특별시 광진구 공원로 10", "RGN": "광진구"},
+        ]
+        urls = []
+
+        def request(url, **kwargs):
+            urls.append(url)
+            return json.dumps({"SearchParkInfoService": {"row": rows}}, ensure_ascii=False).encode()
+
+        address = facilities.normalize_query_address("서울특별시 광진구 공원로 10", "광진구")
+        with patch.object(facilities, "_request", request):
+            label, found = facilities.fetch_parks("secret", lambda addresses: {address: (37.56, 127.02)})
+        self.assertIn("SearchParkInfoService", label)
+        self.assertEqual(found, [
+            ["큰공원", 25000.0, 37.55, 126.99],
+            ["주소공원", 12000.5, 37.56, 127.02]])
+        self.assertEqual(len(urls), 1)
+        self.assertIn("SearchParkInfoService", urls[0])
+        self.assertNotIn("15012890", urls[0])
+        self.assertNotIn("data.go.kr", urls[0])
+
+    def test_academies_keep_only_open_exam_study_academies_without_names(self):
+        def academy(name, **changes):
+            row = {"ACA_NM": name, "ACA_INSTI_SC_NM": "학원", "REG_STTUS_NM": "개원",
+                   "REALM_SC_NM": "입시.검정 및 보습", "ADMST_ZONE_NM": "광진구",
+                   "FA_RDNMA": "서울특별시 광진구 아차산로 200 (구의동)"}
+            row.update(changes)
+            return row
+
+        rows = [
+            academy("포함학원"),
+            academy("교습소", ACA_INSTI_SC_NM="교습소"),
+            academy("휴원학원", REG_STTUS_NM="휴원"),
+            academy("외국어학원", REALM_SC_NM="외국어"),
+            academy("폴백학원", FA_RDNMA="서울특별시 광진구 테스트로 10번지 3호"),
+        ]
+        primary = facilities.normalize_query_address("서울특별시 광진구 아차산로 200 (구의동)", "광진구")
+        fallback_primary = facilities.normalize_query_address("서울특별시 광진구 테스트로 10번지 3호", "광진구")
+        fallback_query = " ".join(re.sub(r"\([^)]*\)", " ", "서울특별시 광진구 테스트로 10번지 3호")
+                                  .split(",")[0].split())
+
+        def resolve(addresses):
+            points = {primary: (37.52, 127.12), fallback_query: (37.53, 127.13)}
+            return {address: points[address] for address in addresses if address in points}
+
+        answer = {"acaInsTiInfo": [{"head": [{"list_total_count": len(rows)}]}, {"row": rows}]}
+        with patch.object(facilities, "_request", return_value=json.dumps(answer, ensure_ascii=False).encode()):
+            label, found = facilities.fetch_academies("secret", resolve)
+        self.assertIn("acaInsTiInfo", label)
+        self.assertEqual(found, [
+            ["서울특별시 광진구 아차산로 200", 37.52, 127.12],
+            [fallback_primary, 37.53, 127.13]])
+        self.assertTrue(all(len(row) == 3 for row in found))
+
+
+class GeocodeCacheTests(unittest.TestCase):
+    DAY = date(2026, 12, 1)
+    KEYS = {"NAVER_MAPS_API_KEY_ID": "id", "NAVER_MAPS_API_KEY": "key"}
+
+    def test_a_cached_address_is_reused_without_a_naver_call(self):
+        db = FacilityDB(facility_geocode=[GEOCODE_ROW])
+        with patch.object(facilities, "_naver_geocode", side_effect=AssertionError("must not call")):
+            found = facilities.geocode_addresses(db, [GEOCODE_ROW["address"]], date(2027, 2, 1), state={})
+        self.assertEqual(found, {GEOCODE_ROW["address"]: (37.5, 127.1)})
+        self.assertEqual(db.tables["facility_geocode"], [GEOCODE_ROW])
+
+    def test_a_new_address_is_geocoded_once_and_written_to_the_cache(self):
+        db = FacilityDB(facility_geocode=[])
+        with patch.dict("os.environ", self.KEYS, clear=True), \
+             patch.object(facilities, "_naver_geocode", return_value=(37.5, 127.1)) as naver:
+            found = facilities.geocode_addresses(db, ["새 주소"], self.DAY)
+        self.assertEqual(found, {"새 주소": (37.5, 127.1)})
+        naver.assert_called_once_with("새 주소", "id", "key")
+        (row,) = db.tables["facility_geocode"]
+        self.assertEqual((row["address"], row["latitude"], row["longitude"], row["status"]),
+                         ("새 주소", 37.5, 127.1, "ok"))
+        self.assertEqual(str(row["checked_at"])[:7], "2026-12")
+        with patch.dict("os.environ", self.KEYS, clear=True), \
+             patch.object(facilities, "_naver_geocode", side_effect=AssertionError("must not call")):
+            found = facilities.geocode_addresses(db, ["새 주소"], date(2027, 1, 1), state={})
+        self.assertEqual(found, {"새 주소": (37.5, 127.1)})
+
+    def test_a_failed_address_is_left_out_this_month_and_retried_next_month(self):
+        db = FacilityDB(facility_geocode=[])
+        with patch.dict("os.environ", self.KEYS, clear=True), \
+             patch.object(facilities, "_naver_geocode", return_value=None) as first:
+            self.assertEqual(facilities.geocode_addresses(db, ["실패 주소"], self.DAY), {})
+        first.assert_called_once()
+        (row,) = db.tables["facility_geocode"]
+        self.assertEqual((row["status"], row["latitude"], row["longitude"]), ("failed", None, None))
+        with patch.dict("os.environ", self.KEYS, clear=True), \
+             patch.object(facilities, "_naver_geocode", side_effect=AssertionError("must not call")):
+            self.assertEqual(facilities.geocode_addresses(db, ["실패 주소"], date(2026, 12, 20), state={}), {})
+        with patch.dict("os.environ", self.KEYS, clear=True), \
+             patch.object(facilities, "_naver_geocode", return_value=(37.6, 127.2)) as retry:
+            self.assertEqual(facilities.geocode_addresses(db, ["실패 주소"], date(2027, 1, 1), state={}),
+                             {"실패 주소": (37.6, 127.2)})
+        retry.assert_called_once_with("실패 주소", "id", "key")
+        self.assertEqual(len(db.tables["facility_geocode"]), 1)
+        self.assertEqual(db.tables["facility_geocode"][0]["status"], "ok")
+        self.assertEqual(db.tables["facility_geocode"][0]["latitude"], 37.6)
+
+    def test_dry_run_does_not_write_the_cache(self):
+        db = FacilityDB(facility_geocode=[])
+        with patch.dict("os.environ", self.KEYS, clear=True), \
+             patch.object(facilities, "_naver_geocode", return_value=(37.5, 127.1)):
+            found = facilities.geocode_addresses(db, ["새 주소"], self.DAY, dry_run=True)
+        self.assertEqual(found, {"새 주소": (37.5, 127.1)})
+        self.assertEqual(db.tables["facility_geocode"], [])
 
 
 class FetchTests(unittest.TestCase):
