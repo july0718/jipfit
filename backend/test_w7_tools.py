@@ -43,6 +43,7 @@ class MidToolTests(unittest.TestCase):
         self.assertEqual(self.report["folds"], EIGHT)
         self.assertIn("long_selection_combined", self.report["verdict"]["rules"])
         self.assertIn("24", self.report["verdict"]["combined"])
+        self.assertNotIn("mid12_verdict", self.report)
         # B24_drift is the accepted 24-month baseline, and the long folds need no recorded baseline figures.
         self.assertFalse([text for text in self.report["blockers"] if "spec" in text or "기준 성능 기록" in text])
         self.assertEqual(set(self.report["baseline_reproduction"]["folds"]),
@@ -182,6 +183,23 @@ class MidToolTests(unittest.TestCase):
         self.assertLessEqual(table.sum_error.abs().max(), explain.SUM_TOLERANCE)
         self.assertTrue(table.loc[table.horizon < 24, "correction"].ne(0).any())
         self.assertTrue(table.loc[table.horizon == 24, "correction"].eq(0).all())
+
+    def test_plan_a_candidate_writes_mid12_verdict_and_12m_virtual_models_only(self):
+        from model_lab.experiment import run
+
+        lines = []
+        report = run(self.lab, "A_12_24", "mid_direct", "core", [], [],
+                     {"mid_horizons": [12, 24], "iterations": 15}, "all",
+                     panel_directory=self.panel, baseline="B_drift", log=lines.append)
+        self.assertIn("mid12_verdict", report)
+        mid12 = report["mid12_verdict"]
+        self.assertEqual(set(mid12), {"passed", "served", "rules", "combined", "folds"})
+        self.assertEqual(mid12["served"], "curve")
+        self.assertEqual([item["fold"] for item in mid12["folds"]], EIGHT)
+        summary = pd.read_csv(self.lab / "reports/A_12_24/summary.csv")
+        virtual = summary[summary.model.isin(["candidate_curve12", "candidate_direct12"])]
+        self.assertEqual(set(virtual.horizon), {12})
+        self.assertTrue(any("12개월 직접 vs 곡선:" in line for line in lines))
 
 
 if __name__ == "__main__":

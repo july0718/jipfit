@@ -23,8 +23,8 @@ from districts import DISTRICTS
 from feature_registry import CORE_NAMES, leak_warnings
 from inference import MODEL_PATH, predict_panel
 from joint_model import HORIZONS, available_mask
-from model_contract import (FORMAT, artifact_horizons, artifact_quantiles, installed_version,
-                            validate_artifact)
+from model_contract import (FORMAT, artifact_horizon_sources, artifact_horizons, artifact_quantiles, check_spec,
+                            eligibility_of, installed_version, validate_artifact)
 from model_lab.folds import artifact_name, select_folds
 from model_lab.panel import load_panel, rejected_rows, with_extra
 from models.registry import RECIPES
@@ -53,25 +53,36 @@ def build_artifact(frame, sequences, extras, panel_info, recipe_name, spec, cuto
         raise ValueError(f"Not a feature of this panel: {', '.join(unknown)}")
     if len(set(features)) != len(features):
         raise ValueError("A feature is listed twice")
+    check_spec(recipe_name, spec)
     model = recipe(spec, features)
     horizons = artifact_horizons(model)
     target_cols = [f"y{h}" for h in horizons]
     missing_targets = [c for c in target_cols if c not in frame]
     if missing_targets:
         raise ValueError(f"The panel lacks targets: {', '.join(missing_targets)}")
-    available = pd.PeriodIndex(frame.month, freq="M").asi8[:, None] + np.array(horizons) + 2
-    y = frame[target_cols].to_numpy(float)
-    mature = available_mask(frame, y, available, cutoff)
+    fit_horizons = tuple(int(h) for h in getattr(model, "fit_target_horizons", horizons))
+    fit_cols = [f"y{h}" for h in fit_horizons]
+    available = pd.PeriodIndex(frame.month, freq="M").asi8[:, None] + np.array(fit_horizons) + 2
+    y = frame[fit_cols].to_numpy(float)
     eligibility_spec = spec.get("eligibility")
-    min_count12 = eligibility_spec.get("min_count12", 3) if isinstance(eligibility_spec, dict) else 3
-    eligible_mask = (frame.count12.to_numpy(float) >= min_count12) if min_count12 == 1 else frame.eligible.to_numpy(bool)
-    keep = eligible_mask & mature.any(axis=1) & ~rejected_rows(frame, features, extras.missing)
+    min_count12, mid_min_count12 = eligibility_of({"format": FORMAT, "eligibility": eligibility_spec, "model": model})
+    short_rows = ((frame.count12.to_numpy(float) >= min_count12) if min_count12 == 1
+                  else frame.eligible.to_numpy(bool))
+    mid_rows = (frame.eligible.to_numpy(bool) if mid_min_count12 == 3
+                else (frame.count12.to_numpy(float) >= mid_min_count12))
+    col_eligible = np.column_stack([
+        short_rows if (j < len(horizons) and int(h) <= 12) else mid_rows
+        for j, h in enumerate(fit_horizons)
+    ])
+    y_masked = np.where(col_eligible, y, np.nan)
+    mature = available_mask(frame, y_masked, available, cutoff)
+    keep = mature.any(axis=1) & ~rejected_rows(frame, features, extras.missing)
     if not keep.any():
         raise ValueError("No training row has a target known by the cutoff")
     columns = list(dict.fromkeys(["complex_id", "area_group", "month", *features]))
     table = frame.loc[keep, columns].reset_index(drop=True)
     batch = sequences.take(keep) if recipe.input_kind == "sequence" else None
-    labels = np.where(mature, y, np.nan)[keep]
+    labels = np.where(mature, y_masked, np.nan)[keep]
     model = model.fit(table, labels, available[keep], cutoff, sequence=batch) or model
     description = None
     if recipe.input_kind == "sequence":
@@ -79,16 +90,21 @@ def build_artifact(frame, sequences, extras, panel_info, recipe_name, spec, cuto
         model.sequence = description
     predict_panel(model, table.head(5), None if batch is None else batch.take(slice(0, 5)))
     requires = {package: installed_version(package) for package in getattr(model, "packages", recipe.packages)}
+    training = {"rows": int(keep.sum()),
+                "tasks": {str(h): int(mature[keep, j].sum()) for j, h in enumerate(horizons)}}
+    direct_tasks = getattr(model, "direct_tasks_", None)
+    if direct_tasks is not None:
+        training["direct_tasks"] = dict(direct_tasks)
     artifact = {
         "format": FORMAT, "model": model,
         "model_version": f"{recipe_name}@{cutoff}-{(today or date.today()):%Y%m%d}",
         "recipe": recipe_name, "spec": spec, "features": features, "input_kind": recipe.input_kind,
         "sequence": description,
         "horizons": list(horizons),
+        "horizon_sources": artifact_horizon_sources(model),
         "scope": [code for code in DISTRICTS if code in set(frame.district)],
         "cutoff": str(cutoff), "panel": dict(panel_info), "requires": requires,
-        "training": {"rows": int(keep.sum()),
-                     "tasks": {str(h): int(mature[keep, j].sum()) for j, h in enumerate(horizons)}},
+        "training": training,
     }
     quantiles = artifact_quantiles(model)
     if quantiles is not None:

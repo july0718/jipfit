@@ -27,7 +27,7 @@ from model_lab.compare_models import compare
 from model_contract import SHORT_HORIZONS
 from model_lab.folds import artifact_name, folds_for_horizons, select_folds
 from model_lab.panel import file_sha256, load_panel, with_extra
-from model_lab.summarize import verdict_text
+from model_lab.summarize import mid12_text, verdict_text
 from model_lab.train_candidate import build_artifact, save_artifact
 from models.registry import RECIPES
 
@@ -190,6 +190,8 @@ def run(lab, name, recipe, base, groups, extra, overrides, folds, panel_director
         f"compare {time.time() - trained_at:.0f}s")
     log(report["headline"])
     log(f"판정: {verdict_text(report.get('verdict'))}")
+    if report.get("mid12_verdict"):
+        log(mid12_text(report["mid12_verdict"]))
     return report
 
 

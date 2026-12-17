@@ -279,6 +279,14 @@ class ArtifactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "format 2"):
             build_artifact({"cutoff": "2021-04"}, None, "B")
 
+    def test_horizon_sources_follow_the_base_artifact(self):
+        base = {**base_artifact(), "horizons": [3, 6, 12, 24],
+                "horizon_sources": {"3": "curve", "6": "curve", "12": "direct", "24": "direct"}}
+        base["model"].horizons = (3, 6, 12, 24)
+        wrapped = build_artifact(base, {3: (-0.1, 0.1), 6: (-0.1, 0.1), 12: (-0.1, 0.1), 24: (-0.2, 0.2)}, "B")
+        self.assertEqual(wrapped["horizon_sources"], base["horizon_sources"])
+        self.assertEqual(wrapped["model"].horizon_sources, base["horizon_sources"])
+
 
 @unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
 class PointCheckTests(unittest.TestCase):

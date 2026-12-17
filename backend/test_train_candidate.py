@@ -242,6 +242,25 @@ class BuildArtifactTests(unittest.TestCase):
 
         self.assertEqual(json.loads(SPEC.read_text(encoding="utf-8")), CURRENT_JOINT_CURVE_SPEC)
 
+    def test_mid_direct_records_horizon_sources_and_masks_sparse_rows_out_of_direct_tasks(self):
+        import lab_fixtures
+        from model_lab.panel import load_panel
+
+        self.panel = load_panel(lab_fixtures.mid_fold_panel_directory())
+        base_spec = {"iterations": 10, "half_life": 48, "mid_horizons": [12, 24], "mid12_source": "direct"}
+        normal = self.build("mid_direct", spec=base_spec, cutoff="2021-04")
+        self.assertEqual(normal["horizon_sources"],
+                         {"3": "curve", "6": "curve", "12": "direct", "24": "direct"})
+        self.assertEqual(set(normal["training"]["direct_tasks"]), {"12", "24"})
+
+        opened = self.build("mid_direct", spec={
+            **base_spec, "eligibility": {"min_count12": 1, "mid_min_count12": 3}
+        }, cutoff="2021-04")
+        # Curve 12m sees the sparse rows too, while direct 12m and 24m see only mid-eligible rows.
+        self.assertGreater(opened["training"]["tasks"]["12"], normal["training"]["tasks"]["12"])
+        self.assertEqual(opened["training"]["direct_tasks"], normal["training"]["direct_tasks"])
+        self.assertEqual(opened["training"]["tasks"]["24"], normal["training"]["tasks"]["24"])
+
 
 if __name__ == "__main__":
     unittest.main()
