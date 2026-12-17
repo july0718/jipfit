@@ -603,11 +603,18 @@ class CompareTests(unittest.TestCase):
     def test_sparse_rows_are_reported_apart_and_never_judged(self):
         from model_lab.panel import load_panel
 
-        candidate = stub_folds(self.directory / "flat", "flat", Shifted(0.01, silent_every=5))
-        plain = self.compare(candidate, name="plain")
+        # Both models must serve sparse short horizons for their answer counts to be comparable.
+        def sparse_folds(name, model):
+            model.spec = {"eligibility": {"min_count12": 1, "mid_min_count12": 3}}
+            return stub_folds(self.directory / name, name, model, spec=model.spec,
+                              eligibility=model.spec["eligibility"])
+
+        baseline_dir = sparse_folds("full", Shifted())
+        candidate = sparse_folds("flat", Shifted(0.01, silent_every=5))
+        plain = self.compare(candidate, name="plain", baseline=baseline_dir)
         from model_lab.compare_models import compare
 
-        report = compare(self.panel, "all", self.baseline, candidate, self.directory / "sparse",
+        report = compare(self.panel, "all", baseline_dir, candidate, self.directory / "sparse",
                          ledger=self.ledger, include_sparse=True)
         self.assertEqual(report["metrics"], plain["metrics"])
         self.assertEqual(report["rows"], plain["rows"])

@@ -59,11 +59,6 @@ class HorizonTrainingRowsTests(unittest.TestCase):
         self.assertTrue(np.array_equal(combined_sources["direct"], tampered_sources["direct"]))
         self.assertFalse(np.array_equal(combined_sources["curve"], tampered_sources["curve"]))
 
-    @unittest.skip("B3 병합 뒤 활성화: inference.predict_panel의 served_mask 연동 확인(계약 8장 c)")
-    def test_sparse_rows_leave_mid_horizons_empty_on_predict_panel(self):
-        """희소 행 추론 시 단기(3·6m)는 유한값, 중기(12·24m)는 NaN으로 반환됨을 검증."""
-        raise NotImplementedError
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -288,6 +288,74 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(wrapped["model"].horizon_sources, base["horizon_sources"])
 
 
+class SparseRamp(Ramp):
+    """A W5 + mid base: 3/6/12/24 months, short horizons open from one trade, mid ones from three."""
+    horizons = (3, 6, 12, 24)
+    spec = {"eligibility": {"min_count12": 1, "mid_min_count12": 3}}
+
+
+@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
+class CombinedBaseTests(unittest.TestCase):
+    """Contract-mid-horizons §3-2 and §7-2: a wrapped combined candidate keeps its sparse rows' short horizons,
+    drops their mid ones, and no sparse row's mid residual enters an interval."""
+
+    TABLE = pd.DataFrame({"count12": [1.0, 2.0, 3.0, 8.0]})
+
+    def test_the_wrapper_keeps_the_base_eligibility_when_served(self):
+        from inference import predict_panel, predict_quantiles_panel
+
+        offsets = {3: (-0.01, 0.01), 6: (-0.02, 0.02), 12: (-0.03, 0.03), 24: (-0.05, 0.05)}
+        base = {**base_artifact(SparseRamp()), "horizons": [3, 6, 12, 24],
+                "eligibility": dict(SparseRamp.spec["eligibility"])}
+        wrapped = build_artifact(base, offsets, "B")
+        self.assertEqual(wrapped["eligibility"], base["eligibility"])
+        growth = predict_panel(wrapped["model"], self.TABLE, require_finite=False)
+        self.assertTrue(np.isfinite(growth[:, :2]).all())
+        self.assertTrue(np.isnan(growth[:2, 2:]).all())
+        self.assertTrue(np.isfinite(growth[2:, 2:]).all())
+        np.testing.assert_array_equal(growth[2:], predict_panel(SparseRamp(), self.TABLE.iloc[2:]))
+        quantiles = predict_quantiles_panel(wrapped["model"], self.TABLE)
+        self.assertEqual(quantiles.shape, (4, 4, 3))
+        self.assertTrue(np.isnan(quantiles[:2, 2:]).all())
+        self.assertTrue(np.isfinite(quantiles[2:]).all())
+
+    def test_mid12_comparison_reads_both_sources_through_the_wrapper(self):
+        from model_lab.compare_models import CURVE12_MODEL, DIRECT12_MODEL, mid12_predictions_for
+
+        class DualRamp(SparseRamp):
+            mid_horizons = (12, 24)
+            spec = {**SparseRamp.spec, "mid_horizons": [12, 24]}
+
+            def predict_sources(self, table):
+                return {"curve": self.predict(table), "direct": self.predict(table, self.mid_horizons) + 1}
+
+        base = DualRamp()
+        values = mid12_predictions_for(ConformalModel(base), self.TABLE, {})
+        curve = base.predict(self.TABLE)[:, 2]
+        np.testing.assert_array_equal(values[CURVE12_MODEL], curve)
+        np.testing.assert_array_equal(values[DIRECT12_MODEL], curve + 1)
+
+    def test_no_sparse_row_enters_the_residuals(self):
+        import lab_fixtures
+        from model_lab.conformal import fold_residuals
+        from model_lab.folds import BY_NAME
+        from model_lab.panel import load_panel, with_extra
+
+        panel = load_panel(lab_fixtures.mid_fold_panel_directory())
+        frame, extras = with_extra(panel, None)
+        folds = [BY_NAME["F2021"], BY_NAME["F2022"]]
+        artifacts = {fold.name: (None, {**base_artifact(SparseRamp(), fold.cutoff), "horizons": [3, 6, 12, 24]})
+                     for fold in folds}
+        residuals, tests = fold_residuals(frame, panel.sequences, extras, panel, folds, artifacts, (3, 6, 12, 24))
+        keys = frame.assign(month=frame.month.astype(str)).set_index(["complex_id", "month"]).count12
+        used = keys.loc[list(zip(residuals.complex_id, residuals.month))].to_numpy(float)
+        self.assertGreater(len(residuals), 0)
+        self.assertTrue((used >= 3).all())
+        self.assertEqual(set(residuals.horizon), {3, 6, 12, 24})
+        for _, _, answered in tests.values():
+            self.assertTrue(answered.all())
+
+
 @unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
 class PointCheckTests(unittest.TestCase):
     def test_a_changed_point_prediction_stops_the_tool(self):
