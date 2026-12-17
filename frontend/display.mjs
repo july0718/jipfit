@@ -187,6 +187,21 @@ export function changeTone(percent) {
   return Math.abs(percent) < 0.5 ? "flat" : percent > 0 ? "up" : "down";
 }
 
+export function schoolReferenceRows(info) {
+  if (!info) return null;
+  const percent = value => (value * 100).toFixed(1) + "%";
+  return {
+    schools: info.middle_schools.map(school => ({
+      name: school.name, distance: school.distance_m.toLocaleString("ko-KR") + "m", rate: percent(school.elite_rate)
+    })),
+    group: [
+      ["retake_rate", "재수 추정 비율"],
+      ["elite_share", "특목·자율고 졸업생 비율"],
+      ["univ4_rate", "4년제 진학률"]
+    ].map(([key, label]) => ({ label, rate: percent(info[key]), rank: info.ranks[key] }))
+  };
+}
+
 export function horizonExplanation(explanation, months) {
   const horizon = explanation?.horizons?.find(item => item.months === months);
   if (!horizon) return null;

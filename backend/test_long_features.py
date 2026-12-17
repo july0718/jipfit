@@ -418,13 +418,17 @@ class LongProviderTests(unittest.TestCase):
             ("구의동", "외부1구역", 37.5435, 127.0800, 800, date(2025, 6, 1), None, None),
             ("구의동", "미래구역", 37.5435, 127.0800, 900, date(2026, 2, 1), None, None),
         ]
-        out = supply_pipeline.compute_frame(complexes, indicators, renewals, keys, "2026-01")
-        self.assertAlmostEqual(out.seoul_starts_12m_ratio.iloc[0], 12000.0 / 100000.0)
-        self.assertEqual(out.redev_approved_1km_hh.iloc[0], 800.0)
-        # December is due at the next anchor. If its release is delayed by one day, no older total is used.
-        indicators[-1] = (*indicators[-1][:-1], date(2026, 2, 2))
-        delayed = supply_pipeline.compute_frame(complexes, indicators, renewals, keys, "2026-02")
-        self.assertTrue(math.isnan(delayed.seoul_starts_12m_ratio.iloc[0]))
+        # The release table says each month is out on the 1st of the second month after it.
+        schedule = {("starts", str(month)): (month + 2).start_time.date()
+                    for month in pd.period_range("2024-12", "2025-12", freq="M")}
+        with patch.dict(macro_series.SUPPLY_RELEASES, schedule, clear=True):
+            out = supply_pipeline.compute_frame(complexes, indicators, renewals, keys, "2026-01")
+            self.assertAlmostEqual(out.seoul_starts_12m_ratio.iloc[0], 12000.0 / 100000.0)
+            self.assertEqual(out.redev_approved_1km_hh.iloc[0], 800.0)
+            # December is due at the next anchor. If its release is delayed by one day, no older total is used.
+            indicators[-1] = (*indicators[-1][:-1], date(2026, 2, 2))
+            delayed = supply_pipeline.compute_frame(complexes, indicators, renewals, keys, "2026-02")
+            self.assertTrue(math.isnan(delayed.seoul_starts_12m_ratio.iloc[0]))
 
     def test_long_macro_respects_available_at_and_computes_spreads(self):
         keys = pd.DataFrame({"complex_id": ["서울특별시 광진구 구의동|1|현대"], "area_group": [84]})

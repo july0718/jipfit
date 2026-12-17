@@ -1,8 +1,10 @@
 """Housing supply pipeline & nearby urban renewal supply pressure features (plan-long-horizon §2-3).
 
 Leakage rules:
-- All monthly supply indicators strictly filter `available_at <= anchor 1st`.
-- Rolling totals end at the expected supply reference month under the collection release schedule.
+- All monthly supply indicators strictly filter `available_at <= anchor 1st`, where a supply metric's availability is
+  the later of the stored date and its actual release date (macro_series.supply_release_date, plan 2구간 D1), so
+  rows stored under the old fixed two-month rule are held back too.
+- Rolling totals end at the latest reference month released by the anchor under the release table.
 - Verified renewal snapshots are selected by their publication date at each anchor.
   Without a published snapshot, the renewal feature is missing.
 - Nearby approved urban renewal projects (`redev_approved_1km_hh`) strictly filter
@@ -20,9 +22,10 @@ import pandas as pd
 from facilities import valid
 from feature_providers.stations import RADIUS_M, distances
 from feature_registry import FeatureDef
-from macro_series import SUPPLY_RELEASE_LAG_MONTHS, read_indicators
+from macro_series import KOSIS_SUPPLY_TABLES, read_indicators, supply_release_date, supply_window_end
 
 SELF_EXCLUDE_M = 75.0
+SUPPLY_METRICS = {metric for metric, *_ in KOSIS_SUPPLY_TABLES}
 
 
 def _definition(name, unit, description):
@@ -48,12 +51,18 @@ def _empty(keys, reason):
     return result.assign(supply_missing=reason)
 
 
+def _available(metric, ym, stored):
+    """A supply value is usable from its actual release date even when stored with an earlier one."""
+    return max(stored, supply_release_date(metric, ym)) if metric in SUPPLY_METRICS else stored
+
+
 def _latest_series(indicator_rows, district, metric, start_date):
-    """Return sorted [(month_str, value)] for rows with available_at <= start_date."""
+    """Return sorted [(month_str, value)] for rows available by start_date."""
     items = [
         (ym, float(val))
         for d, ym, m, val, avail in indicator_rows
-        if d == district and m == metric and avail <= start_date and val is not None and math.isfinite(float(val))
+        if d == district and m == metric and _available(m, ym, avail) <= start_date
+        and val is not None and math.isfinite(float(val))
     ]
     items.sort(key=lambda x: x[0])
     return items
@@ -70,7 +79,6 @@ def compute_frame(complexes, indicator_rows, renewal_rows, keys, anchor, *, comp
     """Pure computation from already-fetched rows for testing and DB reuse."""
     anchor_month = pd.Period(anchor, freq="M")
     start = anchor_month.start_time.date()
-    supply_end = anchor_month - SUPPLY_RELEASE_LAG_MONTHS
     if not indicator_rows and not renewal_rows:
         return _empty(keys, "no_data")
 
@@ -83,10 +91,11 @@ def compute_frame(complexes, indicator_rows, renewal_rows, keys, anchor, *, comp
     seoul_unsold = _latest_series(indicator_rows, "SEOUL", "unsold", start)
     metro_unsold = _latest_series(indicator_rows, "METRO", "unsold", start)
 
-    s12 = _rolling_sum(seoul_starts, 12, end=supply_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
-    s36 = _rolling_sum(seoul_starts, 36, end=supply_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
-    m24 = _rolling_sum(metro_starts, 24, end=supply_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
-    mp36 = _rolling_sum(metro_permits, 36, end=supply_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
+    starts_end, permits_end = supply_window_end("starts", start), supply_window_end("permits", start)
+    s12 = _rolling_sum(seoul_starts, 12, end=starts_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
+    s36 = _rolling_sum(seoul_starts, 36, end=starts_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
+    m24 = _rolling_sum(metro_starts, 24, end=starts_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
+    mp36 = _rolling_sum(metro_permits, 36, end=permits_end) / seoul_hh if math.isfinite(seoul_hh) else np.nan
     s_unsold = math.log1p(max(0.0, seoul_unsold[-1][1])) if seoul_unsold else np.nan
     m_unsold_chg = np.nan
     if metro_unsold:

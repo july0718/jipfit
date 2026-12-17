@@ -13,6 +13,7 @@ import {
   changeClass,
   groupPyeongLabel,
   horizonExplanation,
+  schoolReferenceRows,
   horizonGroups,
   horizonLabel,
   markerPyeongLabel,
@@ -143,6 +144,23 @@ function ForecastExplanation({ explanation, months }) {
   </details>;
 }
 
+function SchoolReference({ info }) {
+  const rows = schoolReferenceRows(info);
+  if (!rows) return null;
+  return <details className="forecast-explanation forecast-reasons school-reference">
+    <summary>학군 참고 정보</summary>
+    <p>예측에 쓰지 않은 참고 정보입니다. 재수 비율은 공시 '기타' 기준 추정치로, 실제 재수율과 다를 수 있습니다.</p>
+    <strong>같은 구의 가까운 중학교 · 특목고·자사고 진학률</strong>
+    <dl>{rows.schools.map(({ name, distance, rate }) =>
+      <div key={name}><dt>{name} · {distance}</dt><dd>{rate}</dd></div>)}</dl>
+    <p>단지에서 학교까지의 직선거리입니다. 배정 학교는 별도로 확인해 주세요.</p>
+    <strong>{info.school_group} 학교군 · 서울 {info.group_count}개 학교군 중 비율이 높은 순</strong>
+    <dl>{rows.group.map(({ label, rate, rank }) =>
+      <div key={label}><dt>{label}</dt><dd>{rate} · {rank}위</dd></div>)}</dl>
+    <small>{info.source}</small>
+  </details>;
+}
+
 function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
@@ -195,6 +213,7 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
         <small>예측 기준 대비 {formatChange(selectedForecast.return_percent)} · {formatWon(selectedForecast.price_manwon - data.reference_price_manwon)}</small>
       </div>}
       {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
+      <SchoolReference info={data.explanation?.school_reference}/>
       <details className="forecast-explanation"><summary>최근 실거래가와 예측 기준 가격은 왜 다른가요?</summary>
         <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
       </details>
