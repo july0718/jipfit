@@ -39,6 +39,13 @@ def trades():
 
 
 class EligibilityTests(unittest.TestCase):
+    def test_w5d_lowers_the_input_floor_to_the_three_month_rule(self):
+        stamped = SimpleNamespace(serving_min_count12=3, serving_mid_min_count12=3, serving_h3_min_count12=2)
+        self.assertEqual(inference.serving_min_count12(stamped), 2)
+        self.assertEqual(inference.serving_min_count12(SimpleNamespace(serving_min_count12=3)), 3)
+        self.assertEqual(inference.serving_min_count12(object()), 3)
+        self.assertEqual(inference.SERVING_H3_MIN_COUNT12, 2)
+
     def reasons(self):
         found = input_eligibility(trades(), ANCHOR)
         return {cid.split("|")[-1]: row for cid, row in found.set_index("complex_id").iterrows()}
@@ -81,13 +88,16 @@ class ArtifactEligibilityTests(unittest.TestCase):
         self.assertEqual(inference.artifact_min_count12({"eligibility": {"min_count12": 1}}), 1)
 
     def test_load_model_stamps_the_artifact_minimum_on_the_model(self):
-        for eligibility, expected in ((None, 3), ({"min_count12": 1}, 1)):
+        # W5d: a min_count12=3 artifact is served down to 2 trades (3-month horizon only, see served_horizons).
+        for eligibility, expected in ((None, 2), ({"min_count12": 1}, 1)):
             artifact = {"model": SimpleNamespace(), "scope": list(DISTRICTS)}
             if eligibility is not None:
                 artifact["eligibility"] = eligibility
             with self.subTest(eligibility=eligibility), patch.object(inference.joblib, "load", lambda path: None),                     patch.object(inference, "validate_artifact", lambda raw: artifact):
                 model = inference.load_model()
                 self.assertEqual(inference.serving_min_count12(model), expected)
+                self.assertEqual(model.serving_min_count12, 3 if eligibility is None else 1)
+                self.assertEqual(model.serving_h3_min_count12, expected)
         self.assertEqual(inference.serving_min_count12(SimpleNamespace()), 3)
 
     @staticmethod

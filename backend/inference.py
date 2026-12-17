@@ -21,6 +21,9 @@ from sequence_inputs import from_records
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
 EXPLAIN_BASELINE_PATH = Path(__file__).with_name("model_explain_baseline.json")   # explain.BASELINE_FILE
 log = logging.getLogger(__name__)
+# W5d (6구간, model-lab reports/W5dg): the 3-month forecast also serves area groups with 2 trades in the last 12
+# months (W2's own prediction; 6-month and longer horizons keep their eligibility). The model file is unchanged.
+SERVING_H3_MIN_COUNT12 = 2
 
 
 def load_model():
@@ -29,6 +32,7 @@ def load_model():
         raise ValueError("The production HGB artifact must cover all 25 Seoul districts")
     model = artifact["model"]
     model.serving_min_count12, model.serving_mid_min_count12 = eligibility_of(artifact)
+    model.serving_h3_min_count12 = min(SERVING_H3_MIN_COUNT12, model.serving_min_count12)
     return model
 
 
@@ -66,8 +70,11 @@ def artifact_min_count12(artifact):
 
 
 def serving_min_count12(model):
-    """The eligibility load_model stamped on ``model``; 3 for a model loaded some other way."""
-    return getattr(model, "serving_min_count12", MIN_COUNT12)
+    """The fewest trades in the last 12 months any served horizon accepts: the eligibility load_model stamped on
+    ``model`` (lowered for the 3-month horizon by W5d), 3 for a model loaded some other way. Inputs are built and
+    kept down to this count; served_horizons then drops the horizons a row is not served."""
+    floor = getattr(model, "serving_min_count12", MIN_COUNT12)
+    return min(floor, getattr(model, "serving_h3_min_count12", floor))
 
 
 def serving_eligibility(model):
@@ -79,10 +86,12 @@ def serving_eligibility(model):
 
 
 def served_horizons(model, count12):
-    """(rows, horizons) booleans: which horizons each row is served (sparse rows get no mid-group horizon)."""
+    """(rows, horizons) booleans: which horizons each row is served (sparse rows get no mid-group horizon; rows
+    below min_count12 that W5d admits get the 3-month horizon only)."""
     min_count12, mid_min_count12 = serving_eligibility(model)
     return served_mask(artifact_horizons(model), count12, min_count12=min_count12,
-                       mid_min_count12=mid_min_count12)
+                       mid_min_count12=mid_min_count12,
+                       h3_min_count12=getattr(model, "serving_h3_min_count12", None))
 
 
 def mask_unserved(values, served):

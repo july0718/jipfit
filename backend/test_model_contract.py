@@ -331,6 +331,17 @@ class MidHorizonContractTests(unittest.TestCase):
             model_contract.served_mask((3, 6, 12), [3, 9], min_count12=3, mid_min_count12=3), np.ones((2, 3), bool))
         self.assertEqual(model_contract.served_mask((3, 6, 12), [], min_count12=3, mid_min_count12=3).shape, (0, 3))
 
+    def test_served_mask_h3_rule_serves_two_trade_rows_three_months_only(self):
+        mask = model_contract.served_mask((3, 6, 12), [1, 2, 3, None],
+                                          min_count12=3, mid_min_count12=3, h3_min_count12=2)
+        expected = np.array([[False, False, False], [True, False, False],
+                             [True, True, True], [True, True, True]])
+        np.testing.assert_array_equal(mask, expected)
+        # Without h3_min_count12 nothing changes.
+        np.testing.assert_array_equal(
+            model_contract.served_mask((3, 6, 12), [2, 3], min_count12=3, mid_min_count12=3),
+            np.array([[False, False, False], [True, True, True]]))
+
     def test_horizon_sources_recorded_attribute_or_defaults(self):
         sources = model_contract.artifact_horizon_sources
         self.assertEqual(sources({"cutoff": "2026-11"}), {"3": "curve", "6": "curve", "12": "curve"})
