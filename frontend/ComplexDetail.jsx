@@ -144,10 +144,13 @@ function ForecastExplanation({ explanation, months }) {
   </details>;
 }
 
+const SCHOOL_ANALYSIS_NOTE = "같은 구 안에서 학군 상위 단지는 가격이 27~37% 높았지만, 이후 1년 상승률 차이는 해마다 달랐습니다(2019~2024 분석).";
+
 function SchoolReference({ info }) {
   const rows = schoolReferenceRows(info);
   if (!rows) return null;
-  return <details className="forecast-explanation forecast-reasons school-reference">
+  return <>
+  <details className="forecast-explanation forecast-reasons school-reference">
     <summary>학군 참고 정보</summary>
     <p>예측에 쓰지 않은 참고 정보입니다. 재수 비율은 공시 '기타' 기준 추정치로, 실제 재수율과 다를 수 있습니다.</p>
     <strong>같은 구의 가까운 중학교 · 특목고·자사고 진학률</strong>
@@ -158,7 +161,9 @@ function SchoolReference({ info }) {
     <dl>{rows.group.map(({ label, rate, rank }) =>
       <div key={label}><dt>{label}</dt><dd>{rate} · {rank}위</dd></div>)}</dl>
     <small>{info.source}</small>
-  </details>;
+  </details>
+  <small className="school-reference-note">{SCHOOL_ANALYSIS_NOTE}</small>
+  </>;
 }
 
 function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
