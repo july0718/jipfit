@@ -50,7 +50,7 @@ updater 안에서 두 개의 시계가 돌아갑니다. 회차마다 실행 기�
 - 구마다 하루 한 달씩 과거월을 2006년까지 거슬러 다시 확인합니다.
 - 처음 수집하는 구는 19개월 전부터, 며칠 쉬었으면 마지막 성공 시점부터 따라잡습니다.
 - 실거래에 처음 보는 단지가 나오면 기존 단지의 별칭인지 먼저 보고, 아니면 새 ID로 등록합니다. 삭제한 단지 ID(`complex_exclusions`)는 다시 등록하지 않습니다.
-- 이어서 남은 생애주기 묶음을 반영하고, 새 거래가 들어온 단지의 공급면적·평형을 받은 뒤(`JIPFIT_SUPPLY_MINUTES`, 기본 20분 한도), 단지별 시설(가까운 역·학교)을 다시 계산합니다.
+- 이어서 남은 생애주기 묶음을 반영하고, 새 거래가 들어온 단지의 공급면적·평형을 받은 뒤(`JIPFIT_SUPPLY_MINUTES`, 기본 20분 한도), 단지별 시설(가까운 역·학교·생활시설)을 다시 계산합니다.
 - 끝으로 그 달의 예측을 실시간 추적용으로 저장하고(`forecast_snapshots`), 결과가 확정된 지난 예측을 한 번 채점합니다(`forecast_outcomes`). 실패하면 `forecast:snapshot`·`forecast:outcomes`로 일간 재시도에 들어갑니다.
 
 ### 매월 1일 06:00 KST
@@ -59,7 +59,7 @@ updater 안에서 두 개의 시계가 돌아갑니다. 회차마다 실행 기�
 | :--- | :--- | :--- |
 | 1 | K-apt | 이름·주소·준공연도를 DB와 비교해 **변경 후보로만 기록**. 실제 수정은 운영자 승인 파일로 |
 | 2 | `verified-metadata/YYYY-MM.json` | 이번 달까지의 검증 파일 전체 반영 |
-| 3 | 서울 열린데이터(공동주택), NEIS(학교), T-data(지하철역) | 시설 원자료 갱신. 새 자료가 기존의 70% 미만이면 교체 보류 |
+| 3 | 서울 열린데이터(공동주택·대규모점포·병원·주요 공원), NEIS(학교·학원), T-data(지하철역) | 시설 원자료 갱신. 새 자료가 기존의 70% 미만이면 교체 보류. 생활시설 주소는 `facility_geocode` 캐시를 먼저 쓰고 새 주소만 네이버 지오코딩([주변 생활시설 갱신](nearby-refresh.md)) |
 | 4 | 서울 열린데이터(정비사업 현황) | 정비사업 스냅샷(`redevelopment_projects`·`redevelopment_project_snapshots`). 키 없으면 건너뜀 |
 | 5 | 건축HUB 대장 API 등 | 단지 생애주기 판정(②-4). `JIPFIT_LIFECYCLE_AUTO=1`일 때 |
 
@@ -333,6 +333,7 @@ flowchart TB
 | :--- | :--- |
 | [README.md](../README.md) | 기능 표, 설치·갱신·공개 배포 절차, 보류 조회·승인 방법 |
 | [lifecycle-monthly.md](lifecycle-monthly.md) | 월간 멸실 판정 전환·매달 확인·보류 처리·되돌리기·문제 대응 |
+| [nearby-refresh.md](nearby-refresh.md) | 주변 생활시설 출처표·수동 갱신·배포 영향·배포 직후 sync와 확인 명령 |
 | [backup.md](backup.md) | 백업과 복원 |
 | [forecast-performance.md](forecast-performance.md) | 예측 성능 화면, 과거 검증과 가져오기 |
 | [model-promotion.md](model-promotion.md) | 새 데이터 최초 준비, 모델 후보 비교·승격·되돌리기 |
