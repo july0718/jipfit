@@ -150,6 +150,48 @@ class ServedForecasts(unittest.TestCase):
         other = explained[0]["horizons"][2]["factors"][-1]["log"]
         self.assertAlmostEqual(gangnam - other, -0.01, places=9)
 
+    def wrapped(self, **attributes):
+        """The joint curve behind a mid_direct-like front (contract-mid-horizons §4: short_model, horizon_sources)."""
+        curve = self.model
+
+        class Front:
+            input_kind = "tabular"
+            features = list(curve.features)
+            horizons = (3, 6, 12)
+            short_model = curve
+            spec = {}
+
+            def predict(self, table, months=None):
+                return curve.predict(table, months=[3, 6, 12])
+
+        front = Front()
+        for name, value in attributes.items():
+            setattr(front, name, value)
+        return front
+
+    def test_a_direct_horizon_has_no_model_correction(self):
+        own = explain.model_correction(self.model, [3, 6, 12])
+        curve = self.wrapped(horizon_sources={"3": "curve", "6": "curve", "12": "curve"})
+        np.testing.assert_array_equal(explain.model_correction(curve, [3, 6, 12]), own)
+        direct = self.wrapped(horizon_sources={"3": "curve", "6": "curve", "12": "direct"})
+        np.testing.assert_array_equal(explain.model_correction(direct, [3, 6, 12]), [own[0], own[1], 0.0])
+        np.testing.assert_array_equal(explain.model_correction(self.wrapped(), [3, 6, 12]), own)    # Default curve.
+
+    def test_a_sparse_row_is_explained_for_the_short_group_only(self):
+        from inference import forecast_many
+
+        front = self.wrapped(spec={"eligibility": {"min_count12": 1}})
+        rows = [{**self.rows[0], "count12": 2}, self.rows[1]]
+        served = forecast_many(front, rows)
+        explained = explain.explain_rows(front, rows, self.baseline)
+        self.assertEqual([part["months"] for part in explained[0]["horizons"]], [3, 6])
+        self.assertEqual([part["months"] for part in explained[1]["horizons"]], [3, 6, 12])
+        for forecast, explanation in zip(served, explained, strict=True):
+            self.assertEqual([item["months"] for item in forecast["forecasts"]],
+                             [part["months"] for part in explanation["horizons"]])
+            for item, part in zip(forecast["forecasts"], explanation["horizons"], strict=True):
+                self.assertAlmostEqual(part["return_percent"], item["return_percent"], places=9)
+
     def test_every_row_gets_a_regime(self):
         explained = explain.explain_rows(self.model, self.rows, self.baseline)
         self.assertTrue(all(item["regime"] in ("상승", "하락", "반등", "둔화") for item in explained))

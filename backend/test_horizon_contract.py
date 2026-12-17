@@ -43,9 +43,9 @@ class HorizonContractTests(unittest.TestCase):
     def test_shipped_format1_model_stays_3_horizons(self):
         model = inference.load_model()
         self.assertEqual(artifact_horizons(model), SHORT_HORIZONS)
-        self.assertEqual(horizon_group(3), "short")
-        self.assertEqual(horizon_group(24), "mid")
-        self.assertEqual(horizon_group(60), "long")
+        # contract-mid-horizons §5: 3, 6 short; 12, 24 mid; past 24 long.
+        self.assertEqual([horizon_group(h) for h in (3, 6, 12, 24, 36, 60)],
+                         ["short", "short", "mid", "mid", "long", "long"])
 
     def test_mid24_horizon_set_is_allowed_and_others_are_not(self):
         self.assertEqual(artifact_horizons({"format": 2, "horizons": [3, 6, 12, 24]}), MID24_HORIZONS)

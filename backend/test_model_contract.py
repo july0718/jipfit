@@ -144,6 +144,19 @@ class FormatTwoTests(unittest.TestCase):
         self.refused("must not describe a sequence", format_2(sequence={"months": 18, "channels": ["x"]}))
         self.refused("25 Seoul districts", format_2(scope=["11215"]))
 
+    def test_eligibility_spec_and_horizon_sources_are_checked(self):
+        """contract-mid-horizons §1-2, §4."""
+        self.load(format_2(eligibility={"min_count12": 1, "mid_min_count12": 3}))
+        self.refused("mid_min_count12 must be 3", format_2(eligibility={"min_count12": 1, "mid_min_count12": 1}))
+        self.refused("min_count12 must be 1 or 3", format_2(eligibility={"min_count12": 2}))
+        self.refused("mid_direct setting", format_2(spec={"mid_horizons": [24]}))
+        self.load(format_2(horizon_sources={"3": "curve", "6": "curve", "12": "curve"}))
+        self.refused("Invalid horizon_sources", format_2(horizon_sources={"3": "curve"}))
+        model = StubPredictor()
+        model.horizon_sources = {"3": "curve", "6": "curve", "12": "curve"}
+        self.refused("horizon_sources do not match", format_2(
+            model=model, horizon_sources={"3": "curve", "6": "curve", "12": "direct"}))
+
 
 class OutputCheckTests(unittest.TestCase):
     ROWS = [{"log_current": 7.0}, {"log_current": 6.5}]
