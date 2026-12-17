@@ -14,7 +14,8 @@
 | 학군 참고 정보 API·화면 | school-ref `d0d8d0d` | main `3b24af2`(PR #37)에 들어감 |
 | 교수님 피드백 연결(`mid_top20`, 설명 끝 문장, 카드 아래 분석 한 줄) | **feedback-school `028bd55`** | 로컬 브랜치, 미병합 |
 | 확정된 미래 정보(참고) 카드 | future-info `5a78da0` | amenity-map에 포함됨(따로 병합하지 않음) |
-| 주변 생활시설 참고 정보 + 지도 표시(마트·백화점, 종합병원, 공원, 1km 안 학원 수, 개통 예정 역 마커) | **amenity-map `beda30d`**(future-info 위) | 로컬 브랜치, 미병합 |
+| 주변 생활시설 참고 정보 + 지도 표시(마트·백화점, 종합병원, 공원, 1km 안 학원 수, 개통 예정 역 마커) | amenity-map `beda30d`(future-info 위) | caution-1y에 포함됨(따로 병합하지 않음) |
+| 1년 예측 주의 문구(단지 상세 카드·전체 기간 표·그래프·비교·목록·지도 툴팁) | **caution-1y `b5fd855`**(amenity-map 위) | 로컬 브랜치, 미병합. 프론트 테스트 89건 통과, 빌드 성공 |
 
 - feedback-school과 future-info는 `backend` `dbf8e16`에서, amenity-map은 future-info에서 시작했다. 백엔드 전체 테스트: feedback-school 865건, amenity-map 868건 실행 실패 0(건너뜀은 이 PC에 테스트용 PostgreSQL이 없어서인 47건 + 허용분). 프론트 테스트 82·88건 통과, 빌드 성공.
 - main `3b24af2`의 Pages 배포는 이미 끝났다. 공개 사이트는 이 기능들을 표시하지 않는다(1절).
@@ -38,10 +39,10 @@ git merge --no-ff feedback-school -m "Merge feedback-school (학군 분석을 �
 ```
 
 ```powershell
-git merge --no-ff amenity-map -m "Merge amenity-map (미래 정보 카드 + 주변 생활시설) into backend"
+git merge --no-ff caution-1y -m "Merge caution-1y (미래 정보 카드 + 주변 생활시설 + 1년 주의 문구) into backend"
 ```
 
-두 번째 병합은 `backend/explain.py` **한 곳**에서 충돌한다(`git merge-tree 028bd55 beda30d`로 확인). 충돌 부분을 아래 세 줄로 바꾼다:
+두 번째 병합은 `backend/explain.py` **한 곳**에서 충돌한다(`git merge-tree feedback-school caution-1y`로 확인, 프론트 파일은 자동 병합). 충돌 부분을 아래 세 줄로 바꾼다:
 
 ```python
         "school_reference": school,
@@ -75,7 +76,7 @@ push와 PR:
 
 ```powershell
 git push origin backend
-gh pr create --base main --head backend --title "2구간: 학군 분석 연결 + 미래 정보 카드 + 주변 생활시설" --body "feedback-school 028bd55, future-info 5a78da0, amenity-map beda30d. 모델 변경 없음(W2_hl48)."
+gh pr create --base main --head backend --title "2구간: 학군 분석 연결 + 미래 정보 카드 + 주변 생활시설 + 1년 주의 문구" --body "feedback-school 028bd55, future-info 5a78da0, amenity-map beda30d, caution-1y b5fd855. 모델 변경 없음(W2_hl48)."
 ```
 
 - CI `backend-tests`·`feature19-checks`가 통과하면 병합한다. 병합 뒤 `deploy-pages.yml`이 공개 사이트를 다시 만든다.
