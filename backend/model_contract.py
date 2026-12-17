@@ -18,8 +18,8 @@ from typing import Protocol
 import joblib
 import numpy as np
 
-SHORT_HORIZONS = (3, 6, 12)
-MID_HORIZONS = (24, 36)
+SHORT_HORIZONS = (3, 6, 12)     # The 12-month target matures like the short ones; its display group is "mid".
+MID_HORIZONS = (24, 36)         # Historical names: the display groups are SHORT_GROUP_MAX / MID_GROUP_MAX.
 LONG_HORIZONS = (48, 60)
 ALL_HORIZONS = (3, 6, 12, 24, 36, 48, 60)
 MID24_HORIZONS = (3, 6, 12, 24)     # W7: the short curve plus a direct 24-month forecast (plan-w7-mid24 §B1).
@@ -145,19 +145,22 @@ def check_spec(recipe, spec):
     check_eligibility(spec.get("eligibility"))
 
 
+def _model_spec(model):
+    spec = getattr(model, "spec", None) if model is not None else None
+    return spec if isinstance(spec, dict) else {}
+
+
 def eligibility_of(artifact_or_model):
     """(min_count12, mid_min_count12): the artifact's ``eligibility``, else its model's ``spec["eligibility"]``,
-    else (3, 3). Format 1 is always (3, 3)."""
+    else (3, 3)."""
     found = None
-    if isinstance(artifact_or_model, dict):
-        if artifact_format(artifact_or_model) == 1:
-            return DEFAULT_MIN_COUNT12, DEFAULT_MIN_COUNT12
+    if isinstance(artifact_or_model, dict):        # Format 1 artifacts carry no eligibility: (3, 3).
         found = artifact_or_model.get("eligibility")
         model = artifact_or_model.get("model")
     else:
         model = artifact_or_model
     if found is None:
-        found = (getattr(model, "spec", None) or {}).get("eligibility") if model is not None else None
+        found = _model_spec(model).get("eligibility")
     found = found or {}
     check_eligibility(found)
     return (int(found.get("min_count12", DEFAULT_MIN_COUNT12)),
@@ -213,17 +216,19 @@ def artifact_horizon_sources(artifact_or_model):
     if found is None and model is not None:
         found = getattr(model, "horizon_sources", None)
     if found is None:
-        if spec is None:
-            spec = getattr(model, "spec", None)
+        if not isinstance(spec, dict):
+            spec = _model_spec(model)
         return default_horizon_sources(horizons, spec)
     return check_horizon_sources(found, horizons)
 
 
 def horizon_group(months):
+    """Display group (contract §5): 3, 6 short; 12, 24 mid; longer long (no artifact makes them). The verdict
+    rules do not follow it: they split at 12 months, by when a target matures."""
     months = int(months)
-    if months <= 12:
+    if months <= SHORT_GROUP_MAX:
         return "short"
-    if months <= 36:
+    if months <= MID_GROUP_MAX:
         return "mid"
     return "long"
 
@@ -274,10 +279,19 @@ def validate_artifact(artifact):
     quantiles = artifact_quantiles(artifact)
     if quantiles is not None and not callable(getattr(model, "predict_quantiles", None)):
         raise ValueError("Artifact declares quantiles but model lacks predict_quantiles")
-    eligibility = artifact.get("eligibility")
-    if eligibility is not None:
-        if not isinstance(eligibility, dict) or eligibility.get("min_count12") not in (1, 3):
-            raise ValueError(f"Invalid artifact eligibility: {eligibility!r}")
+    try:
+        check_eligibility(artifact.get("eligibility"))
+        if isinstance(artifact["spec"], dict):
+            check_spec(artifact.get("recipe"), artifact["spec"])
+    except ValueError as error:
+        raise ValueError(f"Invalid artifact eligibility or spec: {error}") from None
+    recorded = artifact.get("horizon_sources")
+    if recorded is not None:
+        check_horizon_sources(recorded, horizons)
+        own = getattr(model, "horizon_sources", None)
+        if own is not None and dict(own) != dict(recorded):
+            raise ValueError("Artifact horizon_sources do not match its model")
+    artifact_horizon_sources(artifact)
     sequence = artifact["sequence"]
     if artifact["input_kind"] == "sequence":
         if not sequence or not sequence.get("channels") or getattr(model, "sequence", None) != sequence:

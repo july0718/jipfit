@@ -125,6 +125,64 @@ class ArtifactEligibilityTests(unittest.TestCase):
         self.assertEqual(seen, [3, 1])
 
 
+class W7Like:
+    """A (3, 6, 12, 24) tabular model that answers every row, as a recipe does (it may not know count12)."""
+    input_kind = "tabular"
+    horizons = (3, 6, 12, 24)
+
+    def __init__(self, eligibility=None):
+        self.features = ["log_current"]
+        self.spec = {"eligibility": eligibility} if eligibility else {}
+
+    def predict(self, table, months=None):
+        return np.tile(np.array([0.01, 0.02, 0.04, 0.08]), (len(table), 1))
+
+
+class PerHorizonServingTests(unittest.TestCase):
+    """contract-mid-horizons §3: a sparse row gets no mid-group horizon (12, 24): NaN in arrays, left out of the
+    response; rows with count12 >= 3 are served exactly as before."""
+
+    @staticmethod
+    def row(count12, name="A"):
+        return {"complex_id": f"서울특별시 구로구 구로동 {name}", "area_group": 84, "representative_area": 84.0,
+                "month": "2026-11", "log_current": 7.0, "count12": count12}
+
+    def test_sparse_rows_lose_the_mid_group_only(self):
+        model = W7Like({"min_count12": 1, "mid_min_count12": 3})
+        rows = [self.row(5, "A"), self.row(2, "B"), self.row(1, "C")]
+        growth = inference.predict_growth(model, rows)
+        np.testing.assert_array_equal(growth[0], [0.01, 0.02, 0.04, 0.08])
+        np.testing.assert_array_equal(np.isnan(growth[1:]), [[False, False, True, True]] * 2)
+        served = inference.forecast_many(model, rows)
+        self.assertEqual([item["months"] for item in served[0]["forecasts"]], [3, 6, 12, 24])
+        for result in served[1:]:
+            self.assertEqual([item["months"] for item in result["forecasts"]], [3, 6])
+            self.assertEqual({item["horizon_group"] for item in result["forecasts"]}, {"short"})
+        self.assertEqual([item["horizon_group"] for item in served[0]["forecasts"]],
+                         ["short", "short", "mid", "mid"])
+
+    def test_stamped_eligibility_wins_and_the_default_masks_nothing_it_serves(self):
+        model = W7Like()
+        model.serving_min_count12, model.serving_mid_min_count12 = 1, 3
+        self.assertEqual(inference.serving_eligibility(model), (1, 3))
+        self.assertEqual(inference.serving_eligibility(W7Like()), (3, 3))
+        rows = [self.row(3), self.row(9, "B"), {**self.row(None, "C")}]
+        self.assertTrue(np.isfinite(inference.predict_growth(W7Like(), rows)).all())
+
+    def test_panel_predictions_mask_sparse_rows(self):
+        panel = pd.DataFrame({"log_current": [7.0, 7.0], "count12": [4.0, 1.0]})
+        growth = inference.predict_panel(W7Like({"min_count12": 1}), panel, require_finite=False)
+        np.testing.assert_array_equal(np.isnan(growth), [[False] * 4, [False, False, True, True]])
+
+    def test_checked_growth_requires_values_only_where_served(self):
+        served = np.array([[True, True, False]])
+        inference.checked_growth(np.array([[0.1, 0.2, np.nan]]), 1, served=served)
+        with self.assertRaisesRegex(ValueError, "not served"):
+            inference.checked_growth(np.array([[0.1, 0.2, 0.3]]), 1, served=served)
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            inference.checked_growth(np.array([[0.1, np.nan, np.nan]]), 1, served=served)
+
+
 class WindowTradesTests(unittest.TestCase):
     """The input window keeps the trades the training panel keeps."""
 

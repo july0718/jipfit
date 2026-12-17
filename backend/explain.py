@@ -84,15 +84,18 @@ def group_shapley(predict, table, baseline, groups, chunk=8192):
 def model_correction(model, months):
     """Log growth per horizon that no feature drives: the joint curve's calibration ``bias_`` (zero without it).
 
-    A model with a ``short_model`` (W7 mid_direct) takes the short horizons from that joint curve; its 24-month
-    regressor has no calibration, so that horizon gets zero."""
+    A model with a ``short_model`` (mid_direct) takes the horizons its ``horizon_sources`` mark "curve" from that
+    joint curve; a "direct" or "drift" horizon (24 months, and 12 months with mid12_source direct) has no
+    calibration, so it gets zero (contract-mid-horizons §4)."""
     from joint_model import JointCurve, basis
+    from model_contract import artifact_horizon_sources
 
     short = getattr(model, "short_model", None)
     if short is not None:
         months = [int(month) for month in months]
+        sources = artifact_horizon_sources(model)
         result = np.zeros(len(months))
-        inner = [month for month in months if month <= 12]
+        inner = [month for month in months if month <= 12 and sources.get(str(month), "curve") == "curve"]
         if inner:
             values = model_correction(short, inner)
             for month, value in zip(inner, values):
@@ -170,9 +173,10 @@ def explain_rows(model, rows, baseline):
 
     One dict per row: the factors and, per horizon, the baseline forecast, each factor's part and the model
     correction, in log growth and in return percentage points; ``reference_percent`` plus the parts'
-    ``percent_points`` equals that horizon's served ``return_percent``.
+    ``percent_points`` equals that horizon's served ``return_percent``. A horizon the row is not served (a sparse
+    row's mid group) is left out, as in the forecast.
     """
-    from inference import _prepare_rows, forecast_log_offset, run_model
+    from inference import _prepare_rows, forecast_log_offset, run_model, served_horizons
     from model_contract import artifact_horizons
 
     rows = list(rows)
@@ -186,11 +190,14 @@ def explain_rows(model, rows, baseline):
     reference, contributions = group_shapley(lambda grid: run_model(model, grid), table, baseline, groups)
     correction = model_correction(model, horizons)
     served = np.asarray(run_model(model, table), dtype=float)
+    given = served_horizons(model, [row.get("count12") for row in rows])
     keys = [*((key, label) for key, label, _ in groups), CORRECTION]
     result = []
     for index, row in enumerate(rows):
         items = []
         for position, months in enumerate(horizons):
+            if not given[index, position]:
+                continue
             offset = forecast_log_offset(row, months)
             reference_log = float(reference[index, position] - correction[position])
             parts = [*contributions[index, :, position], correction[position] + offset]

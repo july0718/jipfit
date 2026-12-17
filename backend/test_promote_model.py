@@ -390,6 +390,35 @@ class PromotionTests(unittest.TestCase):
         self.refused("F2021 artifacts differ in: eligibility", folds=folds,
                      report=self.save_report("open.json", directory=folds, extra=report))
 
+    def test_a_served_direct_12_months_needs_a_passed_mid12_verdict(self):
+        """contract-mid-horizons §4: the 12-month source is recorded in the artifact and tied to the report."""
+        direct = {"horizon_sources": {"3": "curve", "6": "curve", "12": "direct"}}
+        service = self.save("direct", artifact("2026-11", **direct))
+        folds = self.save_folds("direct-folds", **direct)
+        arguments = dict(service=service, folds=folds)
+        message = "mid12_verdict 합격이 필요"
+        self.refused(message, report=self.save_report("none.json", directory=folds), **arguments)
+        for name, verdict in (("no.json", {"passed": False, "served": "direct"}),
+                              ("truthy.json", {"passed": 1, "served": "direct"})):
+            with self.subTest(name=name):
+                self.refused(message, report=self.save_report(name, directory=folds, extra={"mid12_verdict": verdict}),
+                             **arguments)
+        self.refused("12개월 판정은 curve 기준", report=self.save_report(
+            "other.json", directory=folds, extra={"mid12_verdict": {"passed": True, "served": "curve"}}), **arguments)
+        passed = self.save_report("yes.json", directory=folds,
+                                  extra={"mid12_verdict": {"passed": True, "served": "direct"}})
+        self.assertEqual(self.promote(report=passed, **arguments)["cutoff"], "2026-11")
+
+    def test_a_curve_12_months_reports_its_mid12_verdict_only_and_the_sources_must_agree(self):
+        failed = self.save_report("failed.json", extra={"mid12_verdict": {"passed": False, "served": "curve"}})
+        self.assertEqual(self.promote(report=failed)["cutoff"], "2026-11")
+        self.module.rollback(self.root)
+        direct = {"horizon_sources": {"3": "curve", "6": "curve", "12": "direct"}}
+        self.refused("F2021 artifacts differ in: horizon_sources",
+                     service=self.save("direct-only", artifact("2026-11", **direct)),
+                     report=self.save_report("plain.json", extra={"mid12_verdict": {"passed": True,
+                                                                                    "served": "direct"}}))
+
     def test_the_command_needs_one_complete_action(self):
         for argv in ([], ["--service", "a"], ["--rollback", "--report", "r"]):
             with self.subTest(argv=argv), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
