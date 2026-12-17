@@ -25,6 +25,12 @@ HOME = {"complex_id": "서울특별시 광진구 구의동|1|현대", "name": "�
 APT = ["광진구", "구의동", "구의현대아파트", 37.5, 127.1, 200, 250]
 CATALOG = {"apartments": [APT], "stations": [["A", "1호선", 37.5, 127.1]],
            "schools": [["S", "초등학교", "도로 1", 37.501, 127.1]]}
+NEARBY_CATALOG = {
+    "marts": [["마트", "대형마트", "서울특별시 광진구 구의동 1", 37.5, 127.1]],
+    "hospitals": [["병원", "서울특별시 광진구 구의동 1", 37.5, 127.1]],
+    "parks": [["공원", 10000.0, 37.5, 127.1]],
+    "academies": [["서울특별시 광진구 구의동 1", 37.5, 127.1]],
+}
 
 
 def other(number, **changes):
@@ -51,7 +57,8 @@ class FacilityDB:
 
     def __init__(self, **tables):
         names = ("facility_apartments", "facility_stations", "facility_schools", "facility_school_anchors",
-                 "facility_sources", "complex_facilities", "complexes")
+                 "facility_marts", "facility_hospitals", "facility_parks", "facility_academies",
+                 "facility_geocode", "facility_sources", "complex_facilities", "complexes")
         self.tables = {name: list(tables.get(name, [])) for name in names}
         self.log = []
 
@@ -122,16 +129,16 @@ class FacilityDB:
 
 def stored(source, *rows, month=None, label=None):
     """Tables holding the given catalog rows (seq in the given order) and their source record."""
-    table, columns = facilities.CATALOGS[source]
+    table, columns = facilities.ALL_CATALOGS[source]
     values = [(seq, *row) for seq, row in enumerate(rows)] if columns[0] == "seq" else rows
     return {table: [dict(zip(columns, row)) for row in values],
             "facility_sources": [{"source": source, "label": label or source, "row_count": len(rows),
                                   "refreshed_month": month}]}
 
 
-def catalog_db(catalog=CATALOG, homes=(HOME,), **extra):
+def catalog_db(catalog=CATALOG, homes=(HOME,), nearby=NEARBY_CATALOG, **extra):
     tables = {"facility_sources": [], "complexes": [dict(home) for home in homes]}
-    for source, rows in catalog.items():
+    for source, rows in {**catalog, **nearby}.items():
         part = stored(source, *rows)
         tables["facility_sources"] += part.pop("facility_sources")
         tables.update(part)
@@ -198,11 +205,11 @@ class SeedTests(unittest.TestCase):
         self.printed = patcher.start()
         self.addCleanup(patcher.stop)
 
-    def seed_folder(self, catalog):
+    def seed_folder(self, catalog, nearby=NEARBY_CATALOG):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
-        for source, rows in catalog.items():
+        for source, rows in {**catalog, **nearby}.items():
             (root / f"{source}.json").write_text(
                 json.dumps({"source": f"{source} 사본", "rows": rows}, ensure_ascii=False), encoding="utf-8")
         (root / "school-anchors.json").write_text(
@@ -219,10 +226,17 @@ class SeedTests(unittest.TestCase):
         self.assertEqual([(r["source"], r["label"], r["row_count"], r["refreshed_month"])
                           for r in db.tables["facility_sources"]],
                          [("apartments", "apartments 사본", 1, None), ("stations", "stations 사본", 1, None),
-                          ("schools", "schools 사본", 2, None)])
+                          ("schools", "schools 사본", 2, None), ("marts", "marts 사본", 1, None),
+                          ("hospitals", "hospitals 사본", 1, None), ("parks", "parks 사본", 1, None),
+                          ("academies", "academies 사본", 1, None)])
         self.assertEqual(len(db.tables["facility_school_anchors"]), 1)
         (row,) = db.tables["complex_facilities"]
         self.assertEqual((row["households"], json.loads(row["schools"])[0][0]), (200, "뒤"))
+        self.assertEqual(json.loads(row["nearby"]), {
+            "mart": {"name": "마트", "distance_m": 0, "latitude": 37.5, "longitude": 127.1},
+            "hospital": {"name": "병원", "distance_m": 0, "latitude": 37.5, "longitude": 127.1},
+            "park": {"name": "공원", "distance_m": 0, "latitude": 37.5, "longitude": 127.1},
+            "academy_count_1km": 1})
         self.assertEqual(db.log[1], ("SELECT pg_advisory_xact_lock(%s)", (facilities.LOCK,)))
 
     def test_filled_tables_are_neither_seeded_nor_recomputed(self):
@@ -261,9 +275,11 @@ class SeedTests(unittest.TestCase):
         db = FacilityDB(complexes=[dict(HOME)])
         facilities.ensure_facilities(db)
         self.assertEqual({r["source"]: r["row_count"] for r in db.tables["facility_sources"]},
-                         {"apartments": 2712, "stations": 520, "schools": 1317})
+                         {"apartments": 2712, "stations": 520, "schools": 1317,
+                          "marts": 91, "hospitals": 59, "parks": 413, "academies": 8469})
         self.assertEqual(len(db.tables["facility_school_anchors"]), 1317)
         self.assertEqual([r["seq"] for r in db.tables["facility_schools"]], list(range(1317)))
+        self.assertEqual([r["seq"] for r in db.tables["facility_academies"]], list(range(8469)))
 
     def test_a_failed_seed_is_reported_by_type_and_the_updater_goes_on(self):
         with patch.object(refresh.psycopg, "connect", return_value=FacilityDB()), \
@@ -317,8 +333,16 @@ class SyncTests(unittest.TestCase):
         rows = {r["complex_id"]: r for r in db.tables["complex_facilities"]}
         self.assertEqual(set(rows), {HOME["complex_id"], unplaced["complex_id"]})
         self.assertEqual(json.loads(rows[HOME["complex_id"]]["station"]), ["A", "1호선", 0, 37.5, 127.1])
+        self.assertEqual(json.loads(rows[HOME["complex_id"]]["nearby"]), {
+            "mart": {"name": "마트", "distance_m": 0, "latitude": 37.5, "longitude": 127.1},
+            "hospital": {"name": "병원", "distance_m": 0, "latitude": 37.5, "longitude": 127.1},
+            "park": {"name": "공원", "distance_m": 0, "latitude": 37.5, "longitude": 127.1},
+            "academy_count_1km": 1})
         self.assertEqual((rows[unplaced["complex_id"]]["station"], rows[unplaced["complex_id"]]["schools"]),
                          (None, None))
+        self.assertIsNone(rows[unplaced["complex_id"]]["nearby"])
+        for table in ("facility_marts", "facility_hospitals", "facility_parks", "facility_academies"):
+            self.assertTrue(db.statements(f"FROM {table} ORDER BY seq"), table)
         self.printed.assert_called_with("Facilities sync: 2 complexes", flush=True)
 
     def test_stations_and_schools_are_read_in_source_order(self):
@@ -375,7 +399,7 @@ class RefreshSourceTests(unittest.TestCase):
 
     def sources(self):
         return {r["source"]: (r["label"], r["row_count"], r["refreshed_month"])
-                for r in self.db.tables["facility_sources"]}
+                for r in self.db.tables["facility_sources"] if r["source"] in facilities.SOURCES}
 
     def test_every_source_is_replaced_in_response_order_and_the_summary_recomputed(self):
         failed, sync, output = self.run_refresh()
@@ -577,6 +601,23 @@ class CommandTests(unittest.TestCase):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("facilities.py", dockerfile)
         self.assertIn("COPY facilities_seed/ facilities_seed/", dockerfile)
+        self.assertNotIn("nearby_places.json", dockerfile)
+
+    def test_the_fixed_nearby_files_are_gone(self):
+        self.assertFalse((ROOT / "data" / "nearby_places.json").exists())
+        self.assertFalse((ROOT / "build_nearby_places.py").exists())
+        self.assertFalse((ROOT / "data" / "nearby_sources").exists())
+
+    def test_schema_adds_living_facility_tables_and_the_nearby_column(self):
+        sql = (ROOT / "db" / "metadata_refresh.sql").read_text(encoding="utf-8")
+        for table in ("facility_marts", "facility_hospitals", "facility_parks",
+                      "facility_academies", "facility_geocode"):
+            self.assertIn(f"CREATE TABLE IF NOT EXISTS {table} (", sql)
+        self.assertIn("ALTER TABLE complex_facilities ADD COLUMN IF NOT EXISTS nearby jsonb;", sql)
+        self.assertIn("kind IN ('대형마트', '백화점')", sql)
+        self.assertIn("area_m2 double precision", sql)
+        self.assertIn("'apartments', 'stations', 'schools', 'marts', 'hospitals', 'parks', 'academies'",
+                      " ".join(sql.split()))
 
     def test_the_updater_gets_the_keys(self):
         updater = (ROOT.parent / "compose.yaml").read_text(encoding="utf-8").split("\n  updater:")[1]

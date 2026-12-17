@@ -20,6 +20,7 @@ import unicodedata
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+import numpy as np
 import psycopg
 
 ROOT = Path(__file__).resolve().parent
@@ -27,11 +28,19 @@ SEED = ROOT / "facilities_seed"
 KST = timezone(timedelta(hours=9))
 LOCK = 1121507  # One replacement of the catalogs or of complex_facilities at a time.
 SOURCES = ("apartments", "stations", "schools")
+NEARBY_SOURCES = ("marts", "hospitals", "parks", "academies")
 CATALOGS = {
     "apartments": ("facility_apartments", ("gu", "dong", "name", "latitude", "longitude", "households", "parking")),
     "stations": ("facility_stations", ("seq", "name", "lines", "latitude", "longitude")),
     "schools": ("facility_schools", ("seq", "name", "level", "address", "latitude", "longitude")),
 }
+NEARBY_CATALOGS = {
+    "marts": ("facility_marts", ("seq", "name", "kind", "address", "latitude", "longitude")),
+    "hospitals": ("facility_hospitals", ("seq", "name", "address", "latitude", "longitude")),
+    "parks": ("facility_parks", ("seq", "name", "area_m2", "latitude", "longitude")),
+    "academies": ("facility_academies", ("seq", "address", "latitude", "longitude")),
+}
+ALL_CATALOGS = {**CATALOGS, **NEARBY_CATALOGS}
 ANCHORS = ("facility_school_anchors", ("name", "level", "address", "latitude", "longitude"))
 KEYS = {"apartments": "SEOUL_DATA_API_KEY", "stations": "TDATA_SUBWAY_API_KEY", "schools": "NEIS_API_KEY"}
 LEVELS = ("초등학교", "중학교", "고등학교")
@@ -126,6 +135,73 @@ def compute_facilities(complexes, catalog):
             station, found = nearby[lat, lon]
         result[home["complex_id"]] = {"households": households, "parking": parking,
                                       "station": station, "schools": found}
+    return result
+
+
+def _nearby_distances(origin, points):
+    """Vectorized haversine in metres, exactly as the former build_nearby_places.py."""
+    lat, lon = origin
+    y, x = points
+    a = np.sin((lat - y) / 2) ** 2 + np.cos(lat) * np.cos(y) * np.sin((lon - x) / 2) ** 2
+    return 2 * 6_371_008.8 * np.arcsin(np.sqrt(a))
+
+
+def _nearby_points(rows, latitude, longitude):
+    return np.radians([(float(row[latitude]), float(row[longitude])) for row in rows]).reshape(-1, 2).T
+
+
+def load_park_exclusions():
+    """(name, latitude, longitude) rows people excluded from the park catalog (e.g. a wrong coordinate)."""
+    try:
+        document = json.loads((SEED / "park_exclusions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {(item["name"], float(item["latitude"]), float(item["longitude"]))
+            for item in document.get("excluded", [])}
+
+
+def _nearby_nearest(origin, rows, points, latitude, longitude):
+    if not rows:
+        return None
+    metres = _nearby_distances(origin, points)
+    index = int(metres.argmin())
+    row = rows[index]
+    return {"name": row[0], "distance_m": round(float(metres[index])),
+            "latitude": float(row[latitude]), "longitude": float(row[longitude])}
+
+
+def compute_nearby(complexes, catalog, exclusions=None):
+    """Nearest mart, hospital and park plus the academy count within 1 km for every complex.
+
+    catalog rows are in stored source order: marts [name, kind, address, latitude, longitude],
+    hospitals [name, address, latitude, longitude], parks [name, area_m2, latitude, longitude] and
+    academies [address, latitude, longitude]. The distance formula, Earth radius, Python round() and
+    first-row tie rule match the former build_nearby_places.py. A complex without usable coordinates
+    has no entry (NULL in complex_facilities.nearby).
+    """
+    if exclusions is None:
+        exclusions = load_park_exclusions()
+    parks = [row for row in catalog.get("parks", [])
+             if (row[0], float(row[2]), float(row[3])) not in exclusions]
+    prepared = {}
+    for kind, (rows, latitude, longitude) in {
+        "mart": (catalog.get("marts", []), 3, 4),
+        "hospital": (catalog.get("hospitals", []), 2, 3),
+        "park": (parks, 2, 3),
+    }.items():
+        prepared[kind] = (rows, _nearby_points(rows, latitude, longitude), latitude, longitude)
+    academies = _nearby_points(catalog.get("academies", []), 1, 2)
+    result = {}
+    for home in complexes:
+        lat, lon = home["latitude"], home["longitude"]
+        if not valid(lat, lon):
+            result[home["complex_id"]] = None
+            continue
+        origin = np.radians([lat, lon])
+        item = {kind: _nearby_nearest(origin, rows, points, latitude, longitude)
+                for kind, (rows, points, latitude, longitude) in prepared.items()}
+        item["academy_count_1km"] = int(np.count_nonzero(_nearby_distances(origin, academies) <= 1000))
+        result[home["complex_id"]] = item
     return result
 
 
@@ -351,7 +427,7 @@ def _insert(db, table, columns, rows):
 
 def _replace_catalog(db, source, rows, label, month):
     """Swap one source's rows (numbered in their given order) and record where they came from."""
-    table, columns = CATALOGS[source]
+    table, columns = ALL_CATALOGS[source]
     db.execute(f"DELETE FROM {table}")
     _insert(db, table, columns,
             [(seq, *row) for seq, row in enumerate(rows)] if columns[0] == "seq" else [tuple(row) for row in rows])
@@ -375,8 +451,8 @@ def ensure_facilities(db, *, compute=True):
     """
     with db.transaction():
         _lock(db)
-        for source in SOURCES:
-            if not _row_count(db, CATALOGS[source][0]):
+        for source in (*SOURCES, *NEARBY_SOURCES):
+            if not _row_count(db, ALL_CATALOGS[source][0]):
                 document = _seed(source)
                 _replace_catalog(db, source, document["rows"], document["source"], None)
                 print(f"Facilities seed {source}: {len(document['rows']):,}", flush=True)
@@ -395,6 +471,12 @@ def load_catalog(db):
             for source, (table, columns) in CATALOGS.items()}
 
 
+def load_nearby_catalog(db):
+    """The stored living facility catalogs in source order (seq), without the seq column."""
+    return {source: _read(db, table, [c for c in columns if c != "seq"], " ORDER BY seq")
+            for source, (table, columns) in NEARBY_CATALOGS.items()}
+
+
 def sync_complex_facilities(db):
     """Replace complex_facilities from the stored catalogs in one transaction; return the number of complexes."""
     with db.transaction():
@@ -405,6 +487,9 @@ def sync_complex_facilities(db):
         fields = ("complex_id", "name", "address", "latitude", "longitude")
         complexes = [dict(zip(fields, row)) for row in _read(db, "complexes", fields, " ORDER BY complex_id")]
         computed = compute_facilities(complexes, catalog)
+        nearby = compute_nearby(complexes, load_nearby_catalog(db))
+        for complex_id, item in computed.items():
+            item["nearby"] = nearby.get(complex_id)
 
         def encoded(value):
             return None if value is None else json.dumps(value, ensure_ascii=False)
@@ -412,10 +497,11 @@ def sync_complex_facilities(db):
         db.execute("DELETE FROM complex_facilities")
         with db.cursor() as cur:
             cur.executemany("""
-                INSERT INTO complex_facilities(complex_id, households, parking, station, schools)
-                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb)
+                INSERT INTO complex_facilities(complex_id, households, parking, station, schools, nearby)
+                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb)
             """, [(complex_id, item["households"], item["parking"], encoded(item["station"]),
-                   encoded(item["schools"])) for complex_id, item in computed.items()])
+                   encoded(item["schools"]), encoded(item["nearby"]))
+                  for complex_id, item in computed.items()])
     print(f"Facilities sync: {len(computed):,} complexes", flush=True)
     return len(computed)
 
@@ -453,7 +539,7 @@ def refresh_sources(today, *, dry_run=False):
             with psycopg.connect(connect_timeout=8) as db:
                 if not dry_run:
                     _lock(db)
-                current = _row_count(db, CATALOGS[source][0])
+                current = _row_count(db, ALL_CATALOGS[source][0])
                 if not rows or len(rows) < 0.70 * current:
                     print(f"Facilities {source}: received {len(rows):,} rows, stored {current:,}", flush=True)
                     raise ValueError("incomplete catalog")
