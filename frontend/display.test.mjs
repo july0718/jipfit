@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
   formatWon, groupPyeongLabel, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
-  markerGroup, markerPyeongLabel, perPyeong, pyeongBasis, targetMonth, targetWindow, tradePyeongLabel,
+  markerGroup, markerPyeongLabel, perPyeong, pyeongBasis, schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel,
   unitTypeLines } from "./display.mjs";
 
 const confirmed = (low, high = low) => ({pyeong_min: low, pyeong_max: high});
@@ -144,6 +144,18 @@ test("changeClass colours only changes that show as non-zero", () => {
   assert.deepEqual([0.004, 0.005, -0.003, -0.005, 1.5, -2, 0].map(changeClass),
     ["", "positive", "", "negative", "positive", "negative", ""]);
   assert.deepEqual([null, undefined, NaN, "x"].map(changeClass), ["", "", "", ""]);
+});
+
+test("school context preserves each indicator's rank and hides missing disclosures", () => {
+  assert.equal(schoolReferenceRows(null), null);
+  assert.equal(schoolReferenceRows(undefined), null);
+  const rows = schoolReferenceRows({
+    middle_schools: [{name: "가중학교", distance_m: 1200, elite_rate: 0}],
+    retake_rate: 0.483687, elite_share: 0.226593, univ4_rate: 0.446935,
+    ranks: {retake_rate: 1, elite_share: 2, univ4_rate: 10}
+  });
+  assert.deepEqual(rows.schools, [{name: "가중학교", distance: "1,200m", rate: "0.0%"}]);
+  assert.deepEqual(rows.group.map(item => [item.rate, item.rank]), [["48.4%", 1], ["22.7%", 2], ["44.7%", 10]]);
 });
 
 test("explanations match only the selected period and keep the API text and correction separate", () => {

@@ -11,6 +11,7 @@ COPY indexed_reference.py backfill_history.py import_coordinates.py districts.py
 COPY apply_lifecycle_baseline.py delete_complexes.py lifecycle_admin.py facilities.py station_openings.py planned_stations.py rent_trades.py macro_series.py redevelopment.py building_ledger.py reb_stats.py ./
 COPY forecast_tracking.py import_backtest.py performance_report.py ./
 COPY lifecycle_check/*.py lifecycle_check/
+COPY data/school_reference.json data/
 COPY facilities_seed/ facilities_seed/
 COPY db/user_accounts.sql db/trade_status.sql db/regions.sql db/metadata_refresh.sql db/trade_revisions.sql db/forecast_performance.sql db/long_horizon.sql db/
 COPY accounts.py account_api.py account_mail.py database.py complex_list.py unit_types.py supply_areas.py main.py inference.py seoul_reference.py joint_model.py joint_model.joblib export_public_json.py check_public_json.py benchmark_web.py refresh_metadata.py ./
