@@ -108,14 +108,18 @@ test("horizons are named by years when whole and carry their target months", () 
   assert.equal(targetWindow("2026-11", 3), "2026-12~2027-02");
 });
 
-test("period tabs appear only when the model reaches two years", () => {
-  assert.equal(horizonGroups([{months: 3}, {months: 6}, {months: 12}]), null);
-  const seven = [3, 6, 12, 24, 36, 48, 60].map(months => ({months}));
-  assert.deepEqual(horizonGroups(seven).map(g => [g.key, g.forecasts.map(f => f.months)]),
-    [["short", [3, 6, 12]], ["mid", [24, 36]], ["long", [48, 60]]]);
-  // The API's own grouping wins over the month count.
-  assert.deepEqual(horizonGroups([{months: 12, horizon_group: "short"}, {months: 24, horizon_group: "mid"}])
-    .map(g => g.key), ["short", "mid"]);
+test("period tabs reflect the available horizons, including a single mid horizon", () => {
+  const groups = (...months) => horizonGroups(months.map(months => ({months})));
+  assert.equal(groups(3, 6), null);
+  assert.deepEqual(groups(3, 6, 12).map(g => g.label), ["단기 3·6개월", "중기 1년"]);
+  assert.deepEqual(groups(6, 24, 12).map(g => g.label), ["단기 6개월", "중기 1·2년"]);
+  assert.deepEqual(groups(6, 7, 12, 24, 25, 36).map(g => [g.key, g.forecasts.map(f => f.months)]),
+    [["short", [6]], ["mid", [7, 12, 24]], ["long", [25, 36]]]);
+});
+
+test("API groups take precedence over month boundaries for tabs and rows", () => {
+  assert.equal(horizonGroups([{months: 12, horizon_group: "short"}]), null);
+  assert.deepEqual(horizonGroups([{months: 6, horizon_group: "mid"}]).map(g => g.key), ["mid"]);
 });
 
 test("amounts and changes follow the compact and full formats", () => {

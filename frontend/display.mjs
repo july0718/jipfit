@@ -136,14 +136,21 @@ export function targetWindow(asOf, months) {
 }
 
 const GROUP_LABELS = [["short", "단기"], ["mid", "중기"], ["long", "장기"]];
-const groupOf = forecast => forecast.horizon_group ||
-  (forecast.months <= 12 ? "short" : forecast.months <= 36 ? "mid" : "long");
+export const groupOf = forecast => forecast.horizon_group ||
+  (forecast.months <= 6 ? "short" : forecast.months <= 24 ? "mid" : "long");
 
-// Tabs only exist for a model that reaches two years or more.
+function groupLabel(label, forecasts) {
+  const months = [...new Set(forecasts.map(f => f.months))].sort((a, b) => a - b);
+  const years = months.every(m => m % 12 === 0);
+  return label + " " + (years ? months.map(m => m / 12) : months).join("·") + (years ? "년" : "개월");
+}
+
 export function horizonGroups(forecasts) {
-  if (!forecasts?.some(f => f.months >= 24)) return null;
-  return GROUP_LABELS.map(([key, label]) => ({key, label, forecasts: forecasts.filter(f => groupOf(f) === key)}))
-    .filter(group => group.forecasts.length);
+  if (!forecasts?.some(f => groupOf(f) === "mid")) return null;
+  return GROUP_LABELS.flatMap(([key, label]) => {
+    const rows = forecasts.filter(f => groupOf(f) === key);
+    return rows.length ? [{key, label: groupLabel(label, rows), forecasts: rows}] : [];
+  });
 }
 
 // Compact amount for markers and lists.

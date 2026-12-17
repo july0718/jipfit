@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { groupOf } from "./display.mjs";
 import { previewAccount } from "./preview-accounts.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -33,7 +34,7 @@ function mockForecast(body) {
     const spread = 6 * Math.sqrt(f.months / 12);
     const low = f.return_percent - spread, high = f.return_percent + spread;
     return {...f,
-      horizon_group: f.months <= 12 ? "short" : f.months <= 36 ? "mid" : "long",
+      horizon_group: groupOf({months: f.months}),
       cagr_percent: f.months >= 12 ? f.cagr_percent : null,
       low_return_percent: low, high_return_percent: high,
       low_price_manwon: price(low), high_price_manwon: price(high)};
