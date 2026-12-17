@@ -15,7 +15,8 @@
 | 교수님 피드백 연결(`mid_top20`, 설명 끝 문장, 카드 아래 분석 한 줄) | **feedback-school `028bd55`** | 로컬 브랜치, 미병합 |
 | 확정된 미래 정보(참고) 카드 | future-info `5a78da0` | amenity-map에 포함됨(따로 병합하지 않음) |
 | 주변 생활시설 참고 정보 + 지도 표시(마트·백화점, 종합병원, 공원, 1km 안 학원 수, 개통 예정 역 마커) | amenity-map `beda30d`(future-info 위) | caution-1y에 포함됨(따로 병합하지 않음) |
-| 1년 예측 주의 문구(단지 상세 카드·전체 기간 표·그래프·비교·목록·지도 툴팁) | **caution-1y `006f537`**(amenity-map 위) | 로컬 브랜치, 미병합. 프론트 테스트 89건 통과, 빌드 성공 |
+| 1년 예측 주의 문구(단지 상세 카드·전체 기간 표·그래프·비교·목록·지도 툴팁) | caution-1y `006f537`(amenity-map 위) | w5d-h3에 포함됨(따로 병합하지 않음). 프론트 테스트 89건 통과, 빌드 성공 |
+| W5d: 3개월 예측을 최근 1년 거래 2건 면적군까지 확대(6개월·1년은 그대로 3건 이상, 모델 파일 불변, 2건 행은 신뢰 중) | **w5d-h3 `e4c34d3`**(caution-1y 위) | 로컬 브랜치, 미병합. 백엔드 870건 중 실패 0(오류 21건은 backend만 연결한 컨테이너에서 compose.yaml·frontend 파일을 못 찾은 것, W5d 무관). 근거 model-lab reports/W5dg |
 
 - feedback-school과 future-info는 `backend` `dbf8e16`에서, amenity-map은 future-info에서 시작했다. 백엔드 전체 테스트: feedback-school 865건, amenity-map 868건 실행 실패 0(건너뜀은 이 PC에 테스트용 PostgreSQL이 없어서인 47건 + 허용분). 프론트 테스트 82·88건 통과, 빌드 성공.
 - main `3b24af2`의 Pages 배포는 이미 끝났다. 공개 사이트는 이 기능들을 표시하지 않는다(1절).
@@ -39,10 +40,10 @@ git merge --no-ff feedback-school -m "Merge feedback-school (학군 분석을 �
 ```
 
 ```powershell
-git merge --no-ff caution-1y -m "Merge caution-1y (미래 정보 카드 + 주변 생활시설 + 1년 주의 문구) into backend"
+git merge --no-ff w5d-h3 -m "Merge w5d-h3 (미래 정보 카드 + 주변 생활시설 + 1년 주의 문구 + W5d 3개월 확대) into backend"
 ```
 
-두 번째 병합은 `backend/explain.py` **한 곳**에서 충돌한다(`git merge-tree feedback-school caution-1y`로 확인, 프론트 파일은 자동 병합). 충돌 부분을 아래 세 줄로 바꾼다:
+두 번째 병합은 `backend/explain.py` **한 곳**에서 충돌한다(`git merge-tree feedback-school w5d-h3`로 확인, 프론트 파일과 W5d 파일은 자동 병합). 충돌 부분을 아래 세 줄로 바꾼다:
 
 ```python
         "school_reference": school,
@@ -76,7 +77,7 @@ push와 PR:
 
 ```powershell
 git push origin backend
-gh pr create --base main --head backend --title "2구간: 학군 분석 연결 + 미래 정보 카드 + 주변 생활시설 + 1년 주의 문구" --body "feedback-school 028bd55, future-info 5a78da0, amenity-map beda30d, caution-1y 006f537. 모델 변경 없음(W2_hl48)."
+gh pr create --base main --head backend --title "2구간: 학군 분석 연결 + 미래 정보 카드 + 주변 생활시설 + 1년 주의 문구 + W5d" --body "feedback-school 028bd55, future-info 5a78da0, amenity-map beda30d, caution-1y 006f537, w5d-h3 e4c34d3. 모델 파일 변경 없음(W2_hl48). W5d: 3개월 예측만 최근 1년 거래 2건 면적군까지 확대(model-lab reports/W5dg 6조건 통과)."
 ```
 
 - CI `backend-tests`·`feature19-checks`가 통과하면 병합한다. 병합 뒤 `deploy-pages.yml`이 공개 사이트를 다시 만든다.
@@ -151,7 +152,18 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --b
    $after = foreach ($x in $cases) { (Invoke-RestMethod "http://127.0.0.1:8000/api/predict?complex_id=$([uri]::EscapeDataString($x.c))&area_group=$($x.a)").forecasts | ConvertTo-Json -Compress }
    Compare-Object $before $after
    ```
-6. 공개 사이트(main 병합 뒤 `deploy-pages.yml` 완료 후):
+6. W5d(거래 2건 면적군 3개월 예측). 거래 2건 행은 **배포 뒤 첫 일간 갱신(06:00)이 입력을 다시 만든 뒤**에 생긴다. 그 뒤 DB 읽기 전용으로:
+   ```powershell
+   docker compose exec db psql -U postgres -d jipfit -c "SELECT count(*) AS rows2, count(DISTINCT complex_id) AS complexes FROM model_inputs WHERE month=(SELECT max(month) FROM model_inputs) AND count12=2"
+   ```
+   - 기대: 수백~천여 행(2026-11 패널 기준 W5d 대상 1,322행). 사용자·DB 이름이 다르면 `.env`의 값으로 바꾼다.
+   - 그중 한 행을 골라 API 확인: `forecasts`에 `months` 3만 있고 6·12가 없으며 `confidence_tier`가 `medium`.
+   ```powershell
+   $r = docker compose exec db psql -U postgres -d jipfit -At -F '|' -c "SELECT complex_id, area_group FROM model_inputs WHERE month=(SELECT max(month) FROM model_inputs) AND count12=2 LIMIT 1"
+   $c = ($r -split '\|')[0..2] -join '|'; $a = ($r -split '\|')[3]
+   $p = Invoke-RestMethod "http://127.0.0.1:8000/api/predict?complex_id=$([uri]::EscapeDataString($c))&area_group=$a"; $p.confidence_tier; $p.forecasts | Select-Object months, return_percent
+   ```
+7. 공개 사이트(main 병합 뒤 `deploy-pages.yml` 완료 후):
    ```powershell
    python operations\verify_public.py
    ```
@@ -159,4 +171,4 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --b
 ## 6. 되돌리기
 
 - api·web·updater 이미지를 이전 커밋으로 다시 빌드한다. `git checkout cea0a91`(현재 운영 이미지 기준) 뒤 4절의 재빌드 명령을 쓰고, 끝나면 `git switch backend`.
-- DB 스키마·운영 DB 변경은 없다.
+- DB 스키마·운영 DB 변경은 없다. W5d만 되돌리려면 `backend/inference.py`의 `SERVING_H3_MIN_COUNT12`를 3으로 바꿔 api·updater를 다시 빌드한다(다음 갱신에서 거래 2건 행이 빠진다).
