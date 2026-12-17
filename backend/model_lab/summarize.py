@@ -45,6 +45,16 @@ def verdict_text(verdict):
     return text
 
 
+def mid12_text(mid12):
+    """One-line summary of ``mid12_verdict`` (contract §6-2), or None when absent."""
+    if not mid12:
+        return None
+    state = "합격" if mid12.get("passed") else "불합격"
+    combined = mid12.get("combined") or {}
+    return (f"12개월 직접 vs 곡선: {state} "
+            f"(선정 합산 MAE 직접 {combined['mae_pp_direct']:.2f} / 곡선 {combined['mae_pp_curve']:.2f})")
+
+
 def fold_table(summary):
     """One row per fold x horizon: baseline and candidate MAE and Bias, and the MAE change."""
     table = summary[summary.model.isin(["baseline", "candidate"])]
@@ -108,15 +118,21 @@ def main(argv=None):
     parser.add_argument("--detail", action="store_true", help="also print the fold x horizon table")
     parser.add_argument("names", nargs="+")
     args = parser.parse_args(argv)
-    rows, details = [], {}
+    rows, details, mid12_lines = [], {}, []
     for name in args.names:
         row, wide = summarize(args.lab, name)
         rows.append(row)
         details[row["experiment"]] = wide
+        report = json.loads((report_directory(args.lab, name) / "report.json").read_text(encoding="utf-8"))
+        line = mid12_text(report.get("mid12_verdict"))
+        if line:
+            mid12_lines.append((row["experiment"], line))
     table = pd.DataFrame(rows)
     print("sel_d = selection-pooled MAE change (%p, negative is better); worst = largest fold x horizon change; "
           "bias = candidate |Bias| mean over folds; reg_d = F2025 MAE change")
     print(table.round(2).to_string(index=False))
+    for experiment_name, line in mid12_lines:
+        print(line if len(args.names) == 1 else f"{experiment_name}: {line}")
     if args.detail:
         for name, wide in details.items():
             print(f"\n== {name}")

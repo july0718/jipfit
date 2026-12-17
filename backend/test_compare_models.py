@@ -310,9 +310,11 @@ class SparseVerdictTests(unittest.TestCase):
         good = self.verdict()
         self.assertTrue(good["passed"])
         self.assertEqual((good["mae_ratio_limit"], good["min_rows"]), (1.5, 100))
-        self.assertEqual(sorted(good["horizons"]), ["12", "3", "6"])
+        self.assertEqual(sorted(good["horizons"]), ["3", "6"])
         self.assertTrue(self.verdict([(6, "mae_pp", 3.0)])["passed"])                # Exactly 1.5 x is allowed.
-        for label, changes in (("MAE ratio", [(6, "mae_pp", 3.01)]), ("opposite Bias", [(12, "bias_pp", 0.2)]),
+        # 12m is a mid-group horizon and is not judged on sparse rows (contract §6-1).
+        self.assertTrue(self.verdict([(12, "mae_pp", 99.0), (12, "bias_pp", 5.0)], drop=(12,))["passed"])
+        for label, changes in (("MAE ratio", [(6, "mae_pp", 3.01)]), ("opposite Bias", [(6, "bias_pp", 0.2)]),
                                ("few rows", [(3, "with_target", 99)])):
             with self.subTest(label):
                 bad = self.verdict(changes)
@@ -325,6 +327,81 @@ class SparseVerdictTests(unittest.TestCase):
     def test_missing_sparse_rows_never_pass(self):
         self.assertFalse(self.verdict(drop=(6,))["passed"])
         self.assertFalse(self.verdict(none=True)["passed"])
+
+
+@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
+class Mid12VerdictTests(unittest.TestCase):
+    """Contract §6-1, §6-2: 12-month direct vs curve verdict (mid12_verdict)."""
+
+    def tables(self, changes=()):
+        from model_lab.compare_models import CURVE12_MODEL, DIRECT12_MODEL
+
+        base = summary_tables()
+        summary = base["summary"]
+        extra_rows = [
+            dict(fold=fold, horizon=12, model=model, mae_pp=1.0,
+                 bias_pp=0.5 if model == DIRECT12_MODEL else -0.5)
+            for fold in [*(f.name for f in FOLDS), "selection"]
+            for model in (CURVE12_MODEL, DIRECT12_MODEL)
+        ]
+        table = pd.concat([summary, pd.DataFrame(extra_rows)], ignore_index=True).set_index(
+            ["fold", "horizon", "model"]
+        ).sort_index()
+        for fold, model, column, value in changes:
+            table.loc[(fold, 12, model), column] = value
+        return {**base, "summary": table.reset_index()}
+
+    def test_absent_when_virtual_12_month_models_are_not_present(self):
+        from model_lab.compare_models import judge_mid12
+
+        self.assertIsNone(judge_mid12(summary_tables()))
+
+    def test_mid12_verdict_follows_the_2_3_rules_and_contract_keys(self):
+        from model_lab.compare_models import CURVE12_MODEL, DIRECT12_MODEL, judge_mid12
+
+        verdict = judge_mid12(self.tables(), served="curve")
+        self.assertEqual(set(verdict), {"passed", "served", "rules", "combined", "folds"})
+        self.assertTrue(verdict["passed"])
+        self.assertEqual(verdict["served"], "curve")
+        self.assertEqual(verdict["rules"],
+                         {"selection_combined": True, "selection_folds": True, "regression_fold": True})
+        self.assertEqual(set(verdict["combined"]), {
+            "mae_ok", "bias_ok", "mae_pp_direct", "mae_pp_curve",
+            "fold_mean_abs_bias_direct", "fold_mean_abs_bias_curve",
+        })
+        self.assertEqual([item["fold"] for item in verdict["folds"]], [f.name for f in FOLDS])
+
+        # Pooled MAE worse -> selection_combined fails.
+        bad_mae = judge_mid12(self.tables([("selection", DIRECT12_MODEL, "mae_pp", 1.01)]))
+        self.assertFalse(bad_mae["passed"])
+        self.assertFalse(bad_mae["combined"]["mae_ok"])
+        self.assertEqual([k for k, ok in bad_mae["rules"].items() if not ok], ["selection_combined"])
+
+        # Per-fold |Bias| mean worse (pooled Bias ignored) -> selection_combined fails.
+        bad_bias = judge_mid12(self.tables([("F2021", DIRECT12_MODEL, "bias_pp", 2.0),
+                                            ("selection", DIRECT12_MODEL, "bias_pp", 0.0)]))
+        self.assertFalse(bad_bias["passed"])
+        self.assertFalse(bad_bias["combined"]["bias_ok"])
+
+        # Single selection fold MAE worsening <= 0.5 passes, > 0.5 fails.
+        self.assertTrue(judge_mid12(self.tables([("F2022", DIRECT12_MODEL, "mae_pp", 1.5)]))["passed"])
+        bad_fold = judge_mid12(self.tables([("F2022", DIRECT12_MODEL, "mae_pp", 1.51)]))
+        self.assertFalse(bad_fold["passed"])
+        self.assertEqual([k for k, ok in bad_fold["rules"].items() if not ok], ["selection_folds"])
+
+        # Regression fold F2025 MAE worsening <= 0.5 passes (even with big Bias), > 0.5 fails.
+        self.assertTrue(judge_mid12(self.tables([("F2025", DIRECT12_MODEL, "mae_pp", 1.5),
+                                                 ("F2025", DIRECT12_MODEL, "bias_pp", 9.0)]))["passed"])
+        bad_reg = judge_mid12(self.tables([("F2025", DIRECT12_MODEL, "mae_pp", 1.51)]), served="direct")
+        self.assertFalse(bad_reg["passed"])
+        self.assertEqual(bad_reg["served"], "direct")
+        self.assertEqual([k for k, ok in bad_reg["rules"].items() if not ok], ["regression_fold"])
+        self.assertAlmostEqual(
+            next(item for item in bad_reg["folds"] if item["fold"] == "F2025")["mae_change_pp"], 0.51
+        )
+        # Better than curve gives negative mae_change_pp.
+        better = judge_mid12(self.tables([("F2021", CURVE12_MODEL, "mae_pp", 1.4)]))
+        self.assertAlmostEqual(better["folds"][0]["mae_change_pp"], -0.4)
 
 
 @unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
@@ -427,6 +504,7 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(report["warnings"], [])
         self.assertEqual(report["blockers"], [])
         self.assertNotIn("sparse_verdict", report)
+        self.assertNotIn("mid12_verdict", report)
 
     def panel_with_manifest(self, change):
         """A copy of the fold panel whose manifest ``change`` has edited (the manifest holds no own hash)."""
@@ -536,16 +614,17 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(report["verdict"], plain["verdict"])
         self.assertNotIn("sparse_verdict", plain)
         self.assertEqual(sorted(report["sparse_verdict"]), ["horizons", "mae_ratio_limit", "min_rows", "passed"])
-        self.assertEqual(sorted(report["sparse_verdict"]["horizons"]), ["12", "3", "6"])
+        self.assertEqual(sorted(report["sparse_verdict"]["horizons"]), ["3", "6"])
         self.assertFalse((self.directory / "plain/sparse.csv").exists())
         table = pd.read_csv(self.directory / "sparse/sparse.csv").set_index(["fold", "horizon", "model"])
+        self.assertEqual(sorted(table.index.get_level_values("horizon").unique()), [3, 6])
         frame = load_panel(self.panel).frame
         sparse = frame[~frame.eligible & frame.month.between("2023-04", "2023-09")]
-        baseline = table.loc[("F2023", 12, "baseline")]
-        self.assertEqual((baseline.predicted, baseline.with_target), (len(sparse), sparse.y12.notna().sum()))
+        baseline = table.loc[("F2023", 6, "baseline")]
+        self.assertEqual((baseline.predicted, baseline.with_target), (len(sparse), sparse.y6.notna().sum()))
         self.assertEqual(baseline.target_rate_pct, 100 * baseline.with_target / baseline.predicted)
         # The silent candidate predicts fewer rows; the rate's denominator is what it predicted.
-        self.assertLess(table.loc[("F2023", 12, "candidate")].predicted, baseline.predicted)
+        self.assertLess(table.loc[("F2023", 6, "candidate")].predicted, baseline.predicted)
         for column in ("mae_pp", "price_mae_manwon", "price_ape_pct"):
             self.assertGreater(baseline[column], 0)
         self.assertEqual(table.loc[("selection", 3, "baseline")].predicted,
