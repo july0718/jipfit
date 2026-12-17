@@ -9,6 +9,8 @@ import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
 import {
   ONE_YEAR_FORECAST_CAUTION,
+  MEDIUM_CONFIDENCE_BADGE,
+  MEDIUM_CONFIDENCE_NOTE,
   formatArea,
   formatChange,
   formatEok,
@@ -20,6 +22,7 @@ import {
   schoolReferenceRows,
   horizonGroups,
   horizonLabel,
+  isMediumConfidence,
   isOneYearHorizon,
   markerPyeongLabel,
   perPyeong,
@@ -209,8 +212,10 @@ export function ForecastCard({ home, data, error, retry, lastSyncAt, report, onO
     </p> : error ? <p role="alert">
       예측 요청 실패 · {error} <button type="button" onClick={retry}>다시 예측</button>
     </p> : !data ? <p className="forecast-loading">예측값을 계산하고 있습니다.</p> : <>
-      {data.confidence_tier === "medium" &&
-        <p className="confidence-badge" role="note">최근 거래 적음 · 참고용</p>}
+      {isMediumConfidence(data) && <>
+        <p className="confidence-badge" role="note">{MEDIUM_CONFIDENCE_BADGE}</p>
+        <p className="confidence-note" role="note">{MEDIUM_CONFIDENCE_NOTE}</p>
+      </>}
       <div className="reference">
         <span>예측 기준 가격 · {data.as_of} 기준</span>
         <strong>{formatWon(data.reference_price_manwon)}</strong>

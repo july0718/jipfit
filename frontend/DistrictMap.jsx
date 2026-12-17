@@ -3,7 +3,7 @@ import { facilityPlaces } from "./nearbyPlaces.mjs";
 import { DISTRICT_ZOOM, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
 import {
   ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
-  isOneYearHorizon, markerGroup, markerPyeongLabel
+  isOneYearHorizon, markerGroup, markerPyeongLabel, pickReturn
 } from "./display.mjs";
 
 // Gwangjin, until the district bounds arrive.
@@ -63,13 +63,14 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     title: pin.count + "개 단지 확대", anchor: [40, 16]};
   const group = markerGroup(pin.groups);
   const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
-  const change = showBadges && group?.returns?.[horizon] != null ? Number(group.returns[horizon]) : null;
+  const shownReturn = pickReturn(group?.returns, horizon);
+  const change = showBadges && shownReturn ? shownReturn.value : null;
   if (change != null) {
     const tone = changeTone(change) || "flat";
     const arrow = tone === "up" ? "▲ " : tone === "down" ? "▼ " : "";
-    lines.push(["em", `${horizonLabel(horizon)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
+    lines.push(["em", `${horizonLabel(shownReturn.months)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
   }
-  const caution = change != null && isOneYearHorizon(horizon) ? ONE_YEAR_FORECAST_CAUTION : null;
+  const caution = change != null && isOneYearHorizon(shownReturn.months) ? ONE_YEAR_FORECAST_CAUTION : null;
   return {className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
     title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]};
 }

@@ -59,7 +59,7 @@ function App() {
   const [selection, setSelection] = useState(null);
   const [panel, setPanel] = useState({view: "list", open: true, sheet: "peek"});
   const [sort, setSort] = useState("count");
-  const [horizon, setHorizon] = useState(12);
+  const [horizon, setHorizon] = useState(6);
   const [showBadges, setShowBadges] = useState(false);
   const [shown, setShown] = useState(LIST_STEP);
   const [hovered, setHovered] = useState(null);

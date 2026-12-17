@@ -4,6 +4,11 @@ export const ALL_HORIZONS = [3, 6, 12, 24, 36, 48, 60];
 export const DEFAULT_SORT = {key: "mae_pp", ascending: true};
 const EMPTY = "—";
 
+// Fixed interpretation shown above the summary table (approved wording).
+export const PERFORMANCE_SUMMARY_NOTE =
+  "3·6개월 예측은 과거 검증의 모든 기간에서 '가격 그대로'와 '최근 추세 연장'보다 오차가 작았습니다. " +
+  "1년 예측은 2016~2020 같은 꾸준한 시기에는 더 정확했지만, 시장 방향이 바뀐 2021~2025에는 단순 추세 연장보다 오차가 컸습니다.";
+
 export function activeHorizons(rows) {
   const seen = new Set((rows || []).map(row => Number(row.horizon)).filter(Number.isFinite));
   const extra = ALL_HORIZONS.filter(h => seen.has(h) && !HORIZONS.includes(h));

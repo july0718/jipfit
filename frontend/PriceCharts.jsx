@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { readStaticReference, referenceBandPoints } from "./forecastReference.mjs";
 import {
   ONE_YEAR_FORECAST_CAUTION, changeClass, formatChange, formatEok, formatWon, groupPyeongLabel,
   hasOneYearForecast, horizonLabel, oneYearCautionFor, targetMonth
@@ -30,16 +29,7 @@ function monthlyPrices(rows) {
 
 // Combined timeline: historical monthly median dots + dashed forecast line from as_of.
 export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast }) {
-  const [showReference, setShowReference] = useState(false);
-  const [staticReference, setStaticReference] = useState(null);
   const [picked, setPicked] = useState(null);
-
-  useEffect(() => {
-    // The API may still return an older Gwangjin reference. Never use it.
-    let active = true;
-    readStaticReference().then(reference => { if (active) setStaticReference(reference); });
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => { setPicked(null); }, [forecast]);
 
@@ -70,18 +60,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
     .filter(p => p.lowPrice != null && p.highPrice != null)
     .map(p => ({time: p.time, lower: Number(p.lowPrice), upper: Number(p.highPrice)})), [futurePoints]);
   const hasQuantiles = quantileBand.length === futurePoints.length && quantileBand.length > 0;
-
-  const reference = useMemo(() => {
-    if (!forecast || hasQuantiles) return [];
-    return referenceBandPoints({...forecast, historical_reference: staticReference});
-  }, [forecast, hasQuantiles, staticReference]);
-  const available = Boolean(forecast) && reference.length === futurePoints.length && futurePoints.length > 0;
-
-  const activeBand = hasQuantiles
-    ? quantileBand
-    : (showReference && available && basePoint
-      ? reference.map(r => ({time: basePoint.time + r.time, lower: r.lower, upper: r.upper}))
-      : []);
+  const activeBand = hasQuantiles ? quantileBand : [];
 
   const forecastLine = basePoint ? [basePoint, ...futurePoints] : [];
   const allTimes = [...history.map(p => p.time), ...forecastLine.map(p => p.time)];
@@ -130,9 +109,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
         {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1="20" y2="152"
           stroke="#bbcfc4" strokeDasharray="3 3"/>}
         {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45">
-          <title>{hasQuantiles
-            ? "80% 예측 범위(10~90백분위)"
-            : "2025년 서울 통합 HGB 모델의 과거 홀드아웃 오차 10~90백분위 참고범위. 현재 운영 모델의 신뢰구간 아님."}</title>
+          <title>80% 예측 범위(10~90백분위)</title>
         </polygon>}
         {history.map((p, i) => <g key={"h-" + p.time}>
           {i > 0 && p.time - history[i - 1].time <= 3 &&
@@ -180,13 +157,8 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
       : <p className="chart-hint">예측점을 누르면 대상 연월·예상가·변화율을 볼 수 있습니다.</p>)}
     {hasOneYearForecast(futurePoints) &&
       <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
-    {forecast && (hasQuantiles
-      ? <p className="chart-note" role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p>
-      : available && <div className="reference-toggle">
-          <label><input type="checkbox" checked={showReference}
-            onChange={e => setShowReference(e.target.checked)}/> 서울 통합 HGB 과거 검증 오차 참고범위 표시</label>
-          {showReference && <p className="chart-note" role="note">참고용: 2025년 서울 통합 HGB의 과거 홀드아웃 오차(10~90백분위)를 단순 적용한 값입니다. 현재 모델의 신뢰구간 아님.</p>}
-        </div>)}
+    {forecast && hasQuantiles &&
+      <p className="chart-note" role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p>}
   </section>;
 });
 

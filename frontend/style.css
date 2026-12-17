@@ -119,6 +119,7 @@ thead th { color:var(--muted); font-size:12px; }
 .list-more { width:100%; margin-top:10px; }
 .confidence-badge { display:inline-block; justify-self:start; margin:4px 0 0; padding:1px 8px; border-radius:10px; background:#fff3d6; color:#6d4a00; font-size:12px; }
 .home .confidence-badge { color:#6d4a00; font-size:12px; }
+.confidence-note { margin:-4px 0 0; font-size:12px; line-height:1.5; color:#6d4a00; word-break:keep-all; }
 
 /* Detail */
 .complex-detail { display:grid; gap:12px; }
@@ -178,8 +179,6 @@ thead th { color:var(--muted); font-size:12px; }
 .forecast-dot { cursor:pointer; }
 .chart-callout { margin:0; padding:6px 10px; border-radius:8px; background:var(--accent-soft); color:var(--ink); font-size:12px; }
 .chart-hint, .chart-note, .chart-empty { margin:0; font-size:12px; }
-.reference-toggle { display:grid; gap:4px; font-size:12px; }
-.reference-toggle label { display:flex; align-items:center; gap:6px; margin:0; }
 .trade-history { display:grid; gap:6px; }
 .trade-history h3 { margin:0; }
 .trade-history table { font-size:12px; }
@@ -281,6 +280,7 @@ thead th { color:var(--muted); font-size:12px; }
 .performance-dialog::backdrop { background:rgb(10 28 24 / 48%); }
 .performance-dialog h3 { margin:24px 0 8px; font-size:18px; }
 .performance-dialog select { margin-left:8px; }
+.performance-summary-note { margin:8px 0 12px; font-size:13px; line-height:1.7; color:var(--ink); word-break:keep-all; }
 .performance-scroll { overflow-x:auto; margin:8px 0; }
 .performance-scroll table { min-width:28rem; white-space:nowrap; }
 .performance-scroll th, .performance-scroll td { padding:8px 6px; }

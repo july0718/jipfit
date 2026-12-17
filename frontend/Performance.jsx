@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { DEFAULT_SORT, HORIZONS, activeHorizons, districtRows, formatCount, formatPercent, formatPp,
-  hasLiveResults, liveStatus, nextSort, readReport, sortRows, summaryRows, trendChart, trendTable } from "./performance.mjs";
+  hasLiveResults, liveStatus, nextSort, PERFORMANCE_SUMMARY_NOTE, readReport, sortRows, summaryRows, trendChart,
+  trendTable } from "./performance.mjs";
 
 const COLORS = {3: "#087e74", 6: "#994b19", 12: "#5952a4", 24: "#1f6fb2", 36: "#2d8659", 48: "#8c4a9c", 60: "#b03a2e"};
 const METRICS = [
@@ -110,6 +111,7 @@ function Report({ report }) {
     <p>이 수치는 2025-04까지의 자료로만 학습한 과거 시점 모델로 잰 결과입니다. 지금 사이트의 모델(학습 기준 {model.cutoff})의
       성능은 아래 ‘실시간 추적’에 쌓입니다.</p>
     <h3>기간별 요약</h3>
+    <p className="performance-summary-note">{PERFORMANCE_SUMMARY_NOTE}</p>
     {official ? <MetricTable rows={summaryRows(official.by_horizon)}
         caption={"과거 검증 · 기준월 " + official.test_start + "~" + official.test_end}/>
       : <p>과거 검증 결과가 아직 없습니다.</p>}

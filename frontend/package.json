@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "esbuild app.jsx --bundle --minify --outfile=dist/app.js"
+    "build": "esbuild app.jsx --bundle --minify --outfile=dist/app.js",
+    "test": "node --test *.test.mjs"
   },
   "dependencies": {
     "react": "18.3.1",
