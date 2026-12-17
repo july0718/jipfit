@@ -23,7 +23,7 @@ from joint_model import HORIZONS
 from model_contract import (CURRENT_JOINT_CURVE_SPEC, CURRENT_MID24_BASELINE_SPEC, MID24_HORIZONS, SAME_MODEL_KEYS,
                             SHORT_GROUP_MAX, SHORT_HORIZONS, artifact_format, artifact_horizon_sources,
                             artifact_horizons, artifact_quantiles, load_artifact, model_version)
-from model_lab.folds import ALL_FOLDS, FOLDS, REGRESSION, SELECTION, fold_path, folds_for_horizons, select_folds
+from model_lab.folds import ALL_FOLDS, FOLDS, REGRESSION, SELECTION, SHORT_FOLDS, fold_path, folds_for_horizons, select_folds
 from model_lab.panel import file_sha256, load_panel, rejected_rows, with_extra, write_json
 
 LEDGER = Path(__file__).resolve().with_name("holdout-ledger.csv")
@@ -410,6 +410,9 @@ def judge(tables, *, horizons=HORIZONS, folds=None, quantiles_declared=None):
       2. each selection fold: no horizon's MAE is worse by more than 0.5%p;
       3. the regression fold: the same 0.5%p limit; its Bias change per horizon is reported (regression_bias),
          not judged.
+      With mid horizons (an 8-fold comparison), rules 2-3 judge only the short folds F2021-F2025, as when W3 was
+      approved: the short values are the served model's, and the long folds F2018-F2020 only re-judge them. Those
+      items stay in ``folds`` with ``"judged": false`` (decision 12-17, 1구간 model record).
     7. when the candidate gives intervals (short horizons too): 70% <= coverage_80_pct <= 90% pooled and in every
        fold that scored one (``coverage`` in the verdict); an artifact declaring quantiles must have scored some.
     Mid/long horizons (24, 36, 48, 60m, when present):
@@ -435,19 +438,24 @@ def judge(tables, *, horizons=HORIZONS, folds=None, quantiles_declared=None):
             "fold_mean_abs_bias_baseline": base_mean, "fold_mean_abs_bias_candidate": cand_mean,
             "pooled_abs_bias_baseline": abs(float(baseline.bias_pp)),
             "pooled_abs_bias_candidate": abs(float(candidate.bias_pp))}
+    short_judged = {fold.name for fold in SHORT_FOLDS} if long_h else None
     for fold in folds:
         for horizon in short_h:
             if (fold.name, horizon, "candidate") not in summary.index:
                 continue
             change = float(summary.loc[(fold.name, horizon, "candidate")].mae_pp
                            - summary.loc[(fold.name, horizon, "baseline")].mae_pp)
-            limits.append({"fold": fold.name, "role": fold.role, "horizon": int(horizon),
-                           "mae_change_pp": change, "ok": bool(change <= MAE_LIMIT_PP)})
+            item = {"fold": fold.name, "role": fold.role, "horizon": int(horizon),
+                    "mae_change_pp": change, "ok": bool(change <= MAE_LIMIT_PP)}
+            if short_judged is not None and fold.name not in short_judged:
+                item["judged"] = False
+            limits.append(item)
+    judged = [item for item in limits if item.get("judged", True)]
 
     rules = {
         "selection_combined": all(all(checks.values()) for checks in combined.values()),
-        "selection_folds": all(item["ok"] for item in limits if item["role"] == SELECTION),
-        "regression_fold": all(item["ok"] for item in limits if item["role"] == REGRESSION),
+        "selection_folds": all(item["ok"] for item in judged if item["role"] == SELECTION),
+        "regression_fold": all(item["ok"] for item in judged if item["role"] == REGRESSION),
     }
 
     short_cover = short_coverage(summary, short_h, folds, quantiles_declared) if short_h else None
