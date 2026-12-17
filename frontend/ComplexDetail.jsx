@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ForecastTimeline } from "./PriceCharts";
 import { readTrades } from "./staticData";
 import { tradeSummary } from "./tradeSummary.mjs";
+import { FutureInfo } from "./FutureInfo";
 import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
 import {
@@ -214,6 +215,7 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
       </div>}
       {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
       <SchoolReference info={data.explanation?.school_reference}/>
+      <FutureInfo info={data.explanation?.future_info}/>
       <details className="forecast-explanation"><summary>최근 실거래가와 예측 기준 가격은 왜 다른가요?</summary>
         <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
       </details>
