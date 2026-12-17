@@ -8,16 +8,19 @@ import { FutureInfo } from "./FutureInfo";
 import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
 import {
+  ONE_YEAR_FORECAST_CAUTION,
   formatArea,
   formatChange,
   formatEok,
   formatWon,
   changeClass,
   groupPyeongLabel,
+  hasOneYearForecast,
   horizonExplanation,
   schoolReferenceRows,
   horizonGroups,
   horizonLabel,
+  isOneYearHorizon,
   markerPyeongLabel,
   perPyeong,
   pyeongBasis,
@@ -165,7 +168,7 @@ function SchoolReference({ info }) {
   </details>;
 }
 
-function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
+export function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
 
@@ -215,6 +218,8 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
         <span>{horizonLabel(months)} 후 예상 가격 · {targetMonth(data.as_of, months)}</span>
         <strong>{formatWon(selectedForecast.price_manwon)}</strong>
         <small>예측 기준 대비 {formatChange(selectedForecast.return_percent)} · {formatWon(selectedForecast.price_manwon - data.reference_price_manwon)}</small>
+        {isOneYearHorizon(selectedForecast.months) &&
+          <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       </div>}
       {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
       <SchoolReference info={data.explanation?.school_reference}/>
@@ -257,6 +262,8 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
           </tr>)}</tbody>
         </table>
       </div>
+      {hasOneYearForecast(rows) &&
+        <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       </details>
       {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
       {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}

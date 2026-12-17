@@ -5,7 +5,10 @@ import { comparisonHighlights } from "./housingAnalysis.mjs";
 import { formatPp, pastError, readReportOnce } from "./performance.mjs";
 import { readTrades } from "./staticData";
 import { facilityFields, readApi, readForecast } from "./ComplexDetail";
-import { formatChange, formatWon, groupPyeongLabel, horizonLabel, targetMonth, tradePyeongLabel } from "./display.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, formatChange, formatWon, groupPyeongLabel, hasOneYearForecast,
+  horizonLabel, isOneYearHorizon, targetMonth, tradePyeongLabel
+} from "./display.mjs";
 
 function useComparedHome(item) {
   const [result, setResult] = useState(null);
@@ -74,6 +77,8 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
     }
     return [...found].sort((a, b) => a - b);
   }, [columns, months]);
+  const hasComparedOneYear = isOneYearHorizon(months) &&
+    columns.some(c => hasOneYearForecast(c.data?.forecast?.forecasts));
   const highlights = comparisonHighlights(columns.map(column => column.data));
   const official = report?.backtest?.official;
   const historicalError = pastError(report, months);
@@ -106,6 +111,7 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
             </>}
           </article>;
         })}</div>
+        {hasComparedOneYear && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
         <p className="outlook-caption">최근 실거래가는 실제 거래 한 건, 예측 기준 가격은 전망을 계산하는 출발점이에요. 단지별 면적·거래 시점이 다를 수 있어요.</p>
       </section>
       <section className="outlook-evidence" aria-label="가격 전망의 검증 근거">
@@ -135,6 +141,7 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
       )}</tr></thead><tbody>{shownFields.map(([label, value]) => <tr key={label}><th scope="row">{label}</th>
         {columns.map(({item,data}, i) => <td key={i}>{!item || data?.error ? "—" : !data ? "조회 중…" :
           value(data, data.forecast?.forecasts.find(f => f.months === months))}</td>)}</tr>)}</tbody></table></div>
+      {hasComparedOneYear && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       <ComparisonChart columns={columns}/>
       <small>면적과 거래 시점이 다를 수 있어요. 예상 차액은 예측 기준 가격 대비 변화이며 거래 비용은 포함하지 않습니다.</small>
       <form className="comparison-save" onSubmit={async e => {e.preventDefault(); if (await save(name.trim())) setSaved(true);}}>

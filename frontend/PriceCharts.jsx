@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { readStaticReference, referenceBandPoints } from "./forecastReference.mjs";
-import { changeClass, formatChange, formatEok, formatWon, groupPyeongLabel, horizonLabel, targetMonth } from "./display.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, changeClass, formatChange, formatEok, formatWon, groupPyeongLabel,
+  hasOneYearForecast, horizonLabel, oneYearCautionFor, targetMonth
+} from "./display.mjs";
 
 function monthNum(ym) {
   const [year, month] = ym.split("-").map(Number);
@@ -149,14 +152,15 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
         {futurePoints.map(p => {
           const active = picked === p.months;
           const desc = `${p.horizon} (${p.label}) · ${formatWon(p.price)} · ${formatChange(p.returnPercent)}`;
+          const caution = oneYearCautionFor(p);
           return <circle key={"fp-" + p.months} className={"forecast-dot" + (active ? " active" : "")}
             cx={x(p.time)} cy={y(p.price / 10000)} r={active ? 6 : 4.5}
             fill={active ? "#172f2b" : "#087e74"} stroke="#fff" strokeWidth="1.5"
-            tabIndex={0} role="button" aria-label={desc}
+            tabIndex={0} role="button" aria-label={caution ? `${desc} · ${caution}` : desc}
             onClick={() => setPicked(p.months)}
             onFocus={() => setPicked(p.months)}
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPicked(p.months); } }}>
-            <title>{desc}</title>
+            <title>{caution ? `${desc}\n${caution}` : desc}</title>
           </circle>;
         })}
         {ticks.map(t => <text key={"t-" + t} x={x(t)} y="174" textAnchor="middle">{monthLabel(t)}</text>)}
@@ -174,6 +178,8 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
             <> · 80% 예측 범위 {formatEok(selectedPoint.lowPrice)}~{formatEok(selectedPoint.highPrice)}</>}
         </p>
       : <p className="chart-hint">예측점을 누르면 대상 연월·예상가·변화율을 볼 수 있습니다.</p>)}
+    {hasOneYearForecast(futurePoints) &&
+      <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
     {forecast && (hasQuantiles
       ? <p className="chart-note" role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p>
       : available && <div className="reference-toggle">
@@ -193,6 +199,7 @@ function comparedSeries(column) {
     {time: monthNum(fc.as_of), price: Number(fc.reference_price_manwon), label: fc.as_of, isBase: true},
     ...fc.forecasts.map(f => ({
       time: monthNum(fc.as_of) + Number(f.months),
+      months: Number(f.months),
       price: Number(f.price_manwon),
       label: targetMonth(fc.as_of, f.months),
       horizon: horizonLabel(f.months),
@@ -254,7 +261,8 @@ export function ComparisonChart({ columns }) {
             x2={x(p.time)} y2={y(yVal(p, basePrice))} stroke={colors[i]} strokeWidth="2" strokeDasharray="5 4"/>}
           <circle cx={x(p.time)} cy={y(yVal(p, basePrice))} r={p.isBase ? "2.5" : "3.5"}
             fill={p.isBase ? "#fff" : colors[i]} stroke={colors[i]} strokeWidth="1.5">
-            <title>{label} · {p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · {formatWon(p.price)}</title>
+            <title>{`${label} · ${p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · ${formatWon(p.price)}` +
+              (!p.isBase && oneYearCautionFor(p) ? `\n${ONE_YEAR_FORECAST_CAUTION}` : "")}</title>
           </circle>
         </g>)}
       </g>)}
@@ -263,5 +271,7 @@ export function ComparisonChart({ columns }) {
       {!history.length && !future.length && (columns[i].data ? " · 자료 없음" : " · 조회 중")}
     </li>)}</ul>
     <small>실선은 월별 실거래 중앙값, 점선은 모델 기준가에서 각 기간 예측가까지의 추이입니다.</small>
+    {series.some(s => hasOneYearForecast(s.future)) &&
+      <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
   </figure>;
 }

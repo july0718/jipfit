@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { facilityPlaces } from "./nearbyPlaces.mjs";
 import { DISTRICT_ZOOM, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
-import { changeTone, formatChange, formatEok, horizonLabel, markerGroup, markerPyeongLabel } from "./display.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
+  isOneYearHorizon, markerGroup, markerPyeongLabel
+} from "./display.mjs";
 
 // Gwangjin, until the district bounds arrive.
 const START = {center: [37.5495, 127.086], zoom: 14};
@@ -66,8 +69,9 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     const arrow = tone === "up" ? "▲ " : tone === "down" ? "▼ " : "";
     lines.push(["em", `${horizonLabel(horizon)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
   }
+  const caution = change != null && isOneYearHorizon(horizon) ? ONE_YEAR_FORECAST_CAUTION : null;
   return {className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
-    title: lines.map(line => line[1]).join(" · "), anchor: [58, change != null ? 84 : 66]};
+    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]};
 }
 
 function element(tag, className, text) {
