@@ -9,6 +9,8 @@ import unittest
 
 # Needs the separate verifier repository and the operating PC's baseline cache and dump.
 ALLOWED = ("JIPFIT_LIFECYCLE_PARITY_SRC",
+           # The school snapshot rebuild test needs the separate jipfit-model-lab folder.
+           "jipfit-model-lab is not available",
            # The LSTM recipe needs torch, which only requirements-model.txt / requirements-gpu.txt install.
            "torch is required")
 
