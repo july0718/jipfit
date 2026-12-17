@@ -227,7 +227,7 @@ class PredictResponseTests(unittest.TestCase):
                          [item["months"] for item in served["forecasts"]])
         for item, forecast in zip(explained["horizons"], served["forecasts"], strict=True):
             self.assertAlmostEqual(item["return_percent"], forecast["return_percent"], places=9)
-            self.assertTrue(item["sentences"][-1].startswith("그래서 예상 변화율은"))
+            self.assertTrue(item["sentences"][0].endswith(f"뒤 예상 변화율은 {item['return_percent']:+.1f}%입니다."))
         self.assertEqual(response["model_version"], "joint_curve_allhistory@2026-11")
         self.assertEqual({key: response[key] for key in served}, served)
         self.assertTrue(all(math.isfinite(item["price_manwon"]) for item in response["forecasts"]))
