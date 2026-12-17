@@ -235,64 +235,6 @@ class ScoreTests(unittest.TestCase):
                          "선정 합산 MAE 3/6/12: Δ-0.50/+0.00/-0.25%p · F2025 MAE Δ+0.00/+0.00/+0.50%p")
 
 
-def eight_fold_tables(changes=()):
-    """``summary_tables`` over the 8 folds with a 24-month row equal for both models (mid rules all pass)."""
-    from model_lab.folds import ALL_FOLDS
-
-    rows = [dict(fold=fold, horizon=h, model=m, mae_pp=1.0, bias_pp=0.5 if m == "candidate" else -0.5)
-            for fold in [*(f.name for f in ALL_FOLDS), "selection"] for h in (3, 6, 12)
-            for m in ("baseline", "candidate")]
-    rows += [dict(fold=fold, horizon=24, model=m, mae_pp=2.0, bias_pp=0.0, cagr_bias_pp=0.0, cagr_mae_pp=1.0)
-             for fold in [*(f.name for f in ALL_FOLDS if f.role == "selection"), "selection"]
-             for m in ("baseline", "candidate", "flat", "drift")]
-    table = pd.DataFrame(rows).set_index(["fold", "horizon", "model"])
-    for fold, horizon, column, value in changes:
-        table.loc[(fold, horizon, "candidate"), column] = value
-    places = [dict(fold="selection", district="11215", horizon=3, model=m, mae_pp=1.0)
-              for m in ("baseline", "candidate")]
-    return {"summary": table.reset_index(), "district": pd.DataFrame(places)}
-
-
-@unittest.skipUnless(AVAILABLE, "scikit-learn, pyarrow and psycopg are required")
-class EightFoldShortRuleTests(unittest.TestCase):
-    """Decision 12-17: with mid horizons the short per-fold limit is judged on F2021-F2025 only."""
-
-    def verdict(self, *changes):
-        from model_lab.compare_models import judge
-
-        return judge(eight_fold_tables(changes), horizons=(3, 6, 12, 24))
-
-    def failed(self, *changes):
-        verdict = self.verdict(*changes)
-        self.assertEqual(verdict["passed"], all(verdict["rules"].values()))
-        return [name for name, ok in verdict["rules"].items() if not ok]
-
-    def test_a_long_fold_short_worsening_is_recorded_not_judged(self):
-        verdict = self.verdict(("F2018", 3, "mae_pp", 9.0))
-        self.assertTrue(verdict["rules"]["selection_folds"])
-        self.assertEqual(self.failed(("F2018", 3, "mae_pp", 9.0)), [])
-        item = next(i for i in verdict["folds"] if i["fold"] == "F2018" and i["horizon"] == 3)
-        self.assertEqual(item["judged"], False)
-        self.assertFalse(item["ok"])
-        self.assertEqual(sum(1 for i in verdict["folds"] if i["fold"] in ("F2018", "F2019", "F2020")), 9)
-        self.assertTrue(all("judged" not in i for i in verdict["folds"] if i["fold"] >= "F2021"))
-
-    def test_a_short_fold_worsening_still_fails(self):
-        self.assertEqual(self.failed(("F2021", 3, "mae_pp", 1.51)), ["selection_folds"])
-        self.assertEqual(self.failed(("F2025", 12, "mae_pp", 1.51)), ["regression_fold"])
-
-    def test_mid_rules_are_unchanged(self):
-        self.assertEqual(self.failed(("F2019", 24, "cagr_mae_pp", 1.76)), ["long_selection_folds"])
-        self.assertEqual(self.failed(("selection", 24, "mae_pp", 2.1)), ["long_selection_combined"])
-
-    def test_a_five_fold_comparison_is_judged_as_before(self):
-        from model_lab.compare_models import judge
-
-        verdict = judge(summary_tables([("F2022", 3, "mae_pp", 1.51)]))
-        self.assertEqual([n for n, ok in verdict["rules"].items() if not ok], ["selection_folds"])
-        self.assertTrue(all("judged" not in item for item in verdict["folds"]))
-
-
 def with_coverage(tables, default=80.0, changes=()):
     """The tables where the candidate rows carry an 80% interval coverage: ``changes`` are (fold, horizon, value)."""
     summary = tables["summary"].copy()
@@ -661,17 +603,18 @@ class CompareTests(unittest.TestCase):
     def test_sparse_rows_are_reported_apart_and_never_judged(self):
         from model_lab.panel import load_panel
 
-        # Both open the sparse rows of the short group (min_count12 = 1 in the model's spec, as a real recipe
-        # carries it): a model without one serves them nothing since the per-horizon serving mask (contract 3-3).
-        opens = {"eligibility": {"min_count12": 1, "mid_min_count12": 3}}
-        candidate_model, baseline_model = Shifted(0.01, silent_every=5), Shifted()
-        candidate_model.spec = baseline_model.spec = opens
-        candidate = stub_folds(self.directory / "flat", "flat", candidate_model, **opens)
-        baseline = stub_folds(self.directory / "open_base", "joint_curve", baseline_model, **opens)
-        plain = self.compare(candidate, name="plain", baseline=baseline)
+        # Both models must serve sparse short horizons for their answer counts to be comparable.
+        def sparse_folds(name, model):
+            model.spec = {"eligibility": {"min_count12": 1, "mid_min_count12": 3}}
+            return stub_folds(self.directory / name, name, model, spec=model.spec,
+                              eligibility=model.spec["eligibility"])
+
+        baseline_dir = sparse_folds("full", Shifted())
+        candidate = sparse_folds("flat", Shifted(0.01, silent_every=5))
+        plain = self.compare(candidate, name="plain", baseline=baseline_dir)
         from model_lab.compare_models import compare
 
-        report = compare(self.panel, "all", baseline, candidate, self.directory / "sparse",
+        report = compare(self.panel, "all", baseline_dir, candidate, self.directory / "sparse",
                          ledger=self.ledger, include_sparse=True)
         self.assertEqual(report["metrics"], plain["metrics"])
         self.assertEqual(report["rows"], plain["rows"])

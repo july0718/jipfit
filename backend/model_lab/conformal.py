@@ -69,6 +69,13 @@ class ConformalModel:
         self._horizon_sources = dict(horizon_sources) if horizon_sources is not None else None
 
     @property
+    def spec(self):
+        """The base model's spec: inference.served_horizons reads its ``eligibility`` (a W5 + mid base keeps its
+        sparse rows' short horizons and drops their mid ones, contract-mid-horizons §3-2)."""
+        spec = getattr(self.base, "spec", None)
+        return spec if isinstance(spec, dict) else {}
+
+    @property
     def horizon_sources(self):
         if getattr(self, "_horizon_sources", None) is not None:
             return dict(self._horizon_sources)

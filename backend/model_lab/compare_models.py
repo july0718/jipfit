@@ -60,7 +60,9 @@ def _unwrapped_mid_direct(artifact):
     if not isinstance(mid_horizons, (list, tuple)) or 12 not in mid_horizons:
         return None
     if not callable(getattr(model, "predict_sources", None)):
-        return None
+        model = getattr(model, "base", None)        # A wrapper (conformal) handed in as a model.
+        if not callable(getattr(model, "predict_sources", None)):
+            return None
     return model
 
 

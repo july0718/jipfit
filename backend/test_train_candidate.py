@@ -261,6 +261,43 @@ class BuildArtifactTests(unittest.TestCase):
         self.assertEqual(opened["training"]["direct_tasks"], normal["training"]["direct_tasks"])
         self.assertEqual(opened["training"]["tasks"]["24"], normal["training"]["tasks"]["24"])
 
+    def test_contract_8c_combined_direct_values_equal_and_sparse_mid_is_nan(self):
+        """Contract §8 (c): min_count12=1 vs 3 give the same direct 12/24-month HGBs (same rows, same order), the
+        combined short curve equals a W5 joint curve, and the served sparse rows' mid horizons are NaN."""
+        import lab_fixtures
+        from inference import feature_table, predict_panel
+        from model_lab.panel import load_panel
+
+        self.panel = load_panel(lab_fixtures.mid_fold_panel_directory())
+        frame = self.panel.frame
+        test = frame[frame.month.between("2021-04", "2021-09")].reset_index(drop=True)
+        sparse = (test.count12 < 3).to_numpy()
+        self.assertTrue(sparse.any() and (~sparse).any())
+        common = {"iterations": 10, "half_life": 48}
+        opening = {"eligibility": {"min_count12": 1, "mid_min_count12": 3}}
+        for source in ("curve", "direct"):
+            with self.subTest(mid12_source=source):
+                spec = {**common, "mid_horizons": [12, 24], **({"mid12_source": "direct"} if source == "direct"
+                                                                else {})}
+                plan_a = self.build("mid_direct", spec=spec, cutoff="2021-04")
+                combined = self.build("mid_direct", spec={**spec, **opening}, cutoff="2021-04")
+                w5 = self.build("joint_curve", spec={**common, **opening}, cutoff="2021-04")
+                table = feature_table(combined["model"], test)
+                mine, theirs = combined["model"].predict_sources(table), plan_a["model"].predict_sources(table)
+                self.assertTrue(np.array_equal(mine["direct"], theirs["direct"]))
+                w5_raw = w5["model"].predict(table, months=[3, 6, 12])
+                self.assertTrue(np.array_equal(mine["curve"], w5_raw))
+
+                served = predict_panel(combined["model"], test, require_finite=False)
+                self.assertTrue(np.isfinite(served[:, :2]).all())              # 3, 6 months: every row.
+                self.assertTrue(np.isnan(served[sparse][:, 2:]).all())          # 12, 24 months: none sparse.
+                self.assertTrue(np.isfinite(served[~sparse][:, 2:]).all())
+                self.assertTrue(np.array_equal(served[:, :2], w5_raw[:, :2]))
+                twelve = w5_raw[:, 2] if source == "curve" else theirs["direct"][:, 0]
+                self.assertTrue(np.array_equal(served[~sparse, 2], twelve[~sparse]))
+                self.assertTrue(np.array_equal(served[~sparse, 3], theirs["direct"][~sparse, 1]))
+                self.assertEqual(combined["horizon_sources"]["12"], source)
+
 
 if __name__ == "__main__":
     unittest.main()
