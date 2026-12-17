@@ -365,6 +365,16 @@ thead th { color:var(--muted); font-size:12px; }
 .forecast-summary > span {font-size:13px;}
 .forecast-summary strong {font-size:25px;color:var(--accent);}
 .forecast-summary small {font-size:12px;}
+.distance-note { border-top:1px solid var(--line); padding-top:10px; font-size:13px; font-weight:600; }
+.forecast-reasons { word-break:keep-all; overflow-wrap:anywhere; }
+.forecast-reasons summary { color:var(--accent); font-weight:700; }
+.forecast-reasons dl { background:var(--soft); border-radius:10px; padding:8px 12px; margin:6px 0 12px; }
+.forecast-reasons dl > div { display:flex; justify-content:space-between; gap:8px; padding:4px 0; }
+.forecast-reasons dd { margin:0; font-variant-numeric:tabular-nums; font-weight:600; }
+.forecast-reasons .model-correction { border-top:1px dashed var(--line); }
+.forecast-result { border-top:1px solid var(--line); font-weight:700; color:var(--accent); }
+.forecast-reasons p { margin:6px 0; }
+.forecast-reasons strong, .forecast-reasons small { display:block; margin-top:12px; }
 .forecast-explanation,.forecast-all-periods {margin-top:16px;font-size:13px;}
 .forecast-explanation summary,.forecast-all-periods summary {min-height:36px;padding:6px 0;cursor:pointer;}
 .forecast-caveat,.chart-context {font-size:12px;}

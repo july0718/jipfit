@@ -139,7 +139,7 @@ class RunTests(unittest.TestCase):
 
     def test_a_candidate_that_opens_sparse_rows_is_also_compared_on_them(self):
         report = self.run_it("E_sparse", overrides={"eligibility": {"min_count12": 1}})
-        self.assertEqual(sorted(report["sparse_verdict"]["horizons"]), ["12", "3", "6"])
+        self.assertEqual(sorted(report["sparse_verdict"]["horizons"]), ["3", "6"])
         self.assertTrue((self.lab / "reports/E_sparse/sparse.csv").exists())
         self.assertNotIn("sparse_verdict", self.reports["E1"])
         self.assertFalse((self.lab / "reports/E1/sparse.csv").exists())
@@ -216,6 +216,26 @@ class SummarizeTests(unittest.TestCase):
         wide = summarize.fold_table(pd.DataFrame(rows))
         pooled = summarize.pooled_rows(wide)
         self.assertAlmostEqual(pooled.d_mae.iloc[0], (-2 * 10 + 2 * 30) / 40)
+
+    def test_mid12_verdict_is_printed_as_a_one_line_note_when_present(self):
+        from model_lab import summarize
+
+        rows = [dict(fold=fold, horizon=12, model=model, n=10, mae_pp=8.0, bias_pp=0.0)
+                for fold in ("F2021", "selection")
+                for model in ("baseline", "candidate", "candidate_curve12", "candidate_direct12")]
+        with TemporaryDirectory() as directory:
+            report = Path(directory) / "reports" / "A_12_24"
+            report.mkdir(parents=True)
+            pd.DataFrame(rows).to_csv(report / "summary.csv", index=False)
+            (report / "report.json").write_text(json.dumps({
+                "verdict": {"passed": True, "rules": {"selection_combined": True}},
+                "mid12_verdict": {"passed": False, "served": "curve",
+                                  "combined": {"mae_pp_direct": 15.42, "mae_pp_curve": 15.17}},
+            }), encoding="utf-8")
+            out = StringIO()
+            with redirect_stdout(out):
+                summarize.main(["--lab", directory, "A_12_24"])
+        self.assertIn("12개월 직접 vs 곡선: 불합격 (선정 합산 MAE 직접 15.42 / 곡선 15.17)", out.getvalue())
 
 
 if __name__ == "__main__":

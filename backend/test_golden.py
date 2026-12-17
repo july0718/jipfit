@@ -10,6 +10,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 
 import inference
@@ -146,6 +147,107 @@ class GoldenTests(DatabaseCase):
     def test_a_missing_golden_file_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "No golden cases"):
             self.check()
+
+
+class SparseStub:
+    """A min_count12=1 tabular model (module level, so joblib can store it)."""
+    input_kind = "tabular"
+    horizons = (3, 6, 12)
+
+    def __init__(self):
+        self.features = ["log_current"]
+        self.spec = {}
+
+    def predict(self, table, months=(3, 6, 12)):
+        return np.column_stack([0.001 * month * table.log_current.to_numpy() for month in months])
+
+
+class SparseGoldenTests(unittest.TestCase):
+    """The optional sparse case (contract-mid-horizons §3): short horizons only, medium, no database needed."""
+
+    def setUp(self):
+        import joblib
+
+        from model_lab.golden import answer, serving_model
+
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+        self.artifact = self.write_artifact("sparse.joblib", {"min_count12": 1})
+        row = {"complex_id": "서울특별시 광진구 구의동|1|가", "area_group": 60, "month": "2026-11",
+               "representative_area": 59.5, "log_current": 7.0}
+        self.normal = {**row, "count12": 12.0}
+        self.sparse = {**row, "complex_id": "서울특별시 광진구 구의동|2|나", "count12": 2.0}
+        model = serving_model(joblib.load(self.artifact))
+        growth, expected = answer(model, self.normal, False)
+        sparse_growth, sparse_expected = answer(model, self.sparse, False)
+        self.golden = {"format": 1, "as_of": "2026-11", "indexed_reference": False,
+                       "artifact": {"sha256": self.sha(self.artifact)}, "cases": [
+                           {"kind": "normal", "complex_id": row["complex_id"], "area_group": 60, "input": self.normal,
+                            "growth": growth, "expected": expected},
+                           {"kind": "unpredictable", "complex_id": "서울특별시 광진구 구의동|3|다", "area_group": 60},
+                           {"kind": "sparse", "complex_id": self.sparse["complex_id"], "area_group": 60,
+                            "input": self.sparse, "growth": sparse_growth, "expected": sparse_expected}]}
+
+    def write_artifact(self, name, eligibility):
+        import joblib
+
+        from districts import DISTRICTS
+        from model_contract import installed_version
+
+        path = self.temp / name
+        artifact = {"format": 2, "model": SparseStub(), "model_version": "stub@2026-11-20261217", "recipe": "stub",
+                    "spec": {}, "features": ["log_current"], "input_kind": "tabular", "sequence": None,
+                    "scope": list(DISTRICTS), "cutoff": "2026-11", "panel": {"asof": "2026-11", "sha256": "0" * 64},
+                    "requires": {"numpy": installed_version("numpy")}, "training": {"rows": 1, "tasks": {}}}
+        if eligibility:
+            artifact["eligibility"] = eligibility
+        joblib.dump(artifact, path)
+        return path
+
+    def sha(self, path):
+        from model_lab.panel import file_sha256
+
+        return file_sha256(path)
+
+    def check(self, artifact=None):
+        from model_lab.check_golden import check_offline
+
+        path = self.temp / "golden.json"
+        path.write_text(json.dumps(self.golden), encoding="utf-8")
+        return check_offline(artifact or self.artifact, path)
+
+    def test_the_sparse_case_is_recorded_short_and_medium_and_checked(self):
+        sparse = self.golden["cases"][2]
+        self.assertEqual([item["months"] for item in sparse["expected"]["forecasts"]], [3, 6])
+        self.assertEqual(sparse["expected"]["confidence_tier"], "medium")
+        self.assertIsNone(sparse["growth"][2])
+        result = self.check()
+        self.assertTrue(result["same_artifact"])
+        self.assertEqual(result["sparse_expected"], sparse["expected"])
+        sparse["expected"]["forecasts"][0]["price_manwon"] *= 1 + 1e-8
+        with self.assertRaisesRegex(ValueError, "sparse 3m price_manwon"):
+            self.check()
+
+    def test_a_model_that_keeps_sparse_rows_closed_skips_the_case(self):
+        closed = self.write_artifact("closed.joblib", None)
+        result = self.check(closed)
+        self.assertFalse(result["same_artifact"])
+        self.assertNotIn("sparse_expected", result)
+
+    def test_the_golden_file_holds_known_kinds_once(self):
+        from model_lab.golden import load_golden
+
+        path = self.temp / "kinds.json"
+        for cases, ok in ((["normal", "unpredictable"], True), (["normal", "unpredictable", "sparse"], True),
+                          (["normal", "sparse"], False), (["normal", "unpredictable", "sparse", "sparse"], False)):
+            with self.subTest(cases=cases):
+                path.write_text(json.dumps({"cases": [{"kind": kind} for kind in cases]}), encoding="utf-8")
+                if ok:
+                    load_golden(path)
+                else:
+                    with self.assertRaises(ValueError):
+                        load_golden(path)
 
 
 if __name__ == "__main__":

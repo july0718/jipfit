@@ -14,8 +14,8 @@ from districts import DISTRICTS
 from features import MIN_COUNT12
 from feature_registry import CORE_NAMES, add_aliases, expand_row, provider_definitions
 from indexed_reference import uses_indexed_reference
-from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, horizon_group,
-                            model_version, validate_artifact)
+from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, eligibility_of, horizon_group,
+                            model_version, served_mask, validate_artifact)
 from sequence_inputs import from_records
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
@@ -28,7 +28,7 @@ def load_model():
     if set(artifact.get("scope", ())) != set(DISTRICTS):
         raise ValueError("The production HGB artifact must cover all 25 Seoul districts")
     model = artifact["model"]
-    model.serving_min_count12 = artifact_min_count12(artifact)
+    model.serving_min_count12, model.serving_mid_min_count12 = eligibility_of(artifact)
     return model
 
 
@@ -68,6 +68,29 @@ def artifact_min_count12(artifact):
 def serving_min_count12(model):
     """The eligibility load_model stamped on ``model``; 3 for a model loaded some other way."""
     return getattr(model, "serving_min_count12", MIN_COUNT12)
+
+
+def serving_eligibility(model):
+    """(min_count12, mid_min_count12) of a model: what load_model stamped, else its spec (contract-mid-horizons
+    §3-2), else (3, 3)."""
+    min_count12, mid_min_count12 = eligibility_of(model)
+    return (getattr(model, "serving_min_count12", min_count12),
+            getattr(model, "serving_mid_min_count12", mid_min_count12))
+
+
+def served_horizons(model, count12):
+    """(rows, horizons) booleans: which horizons each row is served (sparse rows get no mid-group horizon)."""
+    min_count12, mid_min_count12 = serving_eligibility(model)
+    return served_mask(artifact_horizons(model), count12, min_count12=min_count12,
+                       mid_min_count12=mid_min_count12)
+
+
+def mask_unserved(values, served):
+    """A float copy of growth (rows, horizons) or quantiles (rows, horizons, 3) with NaN where not served."""
+    values = np.array(values, dtype=float)
+    if values.ndim >= 2 and values.shape[:2] == served.shape:
+        values[~served] = np.nan
+    return values
 
 
 @lru_cache(maxsize=1)
@@ -119,11 +142,17 @@ def run_model_quantiles(model, table, sequence=None):
     return arr
 
 
-def checked_growth(growth, rows, require_finite=True, horizons=HORIZONS):
+def checked_growth(growth, rows, require_finite=True, horizons=HORIZONS, served=None):
+    """The model output, checked: (rows, horizons), finite (where ``served``, when given), and NaN where a row is
+    not served a horizon (a path that forgot mask_unserved is caught here)."""
     growth = np.asarray(growth, dtype=float)
     if growth.shape != (rows, len(horizons)):
         raise ValueError(f"Model output must be {rows} x {len(horizons)}, got {growth.shape}")
-    if require_finite and not np.isfinite(growth).all():
+    if served is None:
+        served = np.ones(growth.shape, dtype=bool)
+    elif np.isfinite(growth[~served]).any():
+        raise ValueError("Model output has a value for a horizon the row is not served")
+    if require_finite and not np.isfinite(growth[served]).all():
         raise ValueError("Model produced non-finite predictions")
     return growth
 
@@ -216,14 +245,24 @@ def _prepare_rows(model, rows):
     return table, sequence
 
 
+def _row_counts(rows):
+    return [row.get("count12") for row in rows]
+
+
 def predict_growth(model, rows):
+    """Log growth (rows, horizons); NaN where a row is not served a horizon (sparse rows, mid group)."""
+    rows = list(rows)
     table, sequence = _prepare_rows(model, rows)
-    return checked_growth(run_model(model, table, sequence), len(table), horizons=artifact_horizons(model))
+    served = served_horizons(model, _row_counts(rows))
+    growth = mask_unserved(run_model(model, table, sequence), served)
+    return checked_growth(growth, len(table), horizons=artifact_horizons(model), served=served)
 
 
 def predict_quantiles(model, rows):
+    rows = list(rows)
     table, sequence = _prepare_rows(model, rows)
-    return run_model_quantiles(model, table, sequence)
+    quantiles = run_model_quantiles(model, table, sequence)
+    return None if quantiles is None else mask_unserved(quantiles, served_horizons(model, _row_counts(rows)))
 
 
 def predict_panel(model, panel, sequence=None, require_finite=True):
@@ -237,14 +276,22 @@ def predict_panel(model, panel, sequence=None, require_finite=True):
         if absent:
             raise ValueError(f"The panel lacks features: {', '.join(absent)}")
         growth = run_model(model, feature_table(model, panel), sequence)
-    return checked_growth(growth, len(panel), require_finite, horizons=horizons)
+    served = _panel_served(model, panel)
+    return checked_growth(mask_unserved(growth, served), len(panel), require_finite, horizons=horizons,
+                          served=served)
+
+
+def _panel_served(model, panel):
+    count12 = panel["count12"].to_numpy(float) if "count12" in panel else np.full(len(panel), np.nan)
+    return served_horizons(model, count12)
 
 
 def predict_quantiles_panel(model, panel, sequence=None):
     if artifact_quantiles(model) is None or not callable(getattr(model, "predict_quantiles", None)):
         return None
     panel = add_aliases(panel)
-    return run_model_quantiles(model, feature_table(model, panel), sequence)
+    quantiles = run_model_quantiles(model, feature_table(model, panel), sequence)
+    return mask_unserved(quantiles, _panel_served(model, panel))
 
 
 def forecast(model, row):
@@ -258,7 +305,9 @@ def forecast_many(model, rows):
         return []
     horizons = artifact_horizons(model)
     table, sequence = _prepare_rows(model, rows)
-    growths = checked_growth(run_model(model, table, sequence), len(table), horizons=horizons)
+    served = served_horizons(model, _row_counts(rows))
+    growths = checked_growth(mask_unserved(run_model(model, table, sequence), served), len(table),
+                             horizons=horizons, served=served)
     quantiles = run_model_quantiles(model, table, sequence)
     return [
         _served_forecast(
@@ -266,6 +315,7 @@ def forecast_many(model, rows):
             growth,
             horizons=horizons,
             quantiles=None if quantiles is None else quantiles[idx],
+            served=served[idx],
         )
         for idx, (row, growth) in enumerate(zip(rows, growths, strict=True))
     ]
@@ -303,13 +353,32 @@ def forecast_log_offset(row, months):
     return forecast_log - log_current
 
 
-def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None):
-    """The API response of one input row and its predicted log growth per horizon."""
+MEDIUM_TIER = "medium"
+
+
+def confidence_tier(row):
+    """The row's confidence tier (contract-mid-horizons §3-3): "medium" when it has fewer than MIN_COUNT12 trades
+    in the last 12 months (a sparse row a min_count12=1 model serves), else the stored tier or "high".
+
+    Set here, from the row's own count12, rather than stored by refresh: it follows the inputs at once (no refresh
+    or database rewrite when a model that opens sparse rows is promoted or rolled back), and the API, the home list
+    and the forecast snapshots all read this one rule."""
+    count12 = row.get("count12")
+    if count12 is not None and math.isfinite(float(count12)) and float(count12) < MIN_COUNT12:
+        return MEDIUM_TIER
+    return row.get("confidence_tier") or "high"
+
+
+def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None, served=None):
+    """The API response of one input row and its predicted log growth per horizon. A horizon the row is not
+    served (``served`` false: a sparse row's mid group) is left out of ``forecasts``."""
     log_current = _served_log_current(row)
     area = float(row["representative_area"])
     reference = math.exp(log_current) * area
     forecasts = []
     for idx, (months, rate) in enumerate(zip(horizons, growth, strict=True)):
+        if served is not None and not served[idx]:
+            continue
         _, forecast_log = _reference_logs(row, months)
         ret_pct = 100.0 * math.expm1(forecast_log - log_current + rate)
         item = {
@@ -331,7 +400,7 @@ def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None):
         "area_group": row["area_group"],
         "representative_area": float(row["representative_area"]),
         "as_of": row["month"],
-        "confidence_tier": row.get("confidence_tier") or "high",
+        "confidence_tier": confidence_tier(row),
         "reference_price_manwon": reference,
         "forecasts": forecasts,
     }

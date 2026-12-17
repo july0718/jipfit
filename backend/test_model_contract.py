@@ -144,6 +144,19 @@ class FormatTwoTests(unittest.TestCase):
         self.refused("must not describe a sequence", format_2(sequence={"months": 18, "channels": ["x"]}))
         self.refused("25 Seoul districts", format_2(scope=["11215"]))
 
+    def test_eligibility_spec_and_horizon_sources_are_checked(self):
+        """contract-mid-horizons §1-2, §4."""
+        self.load(format_2(eligibility={"min_count12": 1, "mid_min_count12": 3}))
+        self.refused("mid_min_count12 must be 3", format_2(eligibility={"min_count12": 1, "mid_min_count12": 1}))
+        self.refused("min_count12 must be 1 or 3", format_2(eligibility={"min_count12": 2}))
+        self.refused("mid_direct setting", format_2(spec={"mid_horizons": [24]}))
+        self.load(format_2(horizon_sources={"3": "curve", "6": "curve", "12": "curve"}))
+        self.refused("Invalid horizon_sources", format_2(horizon_sources={"3": "curve"}))
+        model = StubPredictor()
+        model.horizon_sources = {"3": "curve", "6": "curve", "12": "curve"}
+        self.refused("horizon_sources do not match", format_2(
+            model=model, horizon_sources={"3": "curve", "6": "curve", "12": "direct"}))
+
 
 class OutputCheckTests(unittest.TestCase):
     ROWS = [{"log_current": 7.0}, {"log_current": 6.5}]
@@ -214,7 +227,7 @@ class PredictResponseTests(unittest.TestCase):
                          [item["months"] for item in served["forecasts"]])
         for item, forecast in zip(explained["horizons"], served["forecasts"], strict=True):
             self.assertAlmostEqual(item["return_percent"], forecast["return_percent"], places=9)
-            self.assertTrue(item["sentences"][-1].startswith("그래서 예상 변화율은"))
+            self.assertTrue(item["sentences"][0].endswith(f"뒤 예상 변화율은 {item['return_percent']:+.1f}%입니다."))
         self.assertEqual(response["model_version"], "joint_curve_allhistory@2026-11")
         self.assertEqual({key: response[key] for key in served}, served)
         self.assertTrue(all(math.isfinite(item["price_manwon"]) for item in response["forecasts"]))
@@ -241,6 +254,102 @@ class PredictResponseTests(unittest.TestCase):
                 main.predict(row["complex_id"], row["area_group"], before)
         self.assertEqual((refused.exception.status_code, refused.exception.detail),
                          (404, "이 달은 현재 예측 모델의 학습 기간 안이라 과거 예측을 다시 계산하지 않습니다."))
+
+
+class SpecModel:
+    """A stand-in recipe: a spec and, optionally, the horizon_sources attribute the contract names."""
+    def __init__(self, spec=None, horizons=(3, 6, 12, 24), sources=None):
+        self.spec = spec or {}
+        self.horizons = horizons
+        if sources is not None:
+            self.horizon_sources = sources
+
+
+class MidHorizonContractTests(unittest.TestCase):
+    """development/plans/contract-mid-horizons.md §1-2, §3-2, §4."""
+
+    def refused(self, recipe, spec, start):
+        with self.assertRaises(ValueError) as caught:
+            model_contract.check_spec(recipe, spec)
+        self.assertTrue(str(caught.exception).startswith(start), str(caught.exception))
+
+    def test_accepted_specs(self):
+        for recipe, spec in [
+            ("joint_curve", {}), ("joint_curve", {"eligibility": {"min_count12": 1}}),
+            ("joint_curve", {"eligibility": {"min_count12": 1, "mid_min_count12": 3}}),
+            ("mid_direct", {"mid_method": "hgb"}), ("mid_direct", {"mid_method": "drift", "mid_horizons": [24]}),
+            ("mid_direct", {"mid_horizons": [12, 24]}),
+            ("mid_direct", {"mid_horizons": [12, 24], "mid12_source": "direct",
+                            "eligibility": {"min_count12": 1, "mid_min_count12": 3}}),
+        ]:
+            with self.subTest(recipe=recipe, spec=spec):
+                model_contract.check_spec(recipe, spec)
+
+    def test_refused_specs_name_the_rule(self):
+        for value in ([12], [24, 12], [24, 24], [3, 24], [12, 24, 36], [True], "24", 24, [24.0]):
+            with self.subTest(mid_horizons=value):
+                self.refused("mid_direct", {"mid_horizons": value}, "mid_horizons must be [24] or [12, 24]")
+        for key, value in (("mid_horizons", [24]), ("mid12_source", "curve"), ("mid_method", "hgb")):
+            with self.subTest(key=key):
+                self.refused("joint_curve", {key: value}, f"{key} is a mid_direct setting")
+        self.refused("mid_direct", {"mid_method": "drift", "mid_horizons": [12, 24]}, "mid_method drift is")
+        self.refused("mid_direct", {"mid12_source": "both"}, 'mid12_source must be "curve" or "direct"')
+        self.refused("mid_direct", {"mid12_source": "direct"}, 'mid12_source "direct" needs 12')
+        for value in ([1], {"min_count": 1}, "3"):
+            with self.subTest(eligibility=value):
+                self.refused("joint_curve", {"eligibility": value}, "eligibility takes min_count12")
+        for value in (2, True, "1", 1.0):
+            with self.subTest(min_count12=value):
+                self.refused("joint_curve", {"eligibility": {"min_count12": value}},
+                             "eligibility.min_count12 must be 1 or 3")
+        for value in (1, 2, True):
+            with self.subTest(mid_min_count12=value):
+                self.refused("mid_direct", {"eligibility": {"mid_min_count12": value}},
+                             "eligibility.mid_min_count12 must be 3")
+
+    def test_eligibility_of_artifact_then_model_spec_then_default(self):
+        self.assertEqual(model_contract.eligibility_of({"cutoff": "2026-11"}), (3, 3))     # Format 1.
+        self.assertEqual(model_contract.eligibility_of({"format": 2, "model": SpecModel()}), (3, 3))
+        self.assertEqual(model_contract.eligibility_of(
+            {"format": 2, "eligibility": {"min_count12": 1}, "model": SpecModel()}), (1, 3))
+        model = SpecModel({"eligibility": {"min_count12": 1, "mid_min_count12": 3}})
+        self.assertEqual(model_contract.eligibility_of({"format": 2, "model": model}), (1, 3))
+        self.assertEqual(model_contract.eligibility_of(model), (1, 3))
+        self.assertEqual(model_contract.eligibility_of(object()), (3, 3))
+        with self.assertRaises(ValueError):
+            model_contract.eligibility_of({"format": 2, "eligibility": {"min_count12": 2}})
+
+    def test_served_mask_drops_mid_horizons_of_sparse_rows_only(self):
+        mask = model_contract.served_mask((3, 6, 12, 24), [1, 2, 3, 7, None, float("nan")],
+                                          min_count12=1, mid_min_count12=3)
+        expected = np.array([[True, True, False, False], [True, True, False, False],
+                             [True, True, True, True], [True, True, True, True],
+                             [True, True, True, True], [True, True, True, True]])
+        np.testing.assert_array_equal(mask, expected)
+        # A min_count12=3 model: every row it is given is served at every horizon, as today.
+        np.testing.assert_array_equal(
+            model_contract.served_mask((3, 6, 12), [3, 9], min_count12=3, mid_min_count12=3), np.ones((2, 3), bool))
+        self.assertEqual(model_contract.served_mask((3, 6, 12), [], min_count12=3, mid_min_count12=3).shape, (0, 3))
+
+    def test_horizon_sources_recorded_attribute_or_defaults(self):
+        sources = model_contract.artifact_horizon_sources
+        self.assertEqual(sources({"cutoff": "2026-11"}), {"3": "curve", "6": "curve", "12": "curve"})
+        self.assertEqual(sources({"format": 2, "horizons": [3, 6, 12], "model": SpecModel(horizons=(3, 6, 12))}),
+                         {"3": "curve", "6": "curve", "12": "curve"})
+        w7 = {"format": 2, "horizons": [3, 6, 12, 24], "spec": {"mid_method": "hgb"}, "model": SpecModel()}
+        self.assertEqual(sources(w7), {"3": "curve", "6": "curve", "12": "curve", "24": "direct"})
+        drift = {**w7, "spec": {"mid_method": "drift"}}
+        self.assertEqual(sources(drift)["24"], "drift")
+        direct = {**w7, "spec": {"mid_horizons": [12, 24], "mid12_source": "direct"}}
+        self.assertEqual(sources(direct)["12"], "direct")
+        self.assertEqual(sources({**w7, "spec": {"mid_horizons": [12, 24]}})["12"], "curve")
+        recorded = {"3": "curve", "6": "curve", "12": "direct", "24": "direct"}
+        self.assertEqual(sources({**w7, "horizon_sources": recorded}), recorded)
+        self.assertEqual(sources(SpecModel(sources=recorded)), recorded)
+        self.assertEqual(sources(SpecModel({"mid_method": "drift"}))["24"], "drift")
+        for wrong in ({"3": "curve"}, {**recorded, "12": "blend"}, [("3", "curve")]):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                sources({**w7, "horizon_sources": wrong})
 
 
 if __name__ == "__main__":

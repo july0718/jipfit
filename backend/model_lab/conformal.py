@@ -35,8 +35,8 @@ import re
 
 import numpy as np
 
-from model_contract import (FORMAT, QUANTILES, SAME_MODEL_KEYS, artifact_format, artifact_horizons, load_artifact,
-                            validate_artifact)
+from model_contract import (FORMAT, QUANTILES, SAME_MODEL_KEYS, artifact_format, artifact_horizon_sources,
+                            artifact_horizons, load_artifact, validate_artifact)
 
 # Heavy tools (pandas, the panel, compare_models, ...) are imported inside the functions: the production service
 # unpickles ConformalModel from this module and must not pull them in.
@@ -58,7 +58,7 @@ class ConformalModel:
     floored at 0 when applied, so q10 <= q50 <= q90 holds even if the earlier residuals were all of one sign.
     """
 
-    def __init__(self, base, offsets=None):
+    def __init__(self, base, offsets=None, horizon_sources=None):
         self.base = base
         self.features = list(base.features)
         self.input_kind = getattr(base, "input_kind", "tabular")
@@ -66,6 +66,28 @@ class ConformalModel:
         self.sequence = getattr(base, "sequence", None)
         self.offsets = None if not offsets else {int(h): (float(a), float(b)) for h, (a, b) in offsets.items()}
         self.quantiles = QUANTILES if self.offsets else None
+        self._horizon_sources = dict(horizon_sources) if horizon_sources is not None else None
+
+    @property
+    def spec(self):
+        """The base model's spec: inference.served_horizons reads its ``eligibility`` (a W5 + mid base keeps its
+        sparse rows' short horizons and drops their mid ones, contract-mid-horizons §3-2)."""
+        spec = getattr(self.base, "spec", None)
+        return spec if isinstance(spec, dict) else {}
+
+    @property
+    def horizon_sources(self):
+        if getattr(self, "_horizon_sources", None) is not None:
+            return dict(self._horizon_sources)
+        return artifact_horizon_sources(self.base)
+
+    @property
+    def short_model(self):
+        from joint_model import JointCurve
+
+        if isinstance(self.base, JointCurve):
+            return self.base
+        return getattr(self.base, "short_model", None)
 
     def predict(self, table, months, sequence=None):
         if self.input_kind == "sequence":
@@ -159,7 +181,8 @@ def build_artifact(base, offsets, base_name, intervals=None, today=None):
     """The wrapper artifact of one base artifact. ``offsets`` {h: (a, b)} or None; ``intervals`` is recorded."""
     if artifact_format(base) != FORMAT:
         raise ValueError("Only a format 2 artifact can be wrapped")
-    model = ConformalModel(base["model"], offsets)
+    sources = artifact_horizon_sources(base)
+    model = ConformalModel(base["model"], offsets, horizon_sources=sources)
     artifact = {
         "format": FORMAT, "model": model,
         "model_version": f"conformal@{base['cutoff']}-{(today or date.today()):%Y%m%d}",
@@ -167,7 +190,8 @@ def build_artifact(base, offsets, base_name, intervals=None, today=None):
         "spec": {"method": METHOD, "base_recipe": base["recipe"], "base_spec": base["spec"]},
         "features": list(model.features), "input_kind": model.input_kind,
         "sequence": model.sequence if model.input_kind == "sequence" else None,
-        "horizons": list(model.horizons), "scope": list(base["scope"]), "cutoff": str(base["cutoff"]),
+        "horizons": list(model.horizons), "horizon_sources": sources,
+        "scope": list(base["scope"]), "cutoff": str(base["cutoff"]),
         "panel": dict(base["panel"]), "requires": dict(base["requires"]),
         "training": {"base": base_name, "base_training": base["training"],
                      "intervals": None if intervals is None else {str(h): dict(v) for h, v in intervals.items()}},
@@ -211,7 +235,7 @@ def fold_residuals(frame, sequences, extras, panel, folds, artifacts, horizons):
         test = frame.iloc[positions].reset_index(drop=True)
         batch = sequences.take(positions)
         prediction = predictions_for(artifacts[fold.name][1], test, batch, extras.missing)
-        tests[fold.name] = (test, batch, np.isfinite(prediction).all(axis=1))
+        tests[fold.name] = (test, batch, np.isfinite(prediction).any(axis=1))
         rows, _ = score_rows(test, {"candidate": prediction}, fold, horizons=horizons, panel_asof=panel.asof)
         rows = rows[rows.model == "candidate"].reset_index(drop=True)
         table = pd.DataFrame({
@@ -389,7 +413,7 @@ def run_final(lab, name, base, min_rows=DEFAULT_MIN_ROWS, panel_directory=None, 
     last = folds[-1]
     positions = fold_rows(frame, last)
     test, batch = frame.iloc[positions].reset_index(drop=True), panel.sequences.take(positions)
-    answered = np.isfinite(predictions_for(service, test, batch, extras.missing)).all(axis=1)
+    answered = np.isfinite(predictions_for(service, test, batch, extras.missing)).any(axis=1)
     checked = check_point_predictions(service, wrapped, test, batch, extras.missing, answered)
     save_artifact(wrapped, output)
     path = report_directory / "conformal.json"

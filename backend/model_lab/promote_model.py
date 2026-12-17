@@ -22,8 +22,8 @@ from districts import DISTRICTS
 from explain import BASELINE_FILE, read_baseline
 from feature_registry import CORE_NAMES, load_providers, provider_definitions
 from inference import artifact_min_count12
-from model_contract import (FORMAT, SAME_MODEL_KEYS, artifact_format, artifact_horizons,
-                            load_artifact, model_version)
+from model_contract import (FORMAT, SAME_MODEL_KEYS, artifact_format, artifact_horizon_sources, artifact_horizons,
+                            eligibility_of, load_artifact, model_version)
 from model_lab.check_golden import check_offline
 from model_lab.folds import fold_path, folds_for_horizons
 from model_lab.golden import GOLDEN
@@ -96,8 +96,11 @@ def check_artifacts(service_path, fold_dir, report_path):
             raise Refused(f"Service and {fold.name} artifacts differ in: {', '.join(different)}")
         if str(artifact["cutoff"]) != fold.cutoff:
             raise Refused(f"The {fold.name} artifact cutoff must be {fold.cutoff}, not {artifact['cutoff']}")
-        if service.get("eligibility") != artifact.get("eligibility"):
+        if service.get("eligibility") != artifact.get("eligibility") \
+                or eligibility_of(service) != eligibility_of(artifact):
             raise Refused(f"Service and {fold.name} artifacts differ in: eligibility")
+        if artifact_horizon_sources(service) != artifact_horizon_sources(artifact):
+            raise Refused(f"Service and {fold.name} artifacts differ in: horizon_sources")
         if report.get("candidate", {}).get(fold.name, {}).get("sha256") != file_sha256(path):
             raise Refused(f"The report judged another file than the {fold.name} artifact")
     artifacts = [service, *(load_artifact(fold_path(Path(fold_dir), fold)) for fold in required_folds)]
@@ -108,7 +111,19 @@ def check_artifacts(service_path, fold_dir, report_path):
         raise Refused("The service artifact does not cover all 25 Seoul districts")
     if artifact_min_count12(service) == 1 and (report.get("sparse_verdict") or {}).get("passed") is not True:
         raise Refused("희소 면적군을 여는 산출물은 --include-sparse 비교의 희소 판정 합격이 필요합니다")
+    check_mid12(service, report)
     return service
+
+
+def check_mid12(service, report):
+    """contract-mid-horizons §4: a served direct 12-month forecast needs its mid12_verdict pass; a report whose
+    mid12_verdict judged the other source is not this model's."""
+    source = artifact_horizon_sources(service).get("12")
+    mid12 = report.get("mid12_verdict")
+    if mid12 is not None and mid12.get("served") != source:
+        raise Refused(f"보고서의 12개월 판정은 {mid12.get('served')} 기준인데 서비스 산출물의 12개월은 {source}입니다")
+    if source == "direct" and (mid12 or {}).get("passed") is not True:
+        raise Refused("12개월 직접 예측은 mid12_verdict 합격이 필요합니다")
 
 
 def check_service_month(db, cutoff):

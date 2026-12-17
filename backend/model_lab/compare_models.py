@@ -16,14 +16,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from feature_registry import leak_warnings
+from feature_registry import add_aliases, leak_warnings
 from indexed_reference import uses_indexed_reference
-from inference import predict_panel, predict_quantiles_panel
+from inference import feature_table, predict_panel, predict_quantiles_panel
 from joint_model import HORIZONS
 from model_contract import (CURRENT_JOINT_CURVE_SPEC, CURRENT_MID24_BASELINE_SPEC, MID24_HORIZONS, SAME_MODEL_KEYS,
-                            SHORT_HORIZONS, artifact_format,
+                            SHORT_GROUP_MAX, SHORT_HORIZONS, artifact_format, artifact_horizon_sources,
                             artifact_horizons, artifact_quantiles, load_artifact, model_version)
-from model_lab.folds import ALL_FOLDS, FOLDS, REGRESSION, SELECTION, fold_path, folds_for_horizons, select_folds
+from model_lab.folds import ALL_FOLDS, FOLDS, REGRESSION, SELECTION, SHORT_FOLDS, fold_path, folds_for_horizons, select_folds
 from model_lab.panel import file_sha256, load_panel, rejected_rows, with_extra, write_json
 
 LEDGER = Path(__file__).resolve().with_name("holdout-ledger.csv")
@@ -41,6 +41,47 @@ COUNT_BINS = ("3-5", "6-12", "13+")
 BREAKDOWNS = {"summary": [], "district": ["district"], "month": ["month"], "count12": ["count12_bin"],
               "price_band": ["price_band"], "last_trade_band": ["last_trade_band"], "built_band": ["built_band"]}
 REFERENCES = ("original", "indexed")      # The current price the predicted growth is applied to.
+CURVE12_MODEL = "candidate_curve12"
+DIRECT12_MODEL = "candidate_direct12"
+
+
+def _is_short_group(horizon):
+    return int(horizon) <= SHORT_GROUP_MAX
+
+
+def _unwrapped_mid_direct(artifact):
+    """The underlying model when ``artifact`` is (or wraps) a mid_direct candidate with 12 in mid_horizons."""
+    model = artifact.get("model") if isinstance(artifact, dict) else artifact
+    spec = (artifact.get("spec") if isinstance(artifact, dict) else None) or getattr(model, "spec", None) or {}
+    if "base_spec" in spec:
+        spec = spec["base_spec"] or {}
+        model = getattr(model, "base", model)
+    mid_horizons = spec.get("mid_horizons")
+    if not isinstance(mid_horizons, (list, tuple)) or 12 not in mid_horizons:
+        return None
+    if not callable(getattr(model, "predict_sources", None)):
+        model = getattr(model, "base", None)        # A wrapper (conformal) handed in as a model.
+        if not callable(getattr(model, "predict_sources", None)):
+            return None
+    return model
+
+
+def mid12_predictions_for(artifact, frame, missing):
+    """{CURVE12_MODEL: (n,), DIRECT12_MODEL: (n,)} 12-month log growths, or None when 12 is not in mid_horizons."""
+    model = _unwrapped_mid_direct(artifact)
+    if model is None:
+        return None
+    usable = ~rejected_rows(frame, model.features, missing)
+    curve12 = np.full(len(frame), np.nan)
+    direct12 = np.full(len(frame), np.nan)
+    if usable.any():
+        panel = add_aliases(frame.loc[usable])
+        sources = model.predict_sources(feature_table(model, panel))
+        curve_idx = list(SHORT_HORIZONS).index(12)
+        direct_idx = list(model.mid_horizons).index(12)
+        curve12[usable] = np.asarray(sources["curve"], dtype=float)[:, curve_idx]
+        direct12[usable] = np.asarray(sources["direct"], dtype=float)[:, direct_idx]
+    return {CURVE12_MODEL: curve12, DIRECT12_MODEL: direct12}
 
 
 def fold_rows(frame, fold, eligible=True):
@@ -93,7 +134,7 @@ def quantiles_for(artifact, frame, sequences, missing):
 
 
 def score_rows(frame, predictions, fold, *, horizons=HORIZONS, panel_asof=None, drift_rate=None,
-               candidate_quantiles=None):
+               candidate_quantiles=None, extra_horizon_predictions=None):
     """One error per scored row, horizon and model; and per horizon the rows left out.
 
     Besides the error columns every row carries complex_id, area_group, dong, count12 and the log-return
@@ -122,7 +163,9 @@ def score_rows(frame, predictions, fold, *, horizons=HORIZONS, panel_asof=None, 
         known = np.isfinite(y) & (months + h_int + 2 <= asof.ordinal)
         if h_int > 12 and not known.any():
             continue
-        answered = np.logical_and.reduce([np.isfinite(p[:, j]) for p in predictions.values()])
+        extra_models = (extra_horizon_predictions or {}).get(h_int) or {}
+        answered = np.logical_and.reduce([np.isfinite(p[:, j]) for p in predictions.values()]
+                                         + [np.isfinite(vec) for vec in extra_models.values()])
         scored = known & answered
         if not scored.any():
             if h_int > 12:
@@ -136,12 +179,13 @@ def score_rows(frame, predictions, fold, *, horizons=HORIZONS, panel_asof=None, 
         actual_cagr = 100 * (np.exp(y[scored] * (12.0 / h_int)) - 1.0)
         area, original, reference = price_inputs(frame, h_int)
         realized = area[scored] * np.exp(original[scored] + y[scored])
-        for name, prediction in predictions.items():
-            predicted = 100 * np.expm1(prediction[scored, j])
-            predicted_cagr = 100 * (np.exp(prediction[scored, j] * (12.0 / h_int)) - 1.0)
+        model_vectors = [*((name, p[:, j]) for name, p in predictions.items()), *extra_models.items()]
+        for name, vec in model_vectors:
+            predicted = 100 * np.expm1(vec[scored])
+            predicted_cagr = 100 * (np.exp(vec[scored] * (12.0 / h_int)) - 1.0)
             prices = {}
             for label, current in zip(REFERENCES, (original, reference)):
-                error = np.abs(area[scored] * np.exp(current[scored] + prediction[scored, j]) - realized)
+                error = np.abs(area[scored] * np.exp(current[scored] + vec[scored]) - realized)
                 prices[f"price_error_{label}"] = error
                 prices[f"price_rate_{label}"] = 100 * error / realized
             covered = np.full(int(scored.sum()), np.nan)
@@ -154,7 +198,7 @@ def score_rows(frame, predictions, fold, *, horizons=HORIZONS, panel_asof=None, 
                 "district": frame.district.to_numpy()[scored], "month": frame.month.to_numpy()[scored],
                 "count12_bin": bins[scored],
                 **{column: values[scored] for column, values in identity.items()},
-                "count12": count12[scored], "y": y[scored], "prediction": prediction[scored, j],
+                "count12": count12[scored], "y": y[scored], "prediction": vec[scored],
                 **{band: frame[band].to_numpy()[scored]
                    for band in ("price_band", "last_trade_band", "built_band")},
                 "error": predicted - actual, "cagr_error": predicted_cagr - actual_cagr,
@@ -172,15 +216,19 @@ def price_inputs(frame, horizon):
     return area, original, np.where(corrected, indexed, original)
 
 
-def sparse_rows(frame, predictions, fold):
-    """One row per sparse test row a model predicts: whether its target is known, and its errors."""
+def sparse_rows(frame, predictions, fold, horizons=HORIZONS):
+    """One row per sparse test row a model predicts on the short group (3/6m): whether its target is known, and its
+    errors."""
     asof = pd.Period(fold.asof, freq="M")
     months = pd.PeriodIndex(frame.month, freq="M").asi8
     parts = []
-    for j, horizon in enumerate(HORIZONS):
-        y = frame[f"y{horizon}"].to_numpy(float)
-        known = np.isfinite(y) & (months + int(horizon) + 2 <= asof.ordinal)
-        area, original, reference = price_inputs(frame, horizon)
+    for j, horizon in enumerate(horizons):
+        h_int = int(horizon)
+        if not _is_short_group(h_int):
+            continue
+        y = frame[f"y{h_int}"].to_numpy(float)
+        known = np.isfinite(y) & (months + h_int + 2 <= asof.ordinal)
+        area, original, reference = price_inputs(frame, h_int)
         realized = area * np.exp(original + y)
         for name, prediction in predictions.items():
             answered = np.isfinite(prediction[:, j])
@@ -191,9 +239,11 @@ def sparse_rows(frame, predictions, fold):
             price_error = np.full(len(frame), np.nan)
             price_error[scored] = np.abs(price - realized[scored])
             parts.append(pd.DataFrame({
-                "fold": fold.name, "horizon": int(horizon), "model": name, "known": scored,
+                "fold": fold.name, "horizon": h_int, "model": name, "known": scored,
                 "error": error, "price_error": price_error,
                 "price_rate": 100 * price_error / realized})[answered])
+    if not parts:
+        return pd.DataFrame(columns=["fold", "horizon", "model", "known", "error", "price_error", "price_rate"])
     return pd.concat(parts, ignore_index=True)
 
 
@@ -208,13 +258,13 @@ def sparse_table(rows):
 
 
 def sparse_verdict(sparse, summary, horizons):
-    """Whether sparse rows may be opened (plan-model-improvement W5), per short horizon on the pooled selection
-    folds: enough rows with a known target, the candidate's sparse MAE within SPARSE_MAE_RATIO of its MAE on the
-    served rows, and the same sign of Bias as on the served rows (zero counts as either sign)."""
+    """Whether sparse rows may be opened (plan-model-improvement W5, contract §6-1), per short-group horizon (3, 6m)
+    on the pooled selection folds: enough rows with a known target, the candidate's sparse MAE within SPARSE_MAE_RATIO
+    of its MAE on the served rows, and the same sign of Bias as on the served rows (zero counts as either sign)."""
     sparse = sparse.set_index(["fold", "horizon", "model"]) if sparse is not None else None
     summary = summary.set_index(["fold", "horizon", "model"])
     items = {}
-    for horizon in (int(h) for h in horizons if int(h) <= 12):
+    for horizon in (int(h) for h in horizons if _is_short_group(h)):
         key = (COMBINED, horizon, "candidate")
         if sparse is None or key not in sparse.index or key not in summary.index:
             items[str(horizon)] = {"with_target": 0, "ok": False}
@@ -362,6 +412,9 @@ def judge(tables, *, horizons=HORIZONS, folds=None, quantiles_declared=None):
       2. each selection fold: no horizon's MAE is worse by more than 0.5%p;
       3. the regression fold: the same 0.5%p limit; its Bias change per horizon is reported (regression_bias),
          not judged.
+      With mid horizons (an 8-fold comparison), rules 2-3 judge only the short folds F2021-F2025, as when W3 was
+      approved: the short values are the served model's, and the long folds F2018-F2020 only re-judge them. Those
+      items stay in ``folds`` with ``"judged": false`` (decision 12-17, 1구간 model record).
     7. when the candidate gives intervals (short horizons too): 70% <= coverage_80_pct <= 90% pooled and in every
        fold that scored one (``coverage`` in the verdict); an artifact declaring quantiles must have scored some.
     Mid/long horizons (24, 36, 48, 60m, when present):
@@ -387,19 +440,24 @@ def judge(tables, *, horizons=HORIZONS, folds=None, quantiles_declared=None):
             "fold_mean_abs_bias_baseline": base_mean, "fold_mean_abs_bias_candidate": cand_mean,
             "pooled_abs_bias_baseline": abs(float(baseline.bias_pp)),
             "pooled_abs_bias_candidate": abs(float(candidate.bias_pp))}
+    short_judged = {fold.name for fold in SHORT_FOLDS} if long_h else None
     for fold in folds:
         for horizon in short_h:
             if (fold.name, horizon, "candidate") not in summary.index:
                 continue
             change = float(summary.loc[(fold.name, horizon, "candidate")].mae_pp
                            - summary.loc[(fold.name, horizon, "baseline")].mae_pp)
-            limits.append({"fold": fold.name, "role": fold.role, "horizon": int(horizon),
-                           "mae_change_pp": change, "ok": bool(change <= MAE_LIMIT_PP)})
+            item = {"fold": fold.name, "role": fold.role, "horizon": int(horizon),
+                    "mae_change_pp": change, "ok": bool(change <= MAE_LIMIT_PP)}
+            if short_judged is not None and fold.name not in short_judged:
+                item["judged"] = False
+            limits.append(item)
+    judged = [item for item in limits if item.get("judged", True)]
 
     rules = {
         "selection_combined": all(all(checks.values()) for checks in combined.values()),
-        "selection_folds": all(item["ok"] for item in limits if item["role"] == SELECTION),
-        "regression_fold": all(item["ok"] for item in limits if item["role"] == REGRESSION),
+        "selection_folds": all(item["ok"] for item in judged if item["role"] == SELECTION),
+        "regression_fold": all(item["ok"] for item in judged if item["role"] == REGRESSION),
     }
 
     short_cover = short_coverage(summary, short_h, folds, quantiles_declared) if short_h else None
@@ -448,6 +506,54 @@ def judge(tables, *, horizons=HORIZONS, folds=None, quantiles_declared=None):
     return {"passed": all(rules.values()), "rules": rules, "combined": combined, "folds": limits,
             "selection_bias": bias_report, "regression_bias": regression_bias(summary, short_h),
             "coverage": short_cover, "worse_districts": worse}
+
+
+def judge_mid12(tables, *, folds=None, served="curve"):
+    """Judge a candidate's direct 12-month forecast (candidate_direct12) against its curve 12-month forecast
+    (candidate_curve12) on the 2-3 rules (contract §6-1, §6-2). Returns None when those models are absent."""
+    summary = tables["summary"].set_index(["fold", "horizon", "model"])
+    if (COMBINED, 12, DIRECT12_MODEL) not in summary.index or (COMBINED, 12, CURVE12_MODEL) not in summary.index:
+        return None
+    folds = list(FOLDS) if folds is None else list(folds)
+    names = selection_names(summary, folds)
+    direct = summary.loc[(COMBINED, 12, DIRECT12_MODEL)]
+    curve = summary.loc[(COMBINED, 12, CURVE12_MODEL)]
+    direct_mae = float(direct.mae_pp)
+    curve_mae = float(curve.mae_pp)
+    direct_bias = fold_bias_mean(summary, DIRECT12_MODEL, 12, names)
+    curve_bias = fold_bias_mean(summary, CURVE12_MODEL, 12, names)
+    mae_ok = bool(direct_mae <= curve_mae)
+    bias_ok = bool(direct_bias is not None and curve_bias is not None and direct_bias <= curve_bias)
+    fold_items = []
+    for fold in folds:
+        if (fold.name, 12, DIRECT12_MODEL) not in summary.index \
+                or (fold.name, 12, CURVE12_MODEL) not in summary.index:
+            continue
+        change = float(summary.loc[(fold.name, 12, DIRECT12_MODEL)].mae_pp
+                       - summary.loc[(fold.name, 12, CURVE12_MODEL)].mae_pp)
+        fold_items.append({
+            "fold": fold.name, "role": fold.role,
+            "mae_change_pp": change, "ok": bool(change <= MAE_LIMIT_PP),
+        })
+    rules = {
+        "selection_combined": bool(mae_ok and bias_ok),
+        "selection_folds": all(item["ok"] for item in fold_items if item["role"] == SELECTION),
+        "regression_fold": all(item["ok"] for item in fold_items if item["role"] == REGRESSION),
+    }
+    return {
+        "passed": all(rules.values()),
+        "served": str(served),
+        "rules": rules,
+        "combined": {
+            "mae_ok": mae_ok,
+            "bias_ok": bias_ok,
+            "mae_pp_direct": direct_mae,
+            "mae_pp_curve": curve_mae,
+            "fold_mean_abs_bias_direct": direct_bias,
+            "fold_mean_abs_bias_curve": curve_bias,
+        },
+        "folds": fold_items,
+    }
 
 
 def json_records(table):
@@ -604,6 +710,7 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         raise ValueError(f"Baseline horizons {baseline_horizons} differ from candidate horizons {horizons}")
 
     warnings = list(extras.warnings)
+    has_mid12 = _unwrapped_mid_direct(first) is not None
     rows_by_fold, own_rows, excluded, sparse = {}, {}, {}, []
     for fold in folds:
         drift = drift_monthly_rate(frame, fold.cutoff)
@@ -614,7 +721,7 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
                 sparse.append(sparse_rows(test, {
                     side: predictions_for(artifacts[fold.name][1], test, panel.sequences.take(positions),
                                           extras.missing)
-                    for side, artifacts in sides.items()}, fold))
+                    for side, artifacts in sides.items()}, fold, horizons=horizons))
             else:
                 warnings.append(f"{fold.name}: 희소 면적군 행이 없음")
         positions = fold_rows(frame, fold)
@@ -623,9 +730,10 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         predictions = {side: predictions_for(artifacts[fold.name][1], test, sequences, extras.missing)
                        for side, artifacts in sides.items()}
         cand_q = quantiles_for(sides["candidate"][fold.name][1], test, sequences, extras.missing)
+        extra_12 = mid12_predictions_for(sides["candidate"][fold.name][1], test, extras.missing) if has_mid12 else None
         rows_by_fold[fold.name], excluded[fold.name] = score_rows(
             test, predictions, fold, horizons=horizons, panel_asof=panel.asof, drift_rate=drift,
-            candidate_quantiles=cand_q,
+            candidate_quantiles=cand_q, extra_horizon_predictions={12: extra_12} if extra_12 is not None else None,
         )
         # Reproduction looks at every row the baseline answers, whatever the candidate leaves out.
         own_rows[fold.name], _ = score_rows(
@@ -659,10 +767,16 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
     if not panel.training_exclusions:
         block("학습 제외를 적용하지 않은 비교용 패널에서 평가")
     required_folds = folds_for_horizons(horizons)
+    full_folds = {fold.name for fold in folds} == {fold.name for fold in required_folds}
     verdict = (
         judge(tables, horizons=horizons, folds=required_folds,
               quantiles_declared=artifact_quantiles(first) is not None)
-        if {fold.name for fold in folds} == {fold.name for fold in required_folds}
+        if full_folds
+        else None
+    )
+    mid12 = (
+        judge_mid12(tables, folds=required_folds, served=artifact_horizon_sources(first).get("12", "curve"))
+        if has_mid12 and full_folds
         else None
     )
     repeated = reproduction(panel.manifest, own_rows)
@@ -693,6 +807,7 @@ def compare(panel_directory, folds, baseline_dir, candidate_dir, output, extra_p
         "regression_bias": regression_bias(tables["summary"].set_index(["fold", "horizon", "model"])),
         "selection_common_share": selection_common_share(decomposition, {fold.name for fold in folds}),
         "baseline_reproduction": repeated, "warnings": warnings, "blockers": blockers,
+        **({"mid12_verdict": mid12} if mid12 is not None else {}),
         **({"sparse_verdict": sparse_verdict(sparse_frame, tables["summary"], horizons)} if include_sparse else {}),
     }
     output.mkdir(parents=True, exist_ok=True)

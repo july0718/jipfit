@@ -316,8 +316,37 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m mod
    docker compose run --rm --no-deps -v "${PWD}/backend:/app" -v "${lab}:/audit" updater python -u -m model_lab.train_candidate --panel /audit/<서비스 패널> --recipe mid_direct --spec <선택 후보 spec> --cutoff <서비스 기준월> --output /audit/candidates/<후보>-<기준월>.joblib
    ```
 6. `promote_model` → 재빌드 → 골든 재기록(`select_golden --as-of <기준월>`) → 25개 구 `/api/complexes` 확인 → `main` PR. API 응답의 `forecasts`는 3·6·12·24 네 개이고, 24개월 항목은 `horizon_group: "mid"`, `cagr_percent`를 가집니다. `validate_api.py`는 앞의 3·6·12개월만 기준 가격과 맞춥니다.
-7. **제한:** `mid_direct`는 거래 3건 이상 면적군만 예측합니다. 희소 면적군을 여는 spec(`eligibility.min_count12 = 1`, W5)과 함께 쓰면 학습 단계에서 거부됩니다.
+7. **제한:** `mid_direct`의 중기(24개월) 값은 거래 3건 이상 면적군에만 나옵니다. A안 레시피(`model-a`)가 병합되기 전에는 희소 면적군을 여는 spec(`eligibility.min_count12 = 1`, W5)을 학습 단계에서 거부하고, 병합 뒤에는 아래 "A안·결합" 절을 따릅니다.
 8. **롤백:** 위 롤백 절차와 같습니다. 이전 3기간 산출물로 돌아가면 화면의 2년 표시는 자동으로 사라집니다.
+
+### A안(12·24개월 직접)·W5 결합 승격 — 초안 (계약 `development/plans/contract-mid-horizons.md`)
+
+W7 절과 다른 점만 적습니다. A안 레시피(`model-a` 브랜치)가 `backend`에 병합된 뒤에 씁니다. 명령의 옵션 이름은 레시피 병합 때 다시 확인합니다.
+
+1. **기간 묶음:** 응답의 `horizon_group`은 3·6개월 `"short"`, 12·24개월 `"mid"`입니다(예전에는 12개월도 `"short"`). 판정 규칙은 그대로 기간 값으로 나눕니다(12개월 이하는 2-3 규칙).
+2. **A안 실험:** 기준선은 W7과 같은 `B24_drift`. `mid12_source`는 적지 않습니다(기본 `"curve"`).
+
+   ```powershell
+   docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --name A_12_24 --recipe mid_direct --base core-time --groups activity,macro --spec-set half_life=48 --spec-set 'mid_horizons=[12,24]' --baseline B24_drift
+   ```
+   - 보고서의 `mid12_verdict.passed`가 12개월 직접 vs 곡선 판정입니다. 합격이면 다음 실험(결합)의 spec에 `mid12_source: "direct"`를 **실행 전에** 넣고, 불합격이면 적지 않습니다.
+   - 먼저 확인: 3·6·12개월 F2021~F2025 MAE = `reports/W2_hl48`, 24개월 MAE = `reports/M1_24`(소수점까지).
+3. **결합 실험(W5와 A안이 모두 합격한 뒤):**
+
+   ```powershell
+   docker compose run --rm lab python -u -m model_lab.experiment --lab /audit --name A_12_24_sparse --recipe mid_direct --base core-time --groups activity,macro --spec-set half_life=48 --spec-set 'mid_horizons=[12,24]' --spec-set 'eligibility={"min_count12":1,"mid_min_count12":3}' --baseline B24_drift
+   ```
+   (A안 12개월 직접이 합격했으면 `--spec-set mid12_source=direct`를 더합니다.)
+   - 확인: 3·6개월 = `W5_hl48_sparse`, 24개월(과 직접일 때 12개월) = `A_12_24`, 곡선일 때 12개월 = `W5_hl48_sparse`. 산출물 배열 비교로 봅니다(계약 8장 (c)).
+4. **서비스 산출물:** W7 절 5번과 같되, 결합 후보의 spec 파일(`experiments/specs/A_12_24_sparse.json`)을 씁니다. 산출물에 `horizon_sources`(`"12": "curve"` 또는 `"direct"`)와 `eligibility`가 기록됩니다.
+5. **승격 검사가 더 보는 것:**
+   - 서비스 산출물과 회차 산출물의 `eligibility`, `horizon_sources`가 같아야 합니다.
+   - `horizon_sources["12"]`가 `"direct"`이면 보고서의 `mid12_verdict.passed`가 `true`여야 합니다("12개월 직접 예측은 mid12_verdict 합격이 필요합니다").
+   - 보고서 `mid12_verdict.served`가 서비스 산출물의 12개월 출처와 다르면 다른 설정의 보고서로 보고 거부합니다.
+   - `min_count12 = 1`이면 지금처럼 `sparse_verdict` 합격이 필요합니다(희소 판정은 3·6개월만).
+6. **응답 모양:** 거래 3건 이상 면적군은 `forecasts`가 3·6·12·24 네 개. 1~2건 면적군은 3·6개월 두 개만 있고 12·24개월 항목이 **없습니다**(`null`이 아님). 설명(`explanation.horizons`)과 예측 스냅샷도 같은 기간만 가집니다. 직접 예측 기간(24개월, 직접일 때 12개월)의 설명에는 모델 보정이 0입니다.
+7. **골든:** 승격 뒤 `select_golden --as-of <기준월>`로 다시 기록합니다. 산출물이 희소 면적군을 열면(`min_count12 = 1`) 광진구의 거래 1~2건 면적군 하나가 `sparse` 사례로 자동으로 들어가고, `check_golden`은 그 사례가 3·6개월만·`confidence_tier: "medium"`으로 나오는지 오프라인과 API 양쪽에서 봅니다. 승격 검사는 예전 골든(사례 2개)으로도 통과합니다.
+8. **`confidence_tier`:** 거래 3건 미만 행은 응답·홈 목록·스냅샷에서 `"medium"`입니다. 저장값이 아니라 행의 `count12`로 매번 매기므로(`inference.confidence_tier`) 승격·롤백 때 다시 게시할 필요가 없습니다.
 
 ### 승격 뒤 (수동)
 
@@ -378,6 +407,6 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" updater python -m mod
 ## 알아 둘 것
 
 - 모델을 파일 복사로 직접 바꾸면 `model_manifest.json`과 어긋나 승격·롤백과 테스트가 거부합니다.
-- `train_seoul.py`, `evaluate_districts*.py`, `verify_southern.py`는 운영 모델이 JointCurve이고 열 이름이 `gwangjin_*`라고 가정합니다. 다른 방식이나 `district_*` 이름의 모델을 처음 승격하는 PR에서 함께 정리합니다.
+- `train_seoul.py`, `evaluate_districts*.py`는 운영 모델 파일을 읽지 않고 고정 레시피 `evaluate_districts.CURRENT_RECIPE`(이전 운영 모델 A0의 spec·피처, W3 뒤 12-03)로 학습·비교합니다. `verify_southern.py`와 함께 열 이름이 `gwangjin_*`라고 가정하므로, `district_*` 이름의 모델을 처음 승격하는 PR에서 함께 정리합니다.
 - 서비스에서 `reject_row`인 추가 피처 등 필수 입력이 빠진 행은 그 행만 예측에서 빠지고(목록은 `predictable = false`, 상세는 404), 빠진 행 수와 첫 이유가 로그에 남습니다. 모든 행이 빠지면 오류로 기록됩니다. 승격 검사는 승격 시점의 값만 확인하므로, 승격 뒤에는 `check_golden --all-districts`로 25개 구를 확인합니다.
 - 운영 모델이 추가 피처를 쓰기 시작하면, 그 공급자가 실패한 날의 게시는 중단되고 이전 입력이 유지됩니다.

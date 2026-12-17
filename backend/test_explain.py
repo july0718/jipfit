@@ -150,6 +150,48 @@ class ServedForecasts(unittest.TestCase):
         other = explained[0]["horizons"][2]["factors"][-1]["log"]
         self.assertAlmostEqual(gangnam - other, -0.01, places=9)
 
+    def wrapped(self, **attributes):
+        """The joint curve behind a mid_direct-like front (contract-mid-horizons §4: short_model, horizon_sources)."""
+        curve = self.model
+
+        class Front:
+            input_kind = "tabular"
+            features = list(curve.features)
+            horizons = (3, 6, 12)
+            short_model = curve
+            spec = {}
+
+            def predict(self, table, months=None):
+                return curve.predict(table, months=[3, 6, 12])
+
+        front = Front()
+        for name, value in attributes.items():
+            setattr(front, name, value)
+        return front
+
+    def test_a_direct_horizon_has_no_model_correction(self):
+        own = explain.model_correction(self.model, [3, 6, 12])
+        curve = self.wrapped(horizon_sources={"3": "curve", "6": "curve", "12": "curve"})
+        np.testing.assert_array_equal(explain.model_correction(curve, [3, 6, 12]), own)
+        direct = self.wrapped(horizon_sources={"3": "curve", "6": "curve", "12": "direct"})
+        np.testing.assert_array_equal(explain.model_correction(direct, [3, 6, 12]), [own[0], own[1], 0.0])
+        np.testing.assert_array_equal(explain.model_correction(self.wrapped(), [3, 6, 12]), own)    # Default curve.
+
+    def test_a_sparse_row_is_explained_for_the_short_group_only(self):
+        from inference import forecast_many
+
+        front = self.wrapped(spec={"eligibility": {"min_count12": 1}})
+        rows = [{**self.rows[0], "count12": 2}, self.rows[1]]
+        served = forecast_many(front, rows)
+        explained = explain.explain_rows(front, rows, self.baseline)
+        self.assertEqual([part["months"] for part in explained[0]["horizons"]], [3, 6])
+        self.assertEqual([part["months"] for part in explained[1]["horizons"]], [3, 6, 12])
+        for forecast, explanation in zip(served, explained, strict=True):
+            self.assertEqual([item["months"] for item in forecast["forecasts"]],
+                             [part["months"] for part in explanation["horizons"]])
+            for item, part in zip(forecast["forecasts"], explanation["horizons"], strict=True):
+                self.assertAlmostEqual(part["return_percent"], item["return_percent"], places=9)
+
     def test_every_row_gets_a_regime(self):
         explained = explain.explain_rows(self.model, self.rows, self.baseline)
         self.assertTrue(all(item["regime"] in ("상승", "하락", "반등", "둔화") for item in explained))
@@ -158,16 +200,20 @@ class ServedForecasts(unittest.TestCase):
     # X4: the /api/predict field.
     def test_the_api_field_has_parts_sentences_regime_and_a_note(self):
         found = explain.api_explanation(self.model, self.rows[0], self.baseline)
-        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "note"})
+        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "note"})
+        self.assertEqual(found["note"], explain.NOTE)
         self.assertIn(found["regime"], explain.REGIME_SENTENCES)
         self.assertIn(self.rows[0]["complex_id"].split(" ")[1], found["regime_sentence"])
         for item in found["horizons"]:
             points = sum(f["percent_points"] for f in item["factors"])
             self.assertAlmostEqual(item["reference_percent"] + points, item["return_percent"], places=9)
-            self.assertTrue(item["sentences"][0].startswith("평상시 시장이라면"))
-            self.assertTrue(item["sentences"][-1].startswith("그래서 예상 변화율은"))
-            self.assertLessEqual(len(item["sentences"]), 2 + explain.SENTENCE_MAX)
+            self.assertEqual(item["sentences"][0],
+                             f"{explain.period(item['months'])} 뒤 예상 변화율은 {item['return_percent']:+.1f}%입니다.")
+            self.assertTrue(item["sentences"][1].startswith("모델의 기준 예측은"))
+            self.assertLessEqual(len(item["sentences"]), 3 + explain.SENTENCE_MAX)
             self.assertEqual(set(item["factors"][0]), {"key", "label", "percent_points"})
+            # Factors of other models (전세·공급·심리) stay in the table only.
+            self.assertFalse({f["key"] for f in item["factors"]} & {"jeonse", "supply", "sentiment"})
 
     def test_an_explanation_failure_or_a_missing_baseline_gives_none(self):
         import inference
@@ -202,16 +248,54 @@ class Sentences(unittest.TestCase):
     def test_the_largest_parts_of_at_least_0_3_points_are_named_largest_first(self):
         lines = explain.sentences(self.horizon(regional=-1.25, macro=0.8, price=0.1, activity=0.5,
                                                calendar=-0.4))
-        self.assertEqual(lines[0], "평상시 시장이라면 12개월 뒤 +2.0%로 예상됩니다.")
-        self.assertEqual(lines[1], "지역 시장 흐름이 전망을 -1.2%p 낮췄습니다.")
-        self.assertTrue(lines[2].startswith("금리·거시") and lines[2].endswith("+0.8%p 올렸습니다."))
-        self.assertTrue(lines[3].startswith("거래 활동"))
-        self.assertEqual(len(lines), 5)
-        self.assertEqual(lines[-1], "그래서 예상 변화율은 +1.8%입니다.")
+        self.assertEqual(lines, ["1년 뒤 예상 변화율은 +1.8%입니다.",
+                                 "모델의 기준 예측은 +2.0%입니다.",
+                                 "지역 아파트 매매지수의 흐름이 예상치를 낮췄습니다(-1.2%p).",
+                                 "금리와 경제 지표가 예상치를 올렸습니다(+0.8%p).",
+                                 "거래량과 주변 단지의 거래 흐름이 예상치를 올렸습니다(+0.5%p).",
+                                 "주요 요인만 보여 드려 합계가 다를 수 있습니다."])
 
-    def test_small_parts_only_say_the_forecast_is_near_the_baseline(self):
+    def test_every_named_part_needs_no_partial_line(self):
+        lines = explain.sentences(self.horizon(macro=-6.7, price=-1.9, activity=-1.7, regional=0.0, calendar=0.01))
+        self.assertEqual(lines[-1], "거래량과 주변 단지의 거래 흐름이 예상치를 낮췄습니다(-1.7%p).")
+
+    def test_small_parts_only_say_none_moved_the_forecast_by_0_3_points(self):
         lines = explain.sentences(self.horizon(macro=0.1, correction=-0.2))
-        self.assertEqual(lines[1], "평상시와 크게 다른 요인이 없어 평상시 전망과 비슷합니다.")
+        self.assertEqual(lines[2:], ["개별 요인이 예상치를 바꾼 폭은 각각 0.3%p 미만입니다.",
+                                     "주요 요인만 보여 드려 합계가 다를 수 있습니다."])
+
+    def test_the_period_reads_in_years_from_12_months(self):
+        self.assertEqual([explain.period(m) for m in (3, 6, 12, 24)], ["3개월", "6개월", "1년", "2년"])
+        self.assertEqual(explain.REGIME_SENTENCES["반등"].format(district="광진구"),
+                         "광진구 아파트 매매지수는 1년 전보다 낮지만 3개월 전보다 높습니다.")
+
+
+class SentenceTables(unittest.TestCase):
+    """X3 replaces the sentence tables only; these checks catch a broken template before it is served."""
+
+    @staticmethod
+    def fields(template):
+        from string import Formatter
+
+        return {name for _, name, _, _ in Formatter().parse(template) if name is not None}
+
+    def test_every_template_uses_only_its_placeholders(self):
+        tables = {"REGIME_SENTENCES": explain.REGIME_SENTENCES, "FACTOR_SENTENCES": explain.FACTOR_SENTENCES,
+                  "REFERENCE_SENTENCE": {"": explain.REFERENCE_SENTENCE},
+                  "QUIET_SENTENCE": {"": explain.QUIET_SENTENCE}, "TOTAL_SENTENCE": {"": explain.TOTAL_SENTENCE},
+                  "PARTIAL_SENTENCE": {"": explain.PARTIAL_SENTENCE}}
+        self.assertEqual(set(tables), set(explain.SENTENCE_FIELDS))
+        for name, table in tables.items():
+            for key, template in table.items():
+                with self.subTest(table=name, key=key):
+                    self.assertLessEqual(self.fields(template), explain.SENTENCE_FIELDS[name])
+                    self.assertTrue(template.strip())
+
+    def test_every_factor_and_regime_has_a_sentence(self):
+        self.assertLessEqual({key for key, _, _ in EXPLAIN_FACTORS} | {"correction", "other"},
+                             set(explain.FACTOR_SENTENCES))
+        self.assertEqual(set(explain.REGIME_SENTENCES), {"상승", "하락", "반등", "둔화"})
+        self.assertEqual(set(explain.DIRECTIONS), {"up", "down"})
 
 
 class BaselineFile(unittest.TestCase):
@@ -236,6 +320,25 @@ class BaselineFile(unittest.TestCase):
         self.assertEqual(explain.baseline_values(frame, ["x"]), {"x": 2.})
         with self.assertRaises(ValueError):
             explain.baseline_values(frame, ["x", "y"])
+
+
+class TrainingRowsTests(unittest.TestCase):
+    """explain_baseline.training_rows follows contract-mid-horizons §2: mid targets count on eligible rows only."""
+
+    def test_a_sparse_row_with_only_a_mid_target_is_not_a_training_row(self):
+        from model_lab.explain_baseline import training_rows
+
+        nan = np.nan
+        frame = pd.DataFrame({
+            "month": ["2020-01"] * 4 + ["2024-01"],
+            "count12": [5., 2., 5., 2., 2.],
+            "eligible": [True, False, True, False, False],
+            "y3": [.1, .1, nan, nan, nan], "y6": [nan] * 5, "y12": [nan] * 5,
+            "y24": [nan, nan, .2, .2, .2]})
+        rows = lambda eligibility: training_rows(frame, {"format": 2, "cutoff": "2024-06", "horizons": [3, 6, 12, 24],
+                                                        **({"eligibility": eligibility} if eligibility else {})})
+        self.assertEqual(list(rows({"min_count12": 1}).index), [0, 1, 2])
+        self.assertEqual(list(rows(None).index), [0, 2])
 
 
 @unittest.skipUnless(AVAILABLE, "scikit-learn and pyarrow are required")
@@ -306,6 +409,30 @@ class LabTools(unittest.TestCase):
         self.assertTrue(table.correction.ne(0).any())
         self.assertTrue(table.loc[table.month == "2024-01", "actual"].notna().all())
         self.assertIn("합 일치", printed.getvalue())
+
+    def test_a_sparse_artifact_explains_its_sparse_rows_for_the_short_group_only(self):
+        """contract-mid-horizons §3: a min_count12=1 artifact has no 12-month line for its sparse rows."""
+        from model_lab import explain_baseline, explain_panel, train_candidate
+
+        spec = self.root / "sparse-spec.json"
+        spec.write_text(json.dumps({"iterations": 20, "half_life": 48, "eligibility": {"min_count12": 1}}),
+                        encoding="utf-8")
+        model = self.root / "sparse.joblib"
+        baseline = self.root / "sparse-baseline.json"
+        output = self.root / "sparse-contributions.csv"
+        with redirect_stdout(StringIO()):
+            train_candidate.main(["--panel", str(self.panel), "--recipe", "joint_curve", "--spec", str(spec),
+                                  "--cutoff", "2025-06", "--output", str(model)])
+            explain_baseline.main(["--model", str(model), "--panel", str(self.panel), "--output", str(baseline)])
+            explain_panel.main(["--model", str(model), "--baseline", str(baseline), "--panel", str(self.panel),
+                                "--months", "2025-06", "--output", str(output)])
+        table = pd.read_csv(output)
+        sparse = table.complex_id.isin(set(table.loc[table.horizon == 3, "complex_id"])
+                                       - set(table.loc[table.horizon == 12, "complex_id"]))
+        self.assertTrue(sparse.any())
+        self.assertEqual(sorted(table.loc[sparse, "horizon"].unique()), [3, 6])
+        self.assertEqual(sorted(table.loc[~sparse, "horizon"].unique()), [3, 6, 12])
+        self.assertLessEqual(table.sum_error.abs().max(), explain.SUM_TOLERANCE)
 
     def test_a_baseline_of_another_model_is_refused(self):
         from model_lab import explain_panel

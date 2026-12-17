@@ -84,15 +84,18 @@ def group_shapley(predict, table, baseline, groups, chunk=8192):
 def model_correction(model, months):
     """Log growth per horizon that no feature drives: the joint curve's calibration ``bias_`` (zero without it).
 
-    A model with a ``short_model`` (W7 mid_direct) takes the short horizons from that joint curve; its 24-month
-    regressor has no calibration, so that horizon gets zero."""
+    A model with a ``short_model`` (mid_direct) takes the horizons its ``horizon_sources`` mark "curve" from that
+    joint curve; a "direct" or "drift" horizon (24 months, and 12 months with mid12_source direct) has no
+    calibration, so it gets zero (contract-mid-horizons §4)."""
     from joint_model import JointCurve, basis
+    from model_contract import artifact_horizon_sources
 
     short = getattr(model, "short_model", None)
     if short is not None:
         months = [int(month) for month in months]
+        sources = artifact_horizon_sources(model)
         result = np.zeros(len(months))
-        inner = [month for month in months if month <= 12]
+        inner = [month for month in months if month <= 12 and sources.get(str(month), "curve") == "curve"]
         if inner:
             values = model_correction(short, inner)
             for month, value in zip(inner, values):
@@ -170,9 +173,10 @@ def explain_rows(model, rows, baseline):
 
     One dict per row: the factors and, per horizon, the baseline forecast, each factor's part and the model
     correction, in log growth and in return percentage points; ``reference_percent`` plus the parts'
-    ``percent_points`` equals that horizon's served ``return_percent``.
+    ``percent_points`` equals that horizon's served ``return_percent``. A horizon the row is not served (a sparse
+    row's mid group) is left out, as in the forecast.
     """
-    from inference import _prepare_rows, forecast_log_offset, run_model
+    from inference import _prepare_rows, forecast_log_offset, run_model, served_horizons
     from model_contract import artifact_horizons
 
     rows = list(rows)
@@ -186,11 +190,14 @@ def explain_rows(model, rows, baseline):
     reference, contributions = group_shapley(lambda grid: run_model(model, grid), table, baseline, groups)
     correction = model_correction(model, horizons)
     served = np.asarray(run_model(model, table), dtype=float)
+    given = served_horizons(model, [row.get("count12") for row in rows])
     keys = [*((key, label) for key, label, _ in groups), CORRECTION]
     result = []
     for index, row in enumerate(rows):
         items = []
         for position, months in enumerate(horizons):
+            if not given[index, position]:
+                continue
             offset = forecast_log_offset(row, months)
             reference_log = float(reference[index, position] - correction[position])
             parts = [*contributions[index, :, position], correction[position] + offset]
@@ -218,43 +225,65 @@ def explain_rows(model, rows, baseline):
 
 # The API field (X4) ---------------------------------------------------------------------------------------------
 
-SENTENCE_MIN_POINTS = 0.3       # Smaller parts go into "기타" (plan §2-3).
+SENTENCE_MIN_POINTS = 0.3       # Smaller parts are not named (plan §2-3).
 SENTENCE_MAX = 3
-NOTE = "요인 기여도는 예측 모델이 이렇게 판단했다는 설명이며, 원인(인과)을 뜻하지 않습니다."
+# Wording: X3 (1구간-작업/X3-설명-문장안.md, 12-17). Edit these tables only, never the code below.
+NOTE = "각 수치는 모델이 예상치를 계산할 때 반영한 정도입니다. 실제 집값이 변한 원인을 뜻하지 않습니다."
+REFERENCE_HELP = "기준 예측은 이 모델이 학습한 자료에서 각 지표의 중앙값을 넣어 계산한 값입니다."
 REGIME_SENTENCES = {
-    "상승": "{district} 아파트지수가 최근 3개월·12개월 모두 올라 상승 국면입니다.",
-    "하락": "{district} 아파트지수가 최근 3개월·12개월 모두 내려 하락 국면입니다.",
-    "반등": "{district} 아파트지수가 12개월로는 내렸지만 최근 3개월은 올라 반등 국면입니다.",
-    "둔화": "{district} 아파트지수가 12개월로는 올랐지만 최근 3개월은 내려 둔화 국면입니다.",
+    "상승": "{district} 아파트 매매지수는 최근 3개월과 1년 모두 올랐습니다.",
+    "하락": "{district} 아파트 매매지수는 최근 3개월과 1년 모두 내렸습니다.",
+    "반등": "{district} 아파트 매매지수는 1년 전보다 낮지만 3개월 전보다 높습니다.",
+    "둔화": "{district} 아파트 매매지수는 1년 전보다 높지만 3개월 전보다 낮습니다.",
 }
+# jeonse, supply and sentiment are factors of other models; W2 never returns them (only the model's own factors
+# reach the response, see factors()).
 FACTOR_SENTENCES = {
-    "regional": "지역 시장 흐름이 전망을 {points}%p {direction}.",
-    "price": "이 단지의 최근 거래가 흐름이 전망을 {points}%p {direction}.",
-    "activity": "거래 활동(거래량 변화)이 전망을 {points}%p {direction}.",
-    "macro": "금리·거시 여건이 평상시와 달라 시장 전체 전망을 {points}%p {direction}.",
-    "complex": "단지 특성(면적·연식 등)이 전망을 {points}%p {direction}.",
-    "calendar": "계절·시기 요인이 전망을 {points}%p {direction}.",
-    "jeonse": "전세 시장 흐름이 전망을 {points}%p {direction}.",
-    "supply": "주택 공급 여건이 전망을 {points}%p {direction}.",
-    "sentiment": "시장 심리가 전망을 {points}%p {direction}.",
-    "other": "기타 요인이 전망을 {points}%p {direction}.",
-    "correction": "모델의 최근 오차 보정이 전망을 {points}%p {direction}.",
+    "regional": "지역 아파트 매매지수의 흐름이 예상치를 {direction}({points}%p).",
+    "price": "이 단지의 가격 수준과 최근 가격 흐름이 예상치를 {direction}({points}%p).",
+    "activity": "거래량과 주변 단지의 거래 흐름이 예상치를 {direction}({points}%p).",
+    "macro": "금리와 경제 지표가 예상치를 {direction}({points}%p).",
+    "complex": "면적과 연식 등 단지 특성이 예상치를 {direction}({points}%p).",
+    "calendar": "예측 기준월에 따른 계절 요인이 예상치를 {direction}({points}%p).",
+    "correction": "모델의 최근 오차를 보정하면서 예상치를 {direction}({points}%p).",
+    "other": "그 밖의 요인이 예상치를 {direction}({points}%p).",
+    "jeonse": "전세 시장 흐름이 예상치를 {direction}({points}%p).",
+    "supply": "주택 공급 지표가 예상치를 {direction}({points}%p).",
+    "sentiment": "시장 심리 지표가 예상치를 {direction}({points}%p).",
 }
+TOTAL_SENTENCE = "{period} 뒤 예상 변화율은 {percent}%입니다."
+REFERENCE_SENTENCE = "모델의 기준 예측은 {percent}%입니다."
+QUIET_SENTENCE = "개별 요인이 예상치를 바꾼 폭은 각각 0.3%p 미만입니다."
+PARTIAL_SENTENCE = "주요 요인만 보여 드려 합계가 다를 수 있습니다."
+DIRECTIONS = {"up": "올렸습니다", "down": "낮췄습니다"}
+PERIODS = {12: "1년", 24: "2년"}          # Other horizons read "{n}개월".
+# Placeholders each table may use (test_explain checks every template against them).
+SENTENCE_FIELDS = {"REGIME_SENTENCES": {"district"}, "FACTOR_SENTENCES": {"points", "direction"},
+                   "TOTAL_SENTENCE": {"period", "percent"}, "REFERENCE_SENTENCE": {"percent"},
+                   "QUIET_SENTENCE": set(), "PARTIAL_SENTENCE": set()}
+SHOWN_POINTS = 0.05             # A part that rounds to 0.0%p is not "left out".
+
+
+def period(months):
+    return PERIODS.get(int(months), f"{int(months)}개월")
 
 
 def sentences(horizon):
-    """Rule-based sentences of one horizon (plan §2-3): the baseline forecast, then the two or three largest
-    parts of at least SENTENCE_MIN_POINTS, largest first. Only the parts and the row's own regime are named."""
-    lines = [f"평상시 시장이라면 {horizon['months']}개월 뒤 {horizon['reference_percent']:+.1f}%로 예상됩니다."]
-    large = sorted((f for f in horizon["factors"] if abs(f["percent_points"]) >= SENTENCE_MIN_POINTS),
-                   key=lambda f: -abs(f["percent_points"]))[:SENTENCE_MAX]
+    """Rule-based sentences of one horizon (plan §2-3, X3): the forecast, the model's baseline forecast, then the
+    two or three largest parts of at least SENTENCE_MIN_POINTS, largest first, and a line saying the named parts
+    do not add up when a visible part was left out. Only the parts and the row's own regime are named."""
+    lines = [TOTAL_SENTENCE.format(period=period(horizon["months"]), percent=f"{horizon['return_percent']:+.1f}"),
+             REFERENCE_SENTENCE.format(percent=f"{horizon['reference_percent']:+.1f}")]
+    ranked = sorted(horizon["factors"], key=lambda f: -abs(f["percent_points"]))
+    large = [f for f in ranked if abs(f["percent_points"]) >= SENTENCE_MIN_POINTS][:SENTENCE_MAX]
     for factor in large:
         points = factor["percent_points"]
         lines.append(FACTOR_SENTENCES.get(factor["key"], FACTOR_SENTENCES["other"]).format(
-            points=f"{points:+.1f}", direction="올렸습니다" if points > 0 else "낮췄습니다"))
+            points=f"{points:+.1f}", direction=DIRECTIONS["up" if points > 0 else "down"]))
     if not large:
-        lines.append("평상시와 크게 다른 요인이 없어 평상시 전망과 비슷합니다.")
-    lines.append(f"그래서 예상 변화율은 {horizon['return_percent']:+.1f}%입니다.")
+        lines.append(QUIET_SENTENCE)
+    if any(abs(f["percent_points"]) >= SHOWN_POINTS for f in ranked[len(large):]):
+        lines.append(PARTIAL_SENTENCE)
     return lines
 
 
@@ -277,5 +306,6 @@ def api_explanation(model, row, baseline):
         "regime_sentence": REGIME_SENTENCES[regime_name].format(district=district or "이 구")
         if regime_name in REGIME_SENTENCES and district else None,
         "horizons": horizons,
+        "reference_help": REFERENCE_HELP,
         "note": NOTE,
     }

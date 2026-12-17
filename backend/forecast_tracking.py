@@ -112,15 +112,21 @@ def save_snapshots(db, model, fingerprint):
                     served_log = EXCLUDED.served_log, return_pct = EXCLUDED.return_pct,
                     low_pct = EXCLUDED.low_pct, high_pct = EXCLUDED.high_pct
             """, horizon_values)
-            # A horizon the current model no longer gives must not stay under a group saved just now (an earlier run
-            # of the same month by a model with more horizons). One statement for all the groups; scored outcomes stay.
+        # A horizon a group saved just now is no longer given must not stay under it (an earlier run of the same
+        # month by a model with more horizons, or a sparse group that now gets no mid-group horizon: contract-mid-
+        # horizons §3-1). Each group keeps exactly its own horizons; one statement for all; scored outcomes stay.
+        if header_values:
             cursor.execute("""
                 DELETE FROM forecast_snapshot_horizons h
                 USING unnest(%s::text[], %s::text[], %s::int[]) AS saved(month, complex_id, area_group)
-                WHERE h.month = saved.month AND h.complex_id = saved.complex_id
-                  AND h.area_group = saved.area_group AND h.horizon <> ALL(%s::int[])
+                WHERE h.month = saved.month AND h.complex_id = saved.complex_id AND h.area_group = saved.area_group
+                  AND NOT EXISTS (
+                      SELECT 1 FROM unnest(%s::text[], %s::text[], %s::int[], %s::int[])
+                                    AS kept(month, complex_id, area_group, horizon)
+                      WHERE kept.month = h.month AND kept.complex_id = h.complex_id
+                        AND kept.area_group = h.area_group AND kept.horizon = h.horizon)
             """, ([row[0] for row in header_values], [row[1] for row in header_values],
-                  [row[2] for row in header_values], sorted({row[3] for row in horizon_values})))
+                  [row[2] for row in header_values], *([row[i] for row in horizon_values] for i in range(4))))
         # A group that left this month's inputs (deleted, merged, no longer predictable) is no longer served.
         cursor.execute("""
             DELETE FROM forecast_snapshots s
