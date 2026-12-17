@@ -16,6 +16,7 @@ from importlib import metadata
 from typing import Protocol
 
 import joblib
+import numpy as np
 
 SHORT_HORIZONS = (3, 6, 12)
 MID_HORIZONS = (24, 36)
@@ -88,6 +89,134 @@ def check_requires(requires):
             different.append(f"{package} needs {wanted}, installed {found or 'none'}")
     if different:
         raise ValueError(f"Model artifact requirements are not met: {'; '.join(different)}")
+
+
+# Mid horizons and per-group eligible rows (development/plans/contract-mid-horizons.md).
+SHORT_GROUP_MAX = 6          # Display groups: <= 6 short, <= 24 mid (contract §5).
+MID_GROUP_MAX = 24
+MID_HORIZON_LISTS = ([24], [12, 24])
+MID_DIRECT_KEYS = ("mid_horizons", "mid12_source", "mid_method")
+MID12_SOURCES = ("curve", "direct")
+HORIZON_SOURCES = ("curve", "direct", "drift")
+MIN_COUNT12_VALUES = (1, 3)
+MID_MIN_COUNT12_VALUES = (3,)
+DEFAULT_MIN_COUNT12 = 3
+ELIGIBILITY_KEYS = ("min_count12", "mid_min_count12")
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_eligibility(eligibility):
+    """Refuse an ``eligibility`` setting outside contract §1-2; None is the default (3, 3)."""
+    if eligibility is None:
+        return
+    if not isinstance(eligibility, dict) or set(eligibility) - set(ELIGIBILITY_KEYS):
+        raise ValueError(f"eligibility takes min_count12 and mid_min_count12 only, got {eligibility!r}")
+    if "min_count12" in eligibility:
+        value = eligibility["min_count12"]
+        if not _is_int(value) or value not in MIN_COUNT12_VALUES:
+            raise ValueError(f"eligibility.min_count12 must be 1 or 3, got {value!r}")
+    if "mid_min_count12" in eligibility:
+        value = eligibility["mid_min_count12"]
+        if not _is_int(value) or value not in MID_MIN_COUNT12_VALUES:
+            raise ValueError(f"eligibility.mid_min_count12 must be 3, got {value!r}")
+
+
+def check_spec(recipe, spec):
+    """Refuse a recipe spec whose mid-horizon or eligibility keys break contract §1-2."""
+    spec = spec or {}
+    if recipe != "mid_direct":
+        for key in MID_DIRECT_KEYS:
+            if key in spec:
+                raise ValueError(f"{key} is a mid_direct setting; recipe {recipe} does not take it")
+    mid_horizons = spec.get("mid_horizons", [24])
+    if not isinstance(mid_horizons, list) or not all(_is_int(h) for h in mid_horizons) \
+            or mid_horizons not in MID_HORIZON_LISTS:
+        raise ValueError(f"mid_horizons must be [24] or [12, 24], got {mid_horizons!r}")
+    if spec.get("mid_method", "hgb") == "drift" and mid_horizons != [24]:
+        raise ValueError("mid_method drift is the 24-month baseline only; use mid_horizons [24]")
+    source = spec.get("mid12_source", "curve")
+    if source not in MID12_SOURCES:
+        raise ValueError(f'mid12_source must be "curve" or "direct", got {source!r}')
+    if source == "direct" and 12 not in mid_horizons:
+        raise ValueError('mid12_source "direct" needs 12 in mid_horizons')
+    check_eligibility(spec.get("eligibility"))
+
+
+def eligibility_of(artifact_or_model):
+    """(min_count12, mid_min_count12): the artifact's ``eligibility``, else its model's ``spec["eligibility"]``,
+    else (3, 3). Format 1 is always (3, 3)."""
+    found = None
+    if isinstance(artifact_or_model, dict):
+        if artifact_format(artifact_or_model) == 1:
+            return DEFAULT_MIN_COUNT12, DEFAULT_MIN_COUNT12
+        found = artifact_or_model.get("eligibility")
+        model = artifact_or_model.get("model")
+    else:
+        model = artifact_or_model
+    if found is None:
+        found = (getattr(model, "spec", None) or {}).get("eligibility") if model is not None else None
+    found = found or {}
+    check_eligibility(found)
+    return (int(found.get("min_count12", DEFAULT_MIN_COUNT12)),
+            int(found.get("mid_min_count12", DEFAULT_MIN_COUNT12)))
+
+
+def served_mask(horizons, count12, *, min_count12, mid_min_count12):
+    """(rows, horizons) booleans: whether a row gets a value for a horizon (contract §3-2). Short-group horizons
+    need count12 >= min_count12, mid-group ones count12 >= mid_min_count12. An unknown count12 (None, NaN)
+    is served, as inference.servable has always done."""
+    count12 = np.asarray([np.nan if value is None else value for value in np.atleast_1d(count12)], dtype=float)
+    unknown = ~np.isfinite(count12)
+    columns = []
+    for months in horizons:
+        minimum = min_count12 if int(months) <= SHORT_GROUP_MAX else mid_min_count12
+        columns.append(unknown | (count12 >= minimum))
+    return np.column_stack(columns) if columns else np.ones((len(count12), 0), dtype=bool)
+
+
+def default_horizon_sources(horizons, spec=None):
+    """Where each horizon's value comes from when nothing records it (contract §4)."""
+    spec = spec or {}
+    direct12 = spec.get("mid12_source", "curve") == "direct" and 12 in spec.get("mid_horizons", [24])
+    sources = {}
+    for months in horizons:
+        months = int(months)
+        if months <= 12:
+            sources[str(months)] = "direct" if months == 12 and direct12 else "curve"
+        else:
+            sources[str(months)] = "drift" if spec.get("mid_method", "hgb") == "drift" else "direct"
+    return sources
+
+
+def check_horizon_sources(sources, horizons):
+    if not isinstance(sources, dict) or set(sources) != {str(int(h)) for h in horizons} \
+            or any(value not in HORIZON_SOURCES for value in sources.values()):
+        raise ValueError(f"Invalid horizon_sources {sources!r} for horizons {tuple(horizons)}")
+    return dict(sources)
+
+
+def artifact_horizon_sources(artifact_or_model):
+    """{"3": "curve", ..., "24": "direct"}: the artifact's ``horizon_sources``, else its model's attribute,
+    else the defaults from the horizons and spec (format 1: all curve)."""
+    horizons = artifact_horizons(artifact_or_model)
+    if isinstance(artifact_or_model, dict):
+        if artifact_format(artifact_or_model) == 1:
+            return default_horizon_sources(horizons)
+        found = artifact_or_model.get("horizon_sources")
+        model = artifact_or_model.get("model")
+        spec = artifact_or_model.get("spec")
+    else:
+        found, model, spec = None, artifact_or_model, None
+    if found is None and model is not None:
+        found = getattr(model, "horizon_sources", None)
+    if found is None:
+        if spec is None:
+            spec = getattr(model, "spec", None)
+        return default_horizon_sources(horizons, spec)
+    return check_horizon_sources(found, horizons)
 
 
 def horizon_group(months):
