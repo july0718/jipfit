@@ -12,6 +12,7 @@ import {
   formatWon,
   changeClass,
   groupPyeongLabel,
+  horizonExplanation,
   horizonGroups,
   horizonLabel,
   markerPyeongLabel,
@@ -46,12 +47,24 @@ export async function readForecast(params, signal) {
 const seoulTime = value => new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 
 const nearbyLabel = row => row ? row[0] + " · " + row[1] + " · " + row[2].toLocaleString("ko-KR") + " m" : "정보 없음";
-export const facilityFields = [
+const scaleFields = [
   ["총세대수", f => f?.households != null ? f.households.toLocaleString("ko-KR") + "세대" : "정보 없음"],
-  ["세대당 주차대수", f => f?.parking != null ? f.parking.toFixed(2) + "대/세대" : "정보 없음"],
+  ["세대당 주차대수", f => f?.parking != null ? f.parking.toFixed(2) + "대/세대" : "정보 없음"]
+];
+const distanceFields = [
   ["가까운 지하철역", f => nearbyLabel(f?.station)],
   ...schoolLevels.map(level => ["가까운 " + level, f => nearbyLabel(schoolAt(f, level))])
 ];
+
+export const facilityFields = [...scaleFields, ...distanceFields];
+
+function FacilityList({ fields, facilities }) {
+  return <dl className="facility-details">
+    {fields.map(([label, show]) => <React.Fragment key={label}>
+      <dt>{label}</dt><dd>{show(facilities)}</dd>
+    </React.Fragment>)}
+  </dl>;
+}
 
 const TRADE_RANGES = [
   { years: 3, label: "최근 3년" },
@@ -105,6 +118,31 @@ function useTrades(complexId, areaGroup) {
   return { rows, error, retry: () => setAttempt(n => n + 1) };
 }
 
+function Contribution({ factor }) {
+  return <div className={factor.key === "correction" ? "model-correction" : undefined}>
+    <dt>{factor.label}</dt>
+    <dd className={changeClass(factor.percent_points)}>{formatChange(factor.percent_points)}p</dd>
+  </div>;
+}
+
+function ForecastExplanation({ explanation, months }) {
+  const horizon = horizonExplanation(explanation, months);
+  if (!horizon) return null;
+  return <details className="forecast-explanation forecast-reasons">
+    <summary>왜 이렇게 예상했나요?</summary>
+    <dl>
+      <div><dt>{horizonLabel(months)} 후 평상시 예측</dt><dd>{formatChange(horizon.reference_percent)}</dd></div>
+      {horizon.factors.map(factor => <Contribution key={factor.key} factor={factor}/>)}
+      {horizon.correction && <Contribution factor={horizon.correction}/>}
+      <div className="forecast-result"><dt>예상 변화율</dt><dd>{formatChange(horizon.return_percent)}</dd></div>
+    </dl>
+    {horizon.sentences.map((line, index) => <p key={index}>{line}</p>)}
+    {explanation.regime && <strong>지역 국면 · {explanation.regime}</strong>}
+    {explanation.regime_sentence && <p>{explanation.regime_sentence}</p>}
+    {explanation.note && <small>{explanation.note}</small>}
+  </details>;
+}
+
 function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
@@ -156,6 +194,7 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
         <strong>{formatWon(selectedForecast.price_manwon)}</strong>
         <small>예측 기준 대비 {formatChange(selectedForecast.return_percent)} · {formatWon(selectedForecast.price_manwon - data.reference_price_manwon)}</small>
       </div>}
+      {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
       <details className="forecast-explanation"><summary>최근 실거래가와 예측 기준 가격은 왜 다른가요?</summary>
         <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
       </details>
@@ -383,11 +422,9 @@ export default function ComplexDetail({
 
     <details className="detail-facilities">
       <summary>주변 시설 · 단지 규모</summary>
-      <dl className="facility-details">
-        {facilityFields.map(([label, show]) => <React.Fragment key={label}>
-          <dt>{label}</dt><dd>{show(complex.facilities)}</dd>
-        </React.Fragment>)}
-      </dl>
+      <FacilityList fields={scaleFields} facilities={complex.facilities}/>
+      <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
+      <FacilityList fields={distanceFields} facilities={complex.facilities}/>
       {complex.facilities && <label className="facility-toggle">
         <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
         지도에 역·학교 표시
