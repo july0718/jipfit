@@ -13,9 +13,10 @@
 | D1 공급 공표일 기준 | `5028ba7` | main `3b24af2`(PR #37)에 들어감 |
 | 학군 참고 정보 API·화면 | school-ref `d0d8d0d` | main `3b24af2`(PR #37)에 들어감 |
 | 교수님 피드백 연결(`mid_top20`, 설명 끝 문장, 카드 아래 분석 한 줄) | **feedback-school `028bd55`** | 로컬 브랜치, 미병합 |
-| 확정된 미래 정보(참고) 카드 | **future-info `5a78da0`** | 로컬 브랜치, 미병합 |
+| 확정된 미래 정보(참고) 카드 | future-info `5a78da0` | amenity-map에 포함됨(따로 병합하지 않음) |
+| 주변 생활시설 참고 정보 + 지도 표시(마트·백화점, 종합병원, 공원, 1km 안 학원 수, 개통 예정 역 마커) | **amenity-map `beda30d`**(future-info 위) | 로컬 브랜치, 미병합 |
 
-- 두 브랜치는 모두 `backend` `dbf8e16`에서 시작했다. 각 브랜치 단독으로 백엔드 전체 테스트 865건 통과(실패 0, 건너뜀은 이 PC에 테스트용 PostgreSQL이 없어서인 47건 + 허용분), 프론트 테스트 통과(82·85건)·빌드 성공.
+- feedback-school과 future-info는 `backend` `dbf8e16`에서, amenity-map은 future-info에서 시작했다. 백엔드 전체 테스트: feedback-school 865건, amenity-map 868건 실행 실패 0(건너뜀은 이 PC에 테스트용 PostgreSQL이 없어서인 47건 + 허용분). 프론트 테스트 82·88건 통과, 빌드 성공.
 - main `3b24af2`의 Pages 배포는 이미 끝났다. 공개 사이트는 이 기능들을 표시하지 않는다(1절).
 
 ## 1. 공개 사이트(Pages)에 대해
@@ -37,14 +38,15 @@ git merge --no-ff feedback-school -m "Merge feedback-school (학군 분석을 �
 ```
 
 ```powershell
-git merge --no-ff future-info -m "Merge future-info (확정된 미래 정보 카드) into backend"
+git merge --no-ff amenity-map -m "Merge amenity-map (미래 정보 카드 + 주변 생활시설) into backend"
 ```
 
-두 번째 병합은 `backend/explain.py` **한 곳**에서 충돌한다(시험 병합으로 확인). 충돌 부분을 아래 두 줄로 바꾼다:
+두 번째 병합은 `backend/explain.py` **한 곳**에서 충돌한다(`git merge-tree 028bd55 beda30d`로 확인). 충돌 부분을 아래 세 줄로 바꾼다:
 
 ```python
         "school_reference": school,
         "future_info": future_info(row["complex_id"]),
+        "nearby": nearby(row["complex_id"]),
 ```
 
 - `school`은 feedback-school이 위에서 만든 변수다(`school_reference(row["complex_id"])` 결과). 다른 파일(`test_explain.py`, `ComplexDetail.jsx`, Dockerfile)은 자동 병합된다.
@@ -73,7 +75,7 @@ push와 PR:
 
 ```powershell
 git push origin backend
-gh pr create --base main --head backend --title "2구간: 학군 분석 연결 + 확정된 미래 정보 카드" --body "feedback-school 028bd55, future-info 5a78da0. 모델 변경 없음(W2_hl48)."
+gh pr create --base main --head backend --title "2구간: 학군 분석 연결 + 미래 정보 카드 + 주변 생활시설" --body "feedback-school 028bd55, future-info 5a78da0, amenity-map beda30d. 모델 변경 없음(W2_hl48)."
 ```
 
 - CI `backend-tests`·`feature19-checks`가 통과하면 병합한다. 병합 뒤 `deploy-pages.yml`이 공개 사이트를 다시 만든다.
@@ -84,7 +86,8 @@ gh pr create --base main --head backend --title "2구간: 학군 분석 연결 +
 |---|---|---|
 | `explanation.school_reference`(+ `mid_top20`), 설명 끝 학군 문장 | api | api |
 | `explanation.future_info`(`future_info.py`, `data/future_info.json`) | api | api |
-| 학군 참고 정보 펼침, 분석 한 줄, 미래 정보 카드(`FutureInfo.jsx`) | web | web |
+| `explanation.nearby`(`nearby_places.py`, `data/nearby_places.json`) | api | api |
+| 학군 참고 정보 펼침, 분석 한 줄, 미래 정보 카드(`FutureInfo.jsx`), 주변 생활시설(`NearbyInfo.jsx`)과 지도 마커(`DistrictMap.jsx`) | web | web |
 | 공급 지표 공표일 기준, 1구간 보류분(`forecast_tracking.py`) | updater | updater(사용자 결정: 함께 재빌드) |
 
 - updater 재빌드는 예측값을 바꾸지 않는다(W2_hl48에는 공급 피처가 없다). 실험·승격 도구가 새 공표일 규칙을 쓰게 하려는 것이다. DB 행을 다시 모을 필요는 없다.
@@ -129,8 +132,8 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --b
 
    | 단지(면적군) | 확인할 것 |
    |---|---|
-   | `서울특별시 강남구 대치동\|1014-3\|대치삼성` (60) | `school_reference.mid_top20 = True`. 각 기간 `sentences` 마지막 줄이 "이 단지 주변 학군은 서울 상위권입니다. …"(요인이 모두 작은 기간은 그 줄이 없다). `future_info.projects` 1건(역삼동(758,은하수,760), 923m), `stations` 0건 |
-   | `서울특별시 강남구 대치동\|1030\|대치르엘` (85) | `future_info.stations` 2건, `projects` 3건, `note` "예측에 쓰지 않은 사실 정보이며, 예정 일정은 바뀔 수 있습니다." |
+   | `서울특별시 강남구 대치동\|1014-3\|대치삼성` (60) | `school_reference.mid_top20 = True`. 각 기간 `sentences` 마지막 줄이 "이 단지 주변 학군은 서울 상위권입니다. …"(요인이 모두 작은 기간은 그 줄이 없다). `future_info.projects` 1건(역삼동(758,은하수,760), 923m), `stations` 0건. `nearby`에 마트·병원·공원과 1km 안 학원 수가 있음 |
+   | `서울특별시 강남구 대치동\|1030\|대치르엘` (85) | `future_info.stations` 2건(GTX-A·GTX-C 삼성, 814m), `projects` 3건, `note` "예측에 쓰지 않은 사실 정보이며, 예정 일정은 바뀔 수 있습니다." `nearby`: 현대백화점 무역센터점 876m, 강남세브란스병원 1,845m, 한티근린공원 723m, 학원 795곳 |
    | `서울특별시 강동구 강일동\|114\|강동리버스트4단지` (50) | `mid_top20 = False`, 학군 문장 없음. `future_info`의 두 목록이 비어 있음 → 화면에서 카드 숨김 |
    | `서울특별시 동작구 사당동\|1008-1\|스타팰리스이수` (20) | `school_reference = $null`, 예측·설명은 정상 |
 
@@ -140,6 +143,8 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --b
 4. 화면(`http://127.0.0.1:5173`, 대치삼성 → 상세 예측 카드):
    - "학군 참고 정보" 펼침 아래에 분석 한 줄("같은 구 안에서 학군 상위 단지는 가격이 27~37% 높았지만, …").
    - "확정된 미래 정보(참고)" 카드. 강동리버스트4단지에서는 카드가 없음.
+   - 주변 생활시설 행(대치삼성: 롯데백화점 강남점 451m, 강남세브란스병원 1,138m, 한티근린공원 359m, 1km 안 학원 947곳)과 "예측에 쓰지 않은 참고 정보" 문구.
+   - 지도: 단지를 고르면 기존 역·학교 마커에 더해 마트·병원·공원 마커가 나오고, 대치르엘에서는 개통 예정 역이 "예정"으로 구분돼 보인다.
 5. 배포 전 예측값과 비교(출력이 없으면 같다):
    ```powershell
    $after = foreach ($x in $cases) { (Invoke-RestMethod "http://127.0.0.1:8000/api/predict?complex_id=$([uri]::EscapeDataString($x.c))&area_group=$($x.a)").forecasts | ConvertTo-Json -Compress }
