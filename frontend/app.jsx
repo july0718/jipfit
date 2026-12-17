@@ -12,7 +12,7 @@ import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
-import { Brand, Entry, AccountActions, CompareTray, preferenceFilters } from "./Experience";
+import { Brand, ConditionsDialog, AccountActions, CompareTray, preferenceFilters } from "./Experience";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
 import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
@@ -46,7 +46,6 @@ function useDistrictStore() {
 }
 
 function App() {
-  const [entryScreen, setEntryScreen] = useState(true);
   const [conditionScope, setConditionScope] = useState(null);
   const [districts, setDistricts] = useState([]);
   const [attempt, setAttempt] = useState(0);
@@ -58,7 +57,9 @@ function App() {
   // The only district that loads until the user moves the map (first view, picked district or dong).
   const [pinned, setPinned] = useState("광진구");
   const [selection, setSelection] = useState(null);
-  const [panel, setPanel] = useState({view: "list", open: true, sheet: "peek"});
+  const [panel, setPanel] = useState({view: "list", open: true});
+  const [conditionsOpen, setConditionsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState("count");
   const [horizon, setHorizon] = useState(6);
   const [showBadges, setShowBadges] = useState(false);
@@ -390,7 +391,6 @@ function App() {
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
   function explore(preferences) {
-    setEntryScreen(false);
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
     setConditionScope(preferences ? preferences.district : null);
     showView("list");
@@ -413,21 +413,50 @@ function App() {
     return ok;
   }
 
-  return <>{window.JIPFIT_LOCAL_PREVIEW && <div className="local-preview-banner" role="status">
-    <strong>로컬 화면 확인 모드</strong> · 거래·예측은 공개 서비스에서 조회하며 계정 저장은 이 실행 중에만 유지됩니다.<br/>
-    테스트 로그인: <b>preview_user / preview-only-2026</b> · 가입 인증번호: <b>123456</b> · 실제 개인정보는 입력하지 마세요.
-  </div>}<div className="app" hidden={entryScreen}>
-    <aside className={"side-panel sheet-" + panel.sheet + (panel.open ? "" : " closed")} aria-label="단지 패널">
+  return <div className="app-shell">
+    {window.JIPFIT_LOCAL_PREVIEW && <div className="local-preview-banner" role="status">
+      <strong>로컬 화면 확인 모드</strong> · 거래·예측은 공개 서비스에서 조회하며 계정 저장은 이 실행 중에만 유지됩니다.<br/>
+      테스트 로그인: <b>preview_user / preview-only-2026</b> · 가입 인증번호: <b>123456</b> · 실제 개인정보는 입력하지 마세요.
+    </div>}
+    <header className="top-bar">
+      <div className="top-bar-start">
+        <button type="button" className="menu-button" aria-label={panel.open ? "목록 패널 접기" : "목록 패널 펼치기"}
+          aria-expanded={panel.open} aria-controls="side-panel"
+          onClick={() => setPanel(p => ({...p, open: !p.open}))}>☰</button>
+        <Brand/>
+      </div>
+      <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
+        <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
+          setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
+          onPickComplex={complex => goTo(complex.complex_id)}/>
+      </div>
+      <div className="top-bar-actions">
+        <button type="button" className="top-bar-button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
+        <button type="button" className="top-bar-button" onClick={openPerformance}>예측 성능</button>
+        <div className="top-account"><AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
+          active={panel.open && panel.view === "account"}/></div>
+        <button type="button" className="top-icon search-toggle" aria-label={searchOpen ? "검색 접기" : "검색 펼치기"}
+          aria-expanded={searchOpen} aria-controls="top-search" onClick={() => setSearchOpen(open => !open)}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/>
+            <path d="M15.5 15.5 21 21"/></svg>
+        </button>
+        <button type="button" className="top-icon account-toggle" aria-label={account.profile.username ? "내 집핏" : "로그인"}
+          aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/>
+            <path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/></svg>
+        </button>
+      </div>
+    </header>
+    <div className="app">
+    <aside id="side-panel" className={"side-panel" + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
         <div className="panel-head">
-          <Brand onClick={() => setEntryScreen(true)}/>
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
-          <button type="button" className="sheet-toggle"
-            aria-label={panel.sheet === "full" ? "시트 요약 보기" : "시트 전체 펼치기"}
-            onClick={() => setPanel(p => ({...p, sheet: p.sheet === "full" ? "peek" : "full"}))}>
-            {panel.sheet === "full" ? "요약 ▼" : "펼치기 ▲"}
-          </button>
+          <div className="panel-menu" role="group" aria-label="메뉴">
+            <button type="button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
+            <button type="button" onClick={openPerformance}>예측 성능</button>
+          </div>
           <button type="button" className="panel-collapse" aria-label="패널 접기"
             onClick={() => setPanel(p => ({...p, open: false}))}>접기</button>
         </div>
@@ -477,17 +506,6 @@ function App() {
         explanation={showFacilities && panel.view === "detail" ? forecastState.data?.explanation : undefined}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>
-      <div className="map-overlay">
-        <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
-          setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
-          onPickComplex={complex => goTo(complex.complex_id)}/>
-        <div className="top-actions">
-          <button type="button" onClick={() => setEntryScreen(true)}>찾는 방법 바꾸기</button>
-          <button type="button" onClick={openPerformance}>예측 성능</button>
-          <AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
-            active={panel.open && panel.view === "account"}/>
-        </div>
-      </div>
       {!panel.open && <button type="button" className={"panel-handle" + (compared.length > 0 ? " with-tray" : "")}
         onClick={() => setPanel(p => ({...p, open: true}))}>{panel.view === "list" ? "목록" : PANEL_TITLES[panel.view]} ›</button>}
       {compared.length > 0 && <CompareTray items={compared} remove={removeCompared}
@@ -498,8 +516,10 @@ function App() {
       close={closeCompare} save={saveComparison} busy={account.busy} error={account.message} signedIn={Boolean(account.profile.username)}
       saveLimit={account.profile.username && !supportsComparisonLists(account.profile) ? 2 : 4}/>}
     {performanceOpen && <Performance close={closePerformance}/>}
-  </div>{entryScreen && <Entry districts={districts} onExplore={explore} account={account} onLogout={logout}
-    onAccount={() => {setEntryScreen(false); showView("account");}}/>}</>;
+    </div>
+    {conditionsOpen && <ConditionsDialog districts={districts} onApply={explore}
+      onClose={() => setConditionsOpen(false)}/>}
+  </div>;
 }
 
 createRoot(document.getElementById("root")).render(<App/>);
