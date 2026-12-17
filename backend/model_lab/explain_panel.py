@@ -5,7 +5,8 @@
         --months 2026-12 --output /audit/reports/explain_W2_hl48/contributions-2026-12.csv
 
 --months takes months and ranges (2022-06,2023-01:2023-12); the default is the panel's last month. Only rows the
-artifact serves are explained (eligible, or count12 >= 1 for a min_count12=1 artifact).
+artifact serves are explained (eligible, or count12 >= 1 for a min_count12=1 artifact), and only the horizons it
+serves them: a sparse row has no line for the mid-group horizons (12, 24; contract-mid-horizons §3).
 
 The CSV has one line per row and horizon: keys, ``reference`` (the baseline row's prediction without the model
 correction), one column per factor, ``correction`` (the joint curve's bias_), ``prediction``, ``actual`` (the
@@ -23,8 +24,8 @@ import pandas as pd
 from explain import (SUM_TOLERANCE, ExplanationUnavailable, factors, group_shapley, model_correction,
                      read_baseline, regime)
 from feature_registry import add_aliases
-from inference import feature_table, predict_panel
-from model_contract import artifact_horizons
+from inference import feature_table, run_model, served_horizons
+from model_contract import artifact_horizons, eligibility_of
 from model_lab.explain_baseline import load_artifact
 from model_lab.panel import load_panel, with_extra
 
@@ -41,7 +42,7 @@ def parse_months(text):
 
 
 def served_rows(frame, artifact):
-    min_count12 = int((artifact.get("eligibility") or {}).get("min_count12", 3))
+    min_count12, _ = eligibility_of(artifact)
     return frame.count12.to_numpy(float) >= 1 if min_count12 == 1 else frame.eligible.to_numpy(bool)
 
 
@@ -50,9 +51,15 @@ def explain_panel(model, frame, baseline):
     horizons = artifact_horizons(model)
     table = feature_table(model, frame)
     groups = factors(model.features)
-    reference, contributions = group_shapley(lambda grid: predict_panel(model, grid, require_finite=False),
-                                             table, baseline, groups)
-    prediction = predict_panel(model, table, require_finite=False)
+    # The model's raw output, as explain.explain_rows takes it: a coalition grid carries the baseline's count12,
+    # so the served-horizon mask is applied to each row's own lines below, never inside the Shapley sums.
+    def predict(grid):
+        return np.asarray(run_model(model, grid), dtype=float)
+
+    reference, contributions = group_shapley(predict, table, baseline, groups)
+    prediction = predict(table)
+    given = served_horizons(model, frame.count12.to_numpy(float) if "count12" in frame
+                            else np.full(len(frame), np.nan))
     correction = model_correction(model, horizons)
     keys = frame[[name for name in KEYS if name in frame]].reset_index(drop=True)
     index = frame.reindex(columns=INDEX).reset_index(drop=True)
@@ -69,7 +76,7 @@ def explain_panel(model, frame, baseline):
                              - part.prediction)
         part[INDEX] = index.to_numpy(float)
         part["regime"] = [regime(short, long) for short, long in index.to_numpy(float)]
-        parts.append(part)
+        parts.append(part[given[:, position]])
     return pd.concat(parts, ignore_index=True), [key for key, _, _ in groups]
 
 

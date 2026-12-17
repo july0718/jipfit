@@ -91,6 +91,12 @@ class HomeListTests(unittest.TestCase):
         self.assertIn("1 of 2 rows", logs.output[0])
         self.assertIn("households", logs.output[0])
 
+    def test_a_sparse_input_is_listed_medium_like_the_api(self):
+        homes = [{**home(CID_OK), "input_count12": 2.0}, {**home(CID_EMPTY), "input_count12": 7.0}]
+        rows = complex_list.load_home_rows(HomeDB(homes, []), district="강남구", include_sort=False)
+        self.assertEqual([(row["confidence_tier"], "input_count12" in row) for row in rows],
+                         [("medium", False), ("high", False)])
+
     def test_when_every_row_is_rejected_the_log_is_an_error_and_the_list_still_opens(self):
         with self.assertLogs("inference", level="ERROR") as logs:
             rows = self.listed([model_input(CID_OK, None), model_input(CID_EMPTY, float("nan"))])

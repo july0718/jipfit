@@ -322,6 +322,25 @@ class BaselineFile(unittest.TestCase):
             explain.baseline_values(frame, ["x", "y"])
 
 
+class TrainingRowsTests(unittest.TestCase):
+    """explain_baseline.training_rows follows contract-mid-horizons §2: mid targets count on eligible rows only."""
+
+    def test_a_sparse_row_with_only_a_mid_target_is_not_a_training_row(self):
+        from model_lab.explain_baseline import training_rows
+
+        nan = np.nan
+        frame = pd.DataFrame({
+            "month": ["2020-01"] * 4 + ["2024-01"],
+            "count12": [5., 2., 5., 2., 2.],
+            "eligible": [True, False, True, False, False],
+            "y3": [.1, .1, nan, nan, nan], "y6": [nan] * 5, "y12": [nan] * 5,
+            "y24": [nan, nan, .2, .2, .2]})
+        rows = lambda eligibility: training_rows(frame, {"format": 2, "cutoff": "2024-06", "horizons": [3, 6, 12, 24],
+                                                        **({"eligibility": eligibility} if eligibility else {})})
+        self.assertEqual(list(rows({"min_count12": 1}).index), [0, 1, 2])
+        self.assertEqual(list(rows(None).index), [0, 2])
+
+
 @unittest.skipUnless(AVAILABLE, "scikit-learn and pyarrow are required")
 class LabTools(unittest.TestCase):
     """train_candidate -> explain_baseline -> explain_panel on the synthetic fold panel."""
@@ -390,6 +409,30 @@ class LabTools(unittest.TestCase):
         self.assertTrue(table.correction.ne(0).any())
         self.assertTrue(table.loc[table.month == "2024-01", "actual"].notna().all())
         self.assertIn("합 일치", printed.getvalue())
+
+    def test_a_sparse_artifact_explains_its_sparse_rows_for_the_short_group_only(self):
+        """contract-mid-horizons §3: a min_count12=1 artifact has no 12-month line for its sparse rows."""
+        from model_lab import explain_baseline, explain_panel, train_candidate
+
+        spec = self.root / "sparse-spec.json"
+        spec.write_text(json.dumps({"iterations": 20, "half_life": 48, "eligibility": {"min_count12": 1}}),
+                        encoding="utf-8")
+        model = self.root / "sparse.joblib"
+        baseline = self.root / "sparse-baseline.json"
+        output = self.root / "sparse-contributions.csv"
+        with redirect_stdout(StringIO()):
+            train_candidate.main(["--panel", str(self.panel), "--recipe", "joint_curve", "--spec", str(spec),
+                                  "--cutoff", "2025-06", "--output", str(model)])
+            explain_baseline.main(["--model", str(model), "--panel", str(self.panel), "--output", str(baseline)])
+            explain_panel.main(["--model", str(model), "--baseline", str(baseline), "--panel", str(self.panel),
+                                "--months", "2025-06", "--output", str(output)])
+        table = pd.read_csv(output)
+        sparse = table.complex_id.isin(set(table.loc[table.horizon == 3, "complex_id"])
+                                       - set(table.loc[table.horizon == 12, "complex_id"]))
+        self.assertTrue(sparse.any())
+        self.assertEqual(sorted(table.loc[sparse, "horizon"].unique()), [3, 6])
+        self.assertEqual(sorted(table.loc[~sparse, "horizon"].unique()), [3, 6, 12])
+        self.assertLessEqual(table.sum_error.abs().max(), explain.SUM_TOLERANCE)
 
     def test_a_baseline_of_another_model_is_refused(self):
         from model_lab import explain_panel

@@ -155,6 +155,7 @@ class PerHorizonServingTests(unittest.TestCase):
         np.testing.assert_array_equal(np.isnan(growth[1:]), [[False, False, True, True]] * 2)
         served = inference.forecast_many(model, rows)
         self.assertEqual([item["months"] for item in served[0]["forecasts"]], [3, 6, 12, 24])
+        self.assertEqual([result["confidence_tier"] for result in served], ["high", "medium", "medium"])
         for result in served[1:]:
             self.assertEqual([item["months"] for item in result["forecasts"]], [3, 6])
             self.assertEqual({item["horizon_group"] for item in result["forecasts"]}, {"short"})
@@ -173,6 +174,13 @@ class PerHorizonServingTests(unittest.TestCase):
         panel = pd.DataFrame({"log_current": [7.0, 7.0], "count12": [4.0, 1.0]})
         growth = inference.predict_panel(W7Like({"min_count12": 1}), panel, require_finite=False)
         np.testing.assert_array_equal(np.isnan(growth), [[False] * 4, [False, False, True, True]])
+
+    def test_confidence_tier_follows_count12(self):
+        tier = inference.confidence_tier
+        self.assertEqual([tier({"count12": value}) for value in (1, 2.0, 3, 20, None, float("nan"))],
+                         ["medium", "medium", "high", "high", "high", "high"])
+        self.assertEqual(tier({"count12": 5, "confidence_tier": "medium"}), "medium")    # A stored tier stays.
+        self.assertEqual(tier({"count12": 2, "confidence_tier": "high"}), "medium")
 
     def test_checked_growth_requires_values_only_where_served(self):
         served = np.array([[True, True, False]])

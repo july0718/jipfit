@@ -19,7 +19,7 @@ import pandas as pd
 from explain import baseline_document, baseline_values
 from feature_registry import add_aliases
 from joint_model import available_mask
-from model_contract import artifact_horizons, model_version, validate_artifact
+from model_contract import artifact_horizons, eligibility_of, model_version, validate_artifact
 from model_lab.panel import file_sha256, load_panel, with_extra, write_json
 
 
@@ -27,11 +27,17 @@ def load_artifact(path):
     """(artifact, model, SHA-256 of the file) of a model artifact (format 1 or 2)."""
     path = Path(path)
     artifact = validate_artifact(joblib.load(path))
-    return artifact, artifact["model"], file_sha256(path)
+    model = artifact["model"]
+    # As inference.load_model does: the artifact's eligibility decides which rows and horizons are served.
+    model.serving_min_count12, model.serving_mid_min_count12 = eligibility_of(artifact)
+    return artifact, model, file_sha256(path)
 
 
 def training_rows(frame, artifact):
-    """The panel rows the artifact could have trained on: eligible, with a target known by its cutoff."""
+    """The panel rows the artifact could have trained on (contract-mid-horizons §2): rows it serves (eligible, or
+    count12 >= 1 for min_count12=1) with a 3/6/12-month target known by its cutoff, and eligible rows (the mid
+    rows, count12 >= 3) with a longer target known by it. For a min_count12=3 artifact: eligible rows with any
+    target known, as before."""
     cutoff = pd.Period(artifact["cutoff"], freq="M")
     horizons = artifact_horizons(artifact)
     targets = [f"y{h}" for h in horizons]
@@ -39,10 +45,13 @@ def training_rows(frame, artifact):
     if missing:
         raise ValueError(f"The panel lacks targets: {', '.join(missing)}")
     available = pd.PeriodIndex(frame.month, freq="M").asi8[:, None] + np.array(horizons) + 2
-    mature = available_mask(frame, frame[targets].to_numpy(float), available, cutoff).any(axis=1)
-    min_count12 = int((artifact.get("eligibility") or {}).get("min_count12", 3))
-    eligible = frame.count12.to_numpy(float) >= 1 if min_count12 == 1 else frame.eligible.to_numpy(bool)
-    return frame.loc[mature & eligible]
+    min_count12, _ = eligibility_of(artifact)
+    mid_rows = frame.eligible.to_numpy(bool)
+    served = frame.count12.to_numpy(float) >= 1 if min_count12 == 1 else mid_rows
+    y = frame[targets].to_numpy(float, copy=True)
+    y[np.ix_(~mid_rows, [j for j, h in enumerate(horizons) if h > 12])] = np.nan
+    mature = available_mask(frame, y, available, cutoff).any(axis=1)
+    return frame.loc[mature & served]
 
 
 def make_baseline(artifact, sha256, panel, frame):

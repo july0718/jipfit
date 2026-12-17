@@ -630,6 +630,25 @@ class SnapshotTests(DatabaseCase):
                          .fetchall(), [(3,), (6,), (12,)])
         self.assertEqual(self.value("SELECT count(*) FROM forecast_snapshot_horizons"), 9)
 
+    def test_a_sparse_group_keeps_its_short_horizons_only(self):
+        """contract-mid-horizons §3-1: a model that opens sparse rows gives them no mid-group horizon (12 months
+        here); the snapshot has no row for it, even one an earlier run of the month saved, and the tier is medium."""
+        import forecast_tracking
+
+        self.record(self.OLD)
+        self.assertEqual(self.value("SELECT count(*) FROM forecast_snapshot_horizons WHERE complex_id=%s", (GURO,)), 3)
+        self.db.execute("UPDATE model_inputs SET count12=2 WHERE complex_id=%s", (GURO,))
+        model = LinearModel()
+        model.serving_min_count12 = 1
+        with patch.dict(os.environ, {FLAG: "1"}), self.connect() as db:
+            self.assertEqual(forecast_tracking.save_snapshots(db, model, self.OLD), 2)
+        self.assertEqual(self.db.execute("""SELECT complex_id, array_agg(horizon ORDER BY horizon)
+            FROM forecast_snapshot_horizons GROUP BY complex_id ORDER BY complex_id""").fetchall(),
+                         sorted([(GANGNAM, [3, 6, 12]), (GURO, [3, 6])]))
+        tiers = {row["complex_id"]: (row["confidence_tier"], row["served_log_12"]) for row in self.rows("2026-10")}
+        self.assertEqual(tiers[GURO], ("medium", None))
+        self.assertEqual(tiers[GANGNAM][0], "high")
+
     def test_each_district_follows_its_own_current_month(self):
         self.model_input(GANGNAM, "2026-11")
         self.record(self.NEW)

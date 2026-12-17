@@ -2,7 +2,7 @@ import json
 from math import expm1, isfinite
 
 from feature_registry import CORE_NAMES
-from inference import forecast_log_offset, load_model, predict_growth, report_unserved, servable
+from inference import confidence_tier, forecast_log_offset, load_model, predict_growth, report_unserved, servable
 from model_contract import artifact_horizons
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -15,6 +15,7 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
                a.area_group, a.representative_area,
                (m.complex_id IS NOT NULL) AS predictable,
                CASE WHEN m.complex_id IS NOT NULL THEN COALESCE(m.confidence_tier, 'high') ELSE NULL END AS confidence_tier,
+               m.count12 AS input_count12,
                COALESCE(ls.existence = 'demolished', FALSE) AS demolition_confirmed
         FROM complexes c JOIN area_groups a USING (complex_id)
         LEFT JOIN complex_lifecycle_state ls USING (complex_id)
@@ -26,6 +27,10 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     for row in rows:
         if isinstance(row, dict):
             row["demolition_confirmed"] = bool(row.get("demolition_confirmed", False))
+            count12 = row.pop("input_count12", None)
+            if row.get("confidence_tier") is not None:      # The same rule as the /api/predict response.
+                row["confidence_tier"] = confidence_tier({"count12": count12,
+                                                          "confidence_tier": row["confidence_tier"]})
     if not include_sort:
         return rows
     stats = {r["complex_id"]: r for r in db.execute("""

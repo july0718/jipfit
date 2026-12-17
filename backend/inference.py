@@ -353,6 +353,22 @@ def forecast_log_offset(row, months):
     return forecast_log - log_current
 
 
+MEDIUM_TIER = "medium"
+
+
+def confidence_tier(row):
+    """The row's confidence tier (contract-mid-horizons §3-3): "medium" when it has fewer than MIN_COUNT12 trades
+    in the last 12 months (a sparse row a min_count12=1 model serves), else the stored tier or "high".
+
+    Set here, from the row's own count12, rather than stored by refresh: it follows the inputs at once (no refresh
+    or database rewrite when a model that opens sparse rows is promoted or rolled back), and the API, the home list
+    and the forecast snapshots all read this one rule."""
+    count12 = row.get("count12")
+    if count12 is not None and math.isfinite(float(count12)) and float(count12) < MIN_COUNT12:
+        return MEDIUM_TIER
+    return row.get("confidence_tier") or "high"
+
+
 def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None, served=None):
     """The API response of one input row and its predicted log growth per horizon. A horizon the row is not
     served (``served`` false: a sparse row's mid group) is left out of ``forecasts``."""
@@ -384,7 +400,7 @@ def _served_forecast(row, growth, *, horizons=HORIZONS, quantiles=None, served=N
         "area_group": row["area_group"],
         "representative_area": float(row["representative_area"]),
         "as_of": row["month"],
-        "confidence_tier": row.get("confidence_tier") or "high",
+        "confidence_tier": confidence_tier(row),
         "reference_price_manwon": reference,
         "forecasts": forecasts,
     }

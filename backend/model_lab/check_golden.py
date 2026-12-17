@@ -16,8 +16,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from model_contract import load_artifact, model_version
-from model_lab.golden import GOLDEN, answer, load_golden
+from model_contract import eligibility_of, horizon_group, load_artifact, model_version
+from model_lab.golden import GOLDEN, answer, load_golden, serving_model
 from model_lab.panel import file_sha256
 
 TOLERANCE = 1e-10
@@ -40,20 +40,53 @@ def differences(found, expected):
     return result
 
 
+def same_growth(found, recorded):
+    """Equal raw growth; a horizon the row is not served is None on both sides."""
+    return len(found) == len(recorded) and all(
+        (a is None and b is None) or (a is not None and b is not None and close(a, b))
+        for a, b in zip(found, recorded))
+
+
+def short_only(expected):
+    """What a served sparse case must look like (contract-mid-horizons §3): short-group horizons only, medium."""
+    wrong = []
+    if any(horizon_group(item["months"]) != "short" for item in expected["forecasts"]) or not expected["forecasts"]:
+        wrong.append("sparse horizons")
+    if expected.get("confidence_tier") != "medium":
+        wrong.append("sparse confidence_tier")
+    return wrong
+
+
 def check_offline(artifact_path, golden_path=GOLDEN):
     golden, cases = load_golden(golden_path)
     artifact = load_artifact(artifact_path)
     normal = cases["normal"]
-    growth, expected = answer(artifact["model"], normal["input"], golden["indexed_reference"])
+    model = serving_model(artifact)
+    growth, expected = answer(model, normal["input"], golden["indexed_reference"])
     same = file_sha256(artifact_path) == golden["artifact"]["sha256"]
+    result = {"same_artifact": same, "model_version": model_version(artifact), "growth": growth,
+              "expected": expected}
+    sparse = cases.get("sparse")
+    # Only a model that opens sparse rows answers the sparse case; another one leaves it to the next recording.
+    if sparse is not None and eligibility_of(artifact)[0] == 1:
+        sparse_growth, sparse_expected = answer(model, sparse["input"], golden["indexed_reference"])
+        result["sparse_expected"] = sparse_expected
+        wrong = short_only(sparse_expected)
+        if wrong:
+            raise ValueError(f"The sparse case is served wrongly: {', '.join(wrong)}")
     if same:
         wrong = differences(expected, normal["expected"])
-        if not all(close(a, b) for a, b in zip(growth, normal["growth"], strict=True)):
+        if not same_growth(growth, normal["growth"]):
             wrong.insert(0, "growth")
+        if sparse is not None and "sparse_expected" not in result:
+            wrong.append("sparse case (this artifact keeps sparse rows closed)")
+        elif sparse is not None:
+            wrong += [f"sparse {name}" for name in differences(sparse_expected, sparse["expected"])]
+            if not same_growth(sparse_growth, sparse["growth"]):
+                wrong.append("sparse growth")
         if wrong:
             raise ValueError(f"The recorded artifact no longer gives the recorded values: {', '.join(wrong)}")
-    return {"same_artifact": same, "model_version": model_version(artifact), "growth": growth,
-            "expected": expected}
+    return result
 
 
 def request(base_url, path, params):
@@ -90,6 +123,14 @@ def check_online(base_url, offline, golden_path=GOLDEN):
         found = latest["as_of"] if latest else status
         raise ValueError(f"The service month is {found}, not {as_of}: the home list cannot be checked. "
                          "Record the golden cases again for the service month.")
+    sparse = cases.get("sparse")
+    if sparse is not None and "sparse_expected" in offline:
+        status, body = request(base_url, "/api/predict", {**key(sparse), "as_of": as_of})
+        if status != 200:
+            raise ValueError(f"/api/predict answered {status} for the sparse case")
+        wrong = differences(body, offline["sparse_expected"]) + short_only(body)
+        if wrong:
+            raise ValueError(f"API values of the sparse case differ: {', '.join(wrong)}")
     status, _ = request(base_url, "/api/predict", {**key(unpredictable), "as_of": as_of})
     if status != 404:
         raise ValueError(f"The unpredictable case must be 404, the API answered {status}")
