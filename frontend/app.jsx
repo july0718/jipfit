@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 
 import { districtOf, inBatches, invalidateHomesCache, readDistricts, readHomes } from "./staticData";
 import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, groupComplexes, insideBounds, loadScope,
-  positionedComplexes, stabilizeList } from "./mapData";
+  hasValidCoordinates, positionedComplexes, stabilizeList } from "./mapData";
+import { SEOUL_ALL, unionBounds } from "./regionBounds.mjs";
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { DistrictSummary, sortComplexes } from "./ComplexList";
@@ -78,9 +79,12 @@ function App() {
     previousUsername.current = account.profile.username;
   }, [account.profile.username]);
   const map = useRef(null);
+  const zoomAt = useRef(16);
+  zoomAt.current = mapView?.zoom ?? 16;
   const request = useRef(0);
   const heldRegion = useRef(null);
   const heldView = useRef(null);
+  const seoulView = useRef(false);
   const navState = useRef(null);
   navState.current = {compareOpen, performanceOpen, selection, view: panel.view};
 
@@ -153,9 +157,12 @@ function App() {
     const held = heldRegion.current;
     // The view the hold was set in is the one before the requested move, not a move by the user.
     if (held && mapView === heldView.current) return;
-    if (held && mapView.zoom > DISTRICT_ZOOM && Math.abs(mapView.center[0] - held[0]) < REGION_HOLD &&
-        Math.abs(mapView.center[1] - held[1]) < REGION_HOLD) return;
+    const near = Boolean(held) && Math.abs(mapView.center[0] - held[0]) < REGION_HOLD &&
+      Math.abs(mapView.center[1] - held[1]) < REGION_HOLD;
+    // A picked district holds while zoomed in on its center; the all-Seoul view holds while zoomed out to its bounds.
+    if (near && (seoulView.current ? mapView.zoom <= DISTRICT_ZOOM : mapView.zoom > DISTRICT_ZOOM)) return;
     heldRegion.current = null;
+    seoulView.current = false;
     // Before the first fit the default map view must not release Gwangjin.
     if (fitted.current) setPinned(null);
     const district = districtAt(districts, ...mapView.center);
@@ -166,11 +173,24 @@ function App() {
   function moveTo(district, dong, bounds, maxZoom) {
     heldRegion.current = boundsCenter(bounds);
     heldView.current = mapView;
+    seoulView.current = false;
     setRegion({district, dong});
     setPinned(district);
     map.current?.fitBounds(bounds, DISTRICT_ZOOM + 1, maxZoom);
   }
   const pickDistrict = name => {
+    if (name === SEOUL_ALL) {
+      const bounds = unionBounds(districts);
+      if (!bounds) return;
+      setConditionScope(null);
+      heldRegion.current = boundsCenter(bounds);
+      heldView.current = mapView;
+      seoulView.current = true;
+      setRegion({district: SEOUL_ALL, dong: ""});
+      setPinned(null);
+      map.current?.fitBounds(bounds, 0, DISTRICT_ZOOM);
+      return;
+    }
     if (conditionScope !== null) setConditionScope(name);
     const bounds = districts.find(d => d.name === name)?.bounds;
     if (bounds) moveTo(name, "", bounds);
@@ -257,7 +277,12 @@ function App() {
     setNoteOpen(false);
     setPanel(p => ({...p, view: "detail", open: true}));
   }, [pushNav]);
-  const selectComplex = useCallback(c => select(c.complex_id, c.marker.area_group), [select]);
+  const selectComplex = useCallback(c => {
+    select(c.complex_id, c.marker.area_group);
+    if (hasValidCoordinates(c)) {
+      map.current?.focus(Number(c.latitude), Number(c.longitude), Math.max(zoomAt.current, 16));
+    }
+  }, [select]);
   const findComplex = useCallback(async id => {
     const complex = groupComplexes(await load(districtOf(id))).find(c => c.complex_id === id);
     if (!complex) throw new Error("저장한 단지 또는 면적군을 찾을 수 없습니다.");
@@ -371,9 +396,8 @@ function App() {
     showView("list");
     if (preferences?.district) pickDistrict(preferences.district);
     else if (preferences && districts.some(d => d.bounds)) {
-      const bounds = districts.filter(d => d.bounds).map(d => d.bounds);
-      map.current?.fitBounds([Math.min(...bounds.map(b => b[0])), Math.min(...bounds.map(b => b[1])),
-        Math.max(...bounds.map(b => b[2])), Math.max(...bounds.map(b => b[3]))], DISTRICT_ZOOM);
+      const bounds = unionBounds(districts);
+      if (bounds) map.current?.fitBounds(bounds, DISTRICT_ZOOM);
     }
   }
   async function saveComparison(name) {

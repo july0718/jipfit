@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ForecastTimeline } from "./PriceCharts";
 import { readTrades } from "./staticData";
 import { tradeSummary } from "./tradeSummary.mjs";
+import { TRADE_PAGE_SIZE, tradePage, tradePageCount } from "./tradePaging.mjs";
 import { NearbyInfo } from "./NearbyInfo";
 import { FutureInfo } from "./FutureInfo";
 import { formatPp, pastError } from "./performance.mjs";
@@ -80,7 +81,6 @@ const TRADE_RANGES = [
   { years: 5, label: "최근 5년" },
   { years: 0, label: "전체" }
 ];
-const PAGE_SIZE = 20;
 
 function useComplexInfo(complexId) {
   const [detail, setDetail] = useState(null);
@@ -419,6 +419,20 @@ export default function ComplexDetail({
 
     {trades && <TradeSummary rows={trades}/>}
 
+    <details className="detail-facilities" open>
+      <summary>주변 시설 · 단지 규모</summary>
+      <FacilityList fields={scaleFields} facilities={complex.facilities}/>
+      <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
+      <FacilityList fields={distanceFields} facilities={complex.facilities}/>
+      <NearbyInfo info={explanation?.nearby}/>
+      {(complex.facilities || explanation?.nearby || explanation?.future_info?.stations?.length > 0) && <label className="facility-toggle">
+        <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
+        지도에 역·학교·생활시설·개통 예정 역 표시
+      </label>}
+      <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
+        {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
+    </details>
+
     <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
     <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
       {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
@@ -442,9 +456,9 @@ export default function ComplexDetail({
                 <th>거래금액</th>
                 <th>{basis === "supply" ? "공급평당가" : "전용평당가"}</th>
               </tr></thead>
-              <tbody>{visibleRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row, index) => {
+              <tbody>{tradePage(visibleRows, page).map((row, index) => {
                 const unitPrice = perPyeong(row, basis);
-                return <tr key={page * PAGE_SIZE + index} className={row.is_cancelled ? "cancelled-trade" : undefined}>
+                return <tr key={page * TRADE_PAGE_SIZE + index} className={row.is_cancelled ? "cancelled-trade" : undefined}>
                   <td>{row.contract_date}{row.is_cancelled && <strong> · 해제</strong>}</td>
                   <td>{tradePyeongLabel(row)}</td>
                   <td>{row.floor ?? "미상"}</td>
@@ -454,28 +468,14 @@ export default function ComplexDetail({
               })}</tbody>
             </table>
           </div>
-          {visibleRows.length > PAGE_SIZE && <div className="trade-pager">
+          {visibleRows.length > TRADE_PAGE_SIZE && <div className="trade-pager">
             <button type="button" disabled={page === 0} onClick={() => setPage(n => n - 1)}>앞 페이지</button>
-            <span>{page + 1} / {Math.ceil(visibleRows.length / PAGE_SIZE)}</span>
-            <button type="button" disabled={(page + 1) * PAGE_SIZE >= visibleRows.length}
+            <span>{page + 1} / {tradePageCount(visibleRows)}</span>
+            <button type="button" disabled={page + 1 >= tradePageCount(visibleRows)}
               onClick={() => setPage(n => n + 1)}>이전 거래</button>
           </div>}
         </>}
     </section>
-
-    <details className="detail-facilities">
-      <summary>주변 시설 · 단지 규모</summary>
-      <FacilityList fields={scaleFields} facilities={complex.facilities}/>
-      <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
-      <FacilityList fields={distanceFields} facilities={complex.facilities}/>
-      <NearbyInfo info={explanation?.nearby}/>
-      {(complex.facilities || explanation?.nearby || explanation?.future_info?.stations?.length > 0) && <label className="facility-toggle">
-        <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
-        지도에 역·학교·생활시설·개통 예정 역 표시
-      </label>}
-      <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
-        {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
-    </details>
 
     <p className="detail-footnote">가까운 전용면적의 거래를 묶어 예측합니다.</p>
   </section>;

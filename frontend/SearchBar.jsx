@@ -5,6 +5,7 @@ import { groupDongs, isDemolitionConfirmed, positionedComplexes } from "./mapDat
 import { EMPTY_FILTERS, SCHOOL_LEVELS, activeFilters, searchComplexes, searchRegions } from "./housingAnalysis.mjs";
 import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, dongOf, formatEok, markerGroup, markerPyeongLabel }
   from "./display.mjs";
+import { SEOUL_ALL } from "./regionBounds.mjs";
 
 const CITY = "서울특별시";
 const SEARCH_DELAY_MS = 150;
@@ -26,10 +27,15 @@ function RegionPicker({ districts, region, complexesOf, load, onPickDistrict, on
   const [browsing, setBrowsing] = useState(region.district);
   const [error, setError] = useState("");
   const panel = useRef(null);
-  const complexes = complexesOf(browsing);
-  const dongs = useMemo(() => groupDongs(positionedComplexes(complexes)), [complexes]);
+  const allSeoul = browsing === SEOUL_ALL;
+  const complexes = allSeoul ? null : complexesOf(browsing);
+  const dongs = useMemo(() => allSeoul ? [] : groupDongs(positionedComplexes(complexes)), [complexes, allSeoul]);
   const names = useMemo(() => districts.map(d => d.name).sort((a, b) => a.localeCompare(b, "ko")), [districts]);
   useEffect(() => {
+    if (browsing === SEOUL_ALL) {
+      setError("");
+      return;
+    }
     let active = true;
     setError("");
     load(browsing).catch(err => { if (active) setError(err.message); });
@@ -61,12 +67,16 @@ function RegionPicker({ districts, region, complexesOf, load, onPickDistrict, on
       <button type="button" role="tab" aria-selected="true">{CITY}</button></div>
     <div className="region-columns">
       <div><h3>시 · 군 · 구</h3><ul data-column="district">
+        <li key={SEOUL_ALL}><button type="button" aria-current={browsing === SEOUL_ALL}
+          onClick={() => { setBrowsing(SEOUL_ALL); onPickDistrict(SEOUL_ALL); }}>
+          {SEOUL_ALL}{browsing === SEOUL_ALL && <span aria-hidden="true">›</span>}</button></li>
         {names.map(name => <li key={name}><button type="button" aria-current={name === browsing}
           onClick={() => { setBrowsing(name); onPickDistrict(name); }}>
           {name}{name === browsing && <span aria-hidden="true">›</span>}</button></li>)}
       </ul></div>
       <div><h3>읍 · 면 · 동</h3><ul data-column="dong">
-        {error ? <li className="region-note" role="alert">{error}</li>
+        {allSeoul ? <li className="region-note">구를 선택하면 읍·면·동을 볼 수 있습니다.</li>
+          : error ? <li className="region-note" role="alert">{error}</li>
           : !complexes ? <li className="region-note" role="status">불러오는 중</li>
           : dongs.map(item => <li key={item.dong}><button type="button"
               aria-current={browsing === region.district && item.dong === region.dong}
@@ -235,7 +245,7 @@ export default function SearchBar({ districts, region, complexesOf, load, filter
         aria-expanded={menu === "region"} aria-label={"지역 선택, 현재 " + region.district + " " + region.dong}
         disabled={!districts.length} onClick={() => toggle("region")}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z"/></svg>
-        <span className="wide">{CITY} </span><span>{region.district}</span>
+        <span className="wide">{region.district === SEOUL_ALL ? "" : CITY + " "}</span><span>{region.district}</span>
         {region.dong && <span className="wide"> {region.dong}</span>}<i aria-hidden="true">▾</i>
       </button>
       <button type="button" className="bar-filter" data-menu="filter" aria-haspopup="dialog"
