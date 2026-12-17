@@ -200,7 +200,7 @@ class ServedForecasts(unittest.TestCase):
     # X4: the /api/predict field.
     def test_the_api_field_has_parts_sentences_regime_and_a_note(self):
         found = explain.api_explanation(self.model, self.rows[0], self.baseline)
-        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "note"})
+        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "school_reference", "note"})
         self.assertEqual(found["note"], explain.NOTE)
         self.assertIn(found["regime"], explain.REGIME_SENTENCES)
         self.assertIn(self.rows[0]["complex_id"].split(" ")[1], found["regime_sentence"])
@@ -214,6 +214,21 @@ class ServedForecasts(unittest.TestCase):
             self.assertEqual(set(item["factors"][0]), {"key", "label", "percent_points"})
             # Factors of other models (전세·공급·심리) stay in the table only.
             self.assertFalse({f["key"] for f in item["factors"]} & {"jeonse", "supply", "sentiment"})
+
+    def test_school_context_is_optional_and_does_not_change_the_forecast(self):
+        row = {**self.rows[0], "complex_id": "서울특별시 강남구 대치동|1014-3|대치삼성"}
+        result = explain.api_explanation(self.model, row, self.baseline)
+        info = result.pop("school_reference")
+        self.assertEqual(info["school_group"], "강남서초")
+        self.assertEqual([school["distance_m"] for school in info["middle_schools"]], [172, 696, 761])
+        self.assertEqual(info["group_count"], 11)
+        self.assertEqual(info["ranks"]["retake_rate"], 1)
+        with patch.object(explain, "_school_snapshot", return_value={}):
+            missing = explain.api_explanation(self.model, row, self.baseline)
+            self.assertIsNone(missing.pop("school_reference"))
+            self.assertEqual(result, missing)
+        row["complex_id"] = "서울특별시 서대문구 홍은동|13-25|북한산두산위브2차"
+        self.assertIsNone(explain.api_explanation(self.model, row, self.baseline)["school_reference"])
 
     def test_an_explanation_failure_or_a_missing_baseline_gives_none(self):
         import inference

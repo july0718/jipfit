@@ -10,6 +10,7 @@ The part of a forecast no feature drives is reported as "모델 보정": the joi
 (``bias_``) and the service's reference-price offset (inference.forecast_log_offset). With it the parts add up to
 the served ``return_percent``. Shapley values describe how the model reached its forecast, not causes.
 """
+from functools import lru_cache
 from math import expm1, exp, factorial
 import json
 from pathlib import Path
@@ -287,6 +288,24 @@ def sentences(horizon):
     return lines
 
 
+@lru_cache(maxsize=1)
+def _school_snapshot():
+    try:
+        return json.loads((Path(__file__).parent / "data/school_reference.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def school_reference(complex_id):
+    """Context only. A missing disclosure must not suppress a forecast explanation."""
+    data = _school_snapshot()
+    item = data.get("complexes", {}).get(complex_id)
+    if not item:
+        return None
+    group = data["groups"][item["school_group"]]
+    return {**item, **group, "group_count": len(data["groups"]), "source": data["source"]}
+
+
 def api_explanation(model, row, baseline):
     """The ``explanation`` field of /api/predict for one model-input row (plan X4)."""
     explained = explain_rows(model, [row], baseline)[0]
@@ -307,5 +326,6 @@ def api_explanation(model, row, baseline):
         if regime_name in REGIME_SENTENCES and district else None,
         "horizons": horizons,
         "reference_help": REFERENCE_HELP,
+        "school_reference": school_reference(row["complex_id"]),
         "note": NOTE,
     }
