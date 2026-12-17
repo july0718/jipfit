@@ -77,7 +77,12 @@ KOSIS_JEONSE_ITEM = "sales"
 KOSIS_LIMIT_WAIT = 60       # Code 40: more than 200 calls within a minute.
 KOSIS_LIMIT_RETRIES = 3
 
-SUPPLY_RELEASE_LAG_MONTHS = 2
+# Supply statistics become usable on their actual release date (plan 2구간 D1): the MOLIT press release of the
+# reference month, listed per metric and month in supply_release_dates.csv. A month the table does not list (a month
+# released after the table was made, or one no release was found for) is assumed released on the 1st of the third
+# month after it, which is later than any release seen (the latest found was the 5th of the second month).
+SUPPLY_RELEASE_FILE = ROOT / "supply_release_dates.csv"
+SUPPLY_FALLBACK_LAG_MONTHS = 3
 KOSIS_SUPPLY_TABLES = (
     ("permits", "116", "DT_MLTM_1946", "2007-01"),
     ("starts", "116", "DT_MLTM_5386", "2011-01"),
@@ -113,6 +118,37 @@ KOSIS_HOUSEHOLDS_TBL = "DT_1B040B3"
 KOSIS_HOUSEHOLDS_ITEM = "T1"
 KOSIS_HOUSEHOLDS_SEOUL = "11"
 KOSIS_HOUSEHOLDS_REGIONS = "+".join((KOSIS_HOUSEHOLDS_SEOUL, *sorted(DISTRICTS)))
+
+
+def read_supply_releases(path=None):
+    """{(metric, YYYY-MM): release date} from the supply release table (rows marked estimated included)."""
+    path = Path(path or SUPPLY_RELEASE_FILE)
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8", newline="") as source:
+        return {(row["metric"], row["month"]): date.fromisoformat(row["released_on"]) for row in csv.DictReader(source)}
+
+
+SUPPLY_RELEASES = read_supply_releases()
+
+
+def supply_release_date(metric, ym, releases=None):
+    """The day the supply value of ``metric`` for reference month YYYY-MM was released: the table's date, else
+    the 1st of the month SUPPLY_FALLBACK_LAG_MONTHS later."""
+    found = (SUPPLY_RELEASES if releases is None else releases).get((metric, ym))
+    return found or release_date(ym, SUPPLY_FALLBACK_LAG_MONTHS, 1)
+
+
+def supply_window_end(metric, on, releases=None):
+    """The latest reference month of ``metric`` released by date ``on`` under the release table: the end of a
+    rolling total at an anchor whose first day is ``on``. Months after it are not yet known; a released month that
+    was not collected makes the total missing (it is not replaced by an older one)."""
+    month = f"{on.year:04d}-{on.month:02d}"
+    for _ in range(SUPPLY_FALLBACK_LAG_MONTHS + 12):
+        month = month_offset(month, -1)
+        if supply_release_date(metric, month, releases) <= on:
+            return month
+    raise ValueError(f"No {metric} month is released by {on}")
 
 
 def release_date(ym, lag_months, day):
@@ -448,8 +484,9 @@ def collect_all(ecos_key, kosis_key, end_month="2026-10"):
             seoul, metro = monthly_from_cumulative(seoul), monthly_from_cumulative(metro)
         if not seoul or not metro:
             raise ValueError(f"{label}: zero valid observations for {'SEOUL' if not seoul else 'METRO'}")
-        add(seoul, SEOUL, metric, SUPPLY_RELEASE_LAG_MONTHS, 1)
-        add(metro, METRO, metric, SUPPLY_RELEASE_LAG_MONTHS, 1)
+        for district, series in ((SEOUL, seoul), (METRO, metro)):
+            rows.extend((district, ym, metric, val, supply_release_date(metric, ym))
+                        for ym, val in sorted(series.items()))
 
     start = "2008-01"
     org, table = KOSIS_HOUSEHOLDS_ORG, KOSIS_HOUSEHOLDS_TBL
