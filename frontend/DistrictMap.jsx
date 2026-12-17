@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
+import { facilityPlaces } from "./nearbyPlaces.mjs";
 import { DISTRICT_ZOOM, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
-import { changeTone, formatChange, formatEok, horizonLabel, markerGroup, markerPyeongLabel } from "./display.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
+  isOneYearHorizon, markerGroup, markerPyeongLabel
+} from "./display.mjs";
 
 // Gwangjin, until the district bounds arrive.
 const START = {center: [37.5495, 127.086], zoom: 14};
@@ -65,8 +69,9 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     const arrow = tone === "up" ? "▲ " : tone === "down" ? "▼ " : "";
     lines.push(["em", `${horizonLabel(horizon)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
   }
+  const caution = change != null && isOneYearHorizon(horizon) ? ONE_YEAR_FORECAST_CAUTION : null;
   return {className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
-    title: lines.map(line => line[1]).join(" · "), anchor: [58, change != null ? 84 : 66]};
+    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]};
 }
 
 function element(tag, className, text) {
@@ -82,11 +87,10 @@ function markerContent({className, lines}) {
   return card.outerHTML;
 }
 
-const facilityPlaces = facilities => [facilities?.station, ...(facilities?.schools || [])].filter(Boolean);
 const facilityLabel = ([name, kind]) => name + " · " + kind;
 
 // The map stays mounted for the life of the page, so its position and zoom survive panel changes.
-function DistrictMap({ complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, facilities, onSelect, onViewport, onReady }) {
+function DistrictMap({ complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, facilities, explanation, onSelect, onViewport, onReady }) {
   const box = useRef(null);
   const canvas = useRef(null);
   const instance = useRef(null);
@@ -250,13 +254,13 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   }, [size, maps]);
 
   useEffect(() => {
-    if (!maps || failure || !instance.current || !facilities) return;
-    const markers = facilityPlaces(facilities).map(place => new maps.Marker({
+    if (!maps || failure || !instance.current || (!facilities && !explanation)) return;
+    const markers = facilityPlaces(facilities, explanation).map(place => new maps.Marker({
       map: instance.current, position: new maps.LatLng(place[3], place[4]), title: place[0],
       icon: {content: element("span", "facility-marker", facilityLabel(place)).outerHTML}
     }));
     return () => markers.forEach(marker => marker.setMap(null));
-  }, [maps, failure, facilities]);
+  }, [maps, failure, facilities, explanation]);
 
   const [width, height] = size;
   const bounds = failure && width && height ? viewBounds(view, width, height) : null;
@@ -282,7 +286,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
           style={place(pin.latitude, pin.longitude)} onClick={() => open(pin, view.zoom)}>
           {lines.map(([Tag, text, cls], i) => <Tag key={Tag + i} className={cls}>{text}</Tag>)}</button>;
       })}
-      {bounds && facilityPlaces(facilities).map((item, i) =>
+      {bounds && facilityPlaces(facilities, explanation).map((item, i) =>
         <span key={i} className="facility-marker" style={place(item[3], item[4])}>{facilityLabel(item)}</span>)}
       <div className="map-zoom">
         <button type="button" aria-label="지도 확대" onClick={() => zoomBy(1)}>+</button>

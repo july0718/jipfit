@@ -3,19 +3,24 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ForecastTimeline } from "./PriceCharts";
 import { readTrades } from "./staticData";
 import { tradeSummary } from "./tradeSummary.mjs";
+import { NearbyInfo } from "./NearbyInfo";
+import { FutureInfo } from "./FutureInfo";
 import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
 import {
+  ONE_YEAR_FORECAST_CAUTION,
   formatArea,
   formatChange,
   formatEok,
   formatWon,
   changeClass,
   groupPyeongLabel,
+  hasOneYearForecast,
   horizonExplanation,
   schoolReferenceRows,
   horizonGroups,
   horizonLabel,
+  isOneYearHorizon,
   markerPyeongLabel,
   perPyeong,
   pyeongBasis,
@@ -89,18 +94,20 @@ function useComplexInfo(complexId) {
   return { detail, error };
 }
 
-function useForecast(complexId, areaGroup) {
+export function useForecast(complexId, areaGroup) {
   const [state, setState] = useState({ data: undefined, error: "" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    if (!complexId) return;
     setState({ data: undefined, error: "" });
     readForecast(new URLSearchParams({ complex_id: complexId, area_group: areaGroup }), controller.signal)
-      .then(data => { if (!controller.signal.aborted) setState({ data, error: "" }); })
-      .catch(err => { if (!controller.signal.aborted) setState({ data: undefined, error: err.message }); });
+      .then(data => { if (!controller.signal.aborted) setState({ complexId, areaGroup, data, error: "" }); })
+      .catch(err => { if (!controller.signal.aborted) setState({ complexId, areaGroup, data: undefined, error: err.message }); });
     return () => controller.abort();
   }, [complexId, areaGroup, attempt]);
-  return { ...state, retry: () => setAttempt(n => n + 1) };
+  const current = state.complexId === complexId && state.areaGroup === areaGroup ? state : {};
+  return { ...current, retry: () => setAttempt(n => n + 1) };
 }
 
 function useTrades(complexId, areaGroup) {
@@ -166,7 +173,7 @@ function SchoolReference({ info }) {
   </>;
 }
 
-function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
+export function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
 
@@ -216,9 +223,12 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
         <span>{horizonLabel(months)} 후 예상 가격 · {targetMonth(data.as_of, months)}</span>
         <strong>{formatWon(selectedForecast.price_manwon)}</strong>
         <small>예측 기준 대비 {formatChange(selectedForecast.return_percent)} · {formatWon(selectedForecast.price_manwon - data.reference_price_manwon)}</small>
+        {isOneYearHorizon(selectedForecast.months) &&
+          <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       </div>}
       {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
       <SchoolReference info={data.explanation?.school_reference}/>
+      <FutureInfo info={data.explanation?.future_info}/>
       <details className="forecast-explanation"><summary>최근 실거래가와 예측 기준 가격은 왜 다른가요?</summary>
         <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
       </details>
@@ -257,6 +267,8 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
           </tr>)}</tbody>
         </table>
       </div>
+      {hasOneYearForecast(rows) &&
+        <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       </details>
       {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
       {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
@@ -310,6 +322,7 @@ export default function ComplexDetail({
   onBack,
   comparedGroup,
   onToggleCompare,
+  forecastState,
   showFacilities,
   setShowFacilities,
   report,
@@ -321,7 +334,8 @@ export default function ComplexDetail({
   noteSlot
 }) {
   const { detail } = useComplexInfo(complex.complex_id);
-  const { data: forecast, error: forecastError, retry: retryForecast } = useForecast(home.complex_id, home.area_group);
+  const { data: forecast, error: forecastError, retry: retryForecast } = forecastState;
+  const explanation = forecast?.explanation;
   const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
 
   const [years, setYears] = useState(3);
@@ -449,9 +463,10 @@ export default function ComplexDetail({
       <FacilityList fields={scaleFields} facilities={complex.facilities}/>
       <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
       <FacilityList fields={distanceFields} facilities={complex.facilities}/>
-      {complex.facilities && <label className="facility-toggle">
+      <NearbyInfo info={explanation?.nearby}/>
+      {(complex.facilities || explanation?.nearby || explanation?.future_info?.stations?.length > 0) && <label className="facility-toggle">
         <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
-        지도에 역·학교 표시
+        지도에 역·학교·생활시설·개통 예정 역 표시
       </label>}
       <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
         {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>

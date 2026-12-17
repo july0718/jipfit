@@ -118,6 +118,17 @@ export function markerGroup(groups) {
 
 export const dongOf = complexId => complexId?.trim().split(/\s+/)[2]?.split("|")[0] || "";
 
+export const ONE_YEAR_FORECAST_CAUTION =
+  "1년 예측은 시장 방향이 바뀐 최근(2021~2025) 검증에서 단순 추세 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
+
+export const isOneYearHorizon = months => Number(months) === 12;
+
+export const hasOneYearForecast = forecasts =>
+  Boolean(forecasts?.some(f => f != null && isOneYearHorizon(f.months)));
+
+export const oneYearCautionFor = forecast =>
+  forecast != null && isOneYearHorizon(forecast.months) ? ONE_YEAR_FORECAST_CAUTION : null;
+
 export const horizonLabel = months =>
   months >= 12 && months % 12 === 0 ? months / 12 + "년" : months + "개월";
 

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
-  formatWon, groupPyeongLabel, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
-  markerGroup, markerPyeongLabel, perPyeong, pyeongBasis, schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel,
+import { EXCLUSIVE_BANDS, ONE_YEAR_FORECAST_CAUTION, PRICE_BANDS, PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
+  formatWon, groupPyeongLabel, hasOneYearForecast, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
+  isOneYearHorizon, markerGroup, markerPyeongLabel, oneYearCautionFor, perPyeong, pyeongBasis, schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel,
   unitTypeLines } from "./display.mjs";
 
 const confirmed = (low, high = low) => ({pyeong_min: low, pyeong_max: high});
@@ -169,4 +169,27 @@ test("explanations match only the selected period and keep the API text and corr
   assert.deepEqual(result.factors.map(f => f.key), ["macro", "price"]);
   assert.equal(result.correction, factors[2]);
   assert.equal(factors[0].key, "price");
+});
+
+test("one-year forecast caution appears only when a 12-month forecast is present", () => {
+  const expected =
+    "1년 예측은 시장 방향이 바뀐 최근(2021~2025) 검증에서 단순 추세 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
+  assert.equal(ONE_YEAR_FORECAST_CAUTION, expected);
+
+  assert.equal(isOneYearHorizon(12), true);
+  assert.equal(isOneYearHorizon("12"), true);
+  assert.deepEqual([3, 6, 24, null, undefined].map(isOneYearHorizon), [false, false, false, false, false]);
+
+  assert.equal(hasOneYearForecast([{months: 3}, {months: 6}, {months: 12}]), true);
+  assert.equal(hasOneYearForecast([{months: 12}]), true);
+  assert.equal(hasOneYearForecast([{months: 3}, {months: 6}]), false);
+  assert.equal(hasOneYearForecast([]), false);
+  assert.equal(hasOneYearForecast(null), false);
+  assert.equal(hasOneYearForecast(undefined), false);
+
+  assert.equal(oneYearCautionFor({months: 12, price_manwon: 150000}), expected);
+  assert.equal(oneYearCautionFor({months: 3, price_manwon: 140000}), null);
+  assert.equal(oneYearCautionFor({months: 6, price_manwon: 145000}), null);
+  assert.equal(oneYearCautionFor(null), null);
+  assert.equal(oneYearCautionFor(undefined), null);
 });

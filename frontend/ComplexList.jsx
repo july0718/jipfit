@@ -1,5 +1,8 @@
 import React from "react";
-import { changeClass, dongOf, formatChange, formatEok, horizonLabel, markerPyeongLabel } from "./display.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, changeClass, dongOf, formatChange, formatEok, horizonLabel,
+  isOneYearHorizon, markerPyeongLabel
+} from "./display.mjs";
 
 const SORTS = [["count", "거래 많은 순"], ["recent", "최근 거래순"], ["return", "예상 변화율순"]];
 
@@ -40,6 +43,9 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
         <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
           onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
       </div>
+      {!zoomedOut && isOneYearHorizon(horizon) && (sort === "return" || showBadges) &&
+        items.some(c => c.marker.returns?.[horizon] != null) &&
+        <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
     {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>

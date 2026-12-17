@@ -200,7 +200,7 @@ class ServedForecasts(unittest.TestCase):
     # X4: the /api/predict field.
     def test_the_api_field_has_parts_sentences_regime_and_a_note(self):
         found = explain.api_explanation(self.model, self.rows[0], self.baseline)
-        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "school_reference", "note"})
+        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "school_reference", "future_info", "nearby", "note"})
         self.assertEqual(found["note"], explain.NOTE)
         self.assertIn(found["regime"], explain.REGIME_SENTENCES)
         self.assertIn(self.rows[0]["complex_id"].split(" ")[1], found["regime_sentence"])
