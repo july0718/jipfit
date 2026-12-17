@@ -5,6 +5,7 @@ import { districtOf, inBatches, invalidateHomesCache, readDistricts, readHomes }
 import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, groupComplexes, insideBounds, loadScope,
   hasValidCoordinates, positionedComplexes, stabilizeList } from "./mapData";
 import { SEOUL_ALL, unionBounds } from "./regionBounds.mjs";
+import { highlightPins } from "./mapHighlights.mjs";
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { DistrictSummary, sortComplexes } from "./ComplexList";
@@ -374,6 +375,9 @@ function App() {
   }
 
   const allRows = useMemo(() => Object.values(rows).flat(), [rows]);
+  const highlights = useMemo(
+    () => highlightPins(allRows, account.profile.favorites, compared),
+    [allRows, account.profile.favorites, compared]);
   const districtCounts = useMemo(() => Object.fromEntries(
     Object.keys(rows).map(name => [name, positionedComplexes(complexesOf(name) || []).length])
   ), [rows, complexesOf]);
@@ -448,7 +452,7 @@ function App() {
       </div>
     </header>
     <div className="app">
-    <aside id="side-panel" className={"side-panel" + (panel.open ? "" : " closed")} aria-label="단지 패널">
+    <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
         <div className="panel-head">
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
@@ -503,6 +507,7 @@ function App() {
     <main className="map-area">
       <DistrictMap complexes={mapped} districts={districts} districtCounts={districtCounts}
         selectedId={selection?.complexId} hoveredId={hovered} showBadges={showBadges} horizon={horizon}
+        highlights={highlights}
         explanation={showFacilities && panel.view === "detail" ? forecastState.data?.explanation : undefined}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>

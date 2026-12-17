@@ -1,7 +1,8 @@
 /* --accent is the one color to change for the brand; red and blue are kept for price changes. */
 :root {
   --accent:#187451; --accent-soft:#eff7f1; --ink:#172f2b; --muted:#51645e; --line:#dde5e1;
-  --paper:#fff; --soft:#f5f6f2; --up:#c8283a; --down:#1d5fc4; --warn:#944135; --panel-width:400px;
+  --paper:#fff; --soft:#f5f6f2; --up:#c8283a; --down:#1d5fc4; --warn:#944135;
+  --panel-width:400px; --panel-detail-width:520px;
 }
 * { box-sizing: border-box; }
 [hidden] { display:none !important; }
@@ -34,7 +35,8 @@ thead th { color:var(--muted); font-size:12px; }
 .top-icon svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
 .top-icon[aria-expanded=true], .top-icon[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
 .app { display:flex; flex:1; min-height:0; overflow:hidden; position:relative; }
-.side-panel { flex:0 0 var(--panel-width); width:var(--panel-width); min-height:0; display:flex; flex-direction:column; background:var(--paper); border-right:1px solid var(--line); z-index:20; }
+.side-panel { --panel-current-width:var(--panel-width); flex:0 0 var(--panel-current-width); width:var(--panel-current-width); min-height:0; display:flex; flex-direction:column; background:var(--paper); border-right:1px solid var(--line); z-index:20; transition:flex-basis .2s ease, width .2s ease; }
+.side-panel.detail { --panel-current-width:var(--panel-detail-width); }
 .side-panel.closed { position:absolute; top:0; bottom:0; left:0; transform:translateX(-101%); visibility:hidden; }
 .panel-inner { display:flex; flex-direction:column; flex:1; min-height:0; }
 .panel-head { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); }
@@ -221,6 +223,12 @@ thead th { color:var(--muted); font-size:12px; }
 .pin-badge.up { background:#fdecef; color:var(--up); }
 .pin-badge.down { background:#eaf1fd; color:var(--down); }
 .pin-badge.flat { background:#eef2f0; color:var(--muted); }
+.price-pin.favorite { border:2px solid #d97706; background:#fff8ec; }
+.price-pin.compared { border:2px solid #2563eb; background:#eff6ff; }
+.price-pin.favorite.compared { border-color:#d97706; background:#fff8ec; }
+.price-pin .pin-mark { position:absolute; top:-9px; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; font-style:normal; font-size:12px; font-weight:800; line-height:1; color:#fff; box-shadow:0 1px 3px #0003; }
+.price-pin .pin-mark.favorite { left:-8px; background:#d97706; }
+.price-pin .pin-mark.compare { right:-8px; background:#2563eb; }
 .price-pin.hovered { border:2px solid var(--accent); background:var(--accent-soft); }
 .price-pin.selected { background:var(--accent); border-color:var(--accent); color:#fff; }
 .cluster-pin, .district-pin { display:grid; place-items:center; width:80px; height:32px; padding:0; border-radius:16px; box-shadow:0 2px 5px #0005; white-space:nowrap; cursor:pointer; }
@@ -234,6 +242,9 @@ thead th { color:var(--muted); font-size:12px; }
 .coordinate-map .cluster-pin, .coordinate-map .district-pin { position:absolute; transform:translate(-50%,-50%); }
 .coordinate-map .price-pin.selected { z-index:2; }
 .coordinate-map .price-pin.hovered { z-index:3; }
+.coordinate-map .price-pin.highlight { z-index:4; }
+.coordinate-map .price-pin.highlight.selected { z-index:5; }
+.coordinate-map .price-pin.highlight.hovered { z-index:6; }
 .facility-marker { display:block; width:max-content; padding:3px 6px; border:1px solid #644425; background:#fff8de; color:#402919; border-radius:5px; font-size:12px; }
 .coordinate-map .facility-marker { position:absolute; z-index:3; transform:translate(-50%,-50%); }
 .map-zoom { position:absolute; right:12px; top:50%; display:grid; gap:4px; z-index:4; }
