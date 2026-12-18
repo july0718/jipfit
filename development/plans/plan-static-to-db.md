@@ -1,5 +1,7 @@
 # 정적 메타데이터 걷어내기 · 시설 정보 DB 이전 설계
 
+> **역사적 기록 (2026-12-18 확인):** 이 문서는 작성 당시의 `cloudflared`·`compose.pages.yaml` 기준 설계입니다. 현행 운영은 `compose.named-tunnel.yaml`의 Named Tunnel과 고정 `https://api.jipfit.dev`를 쓰며, 아래 옛 터널 구성·Compose 명령을 현재 절차로 사용하지 않습니다. 현행 절차는 [운영 총괄 매뉴얼](../../operations/operations-overview.md#공개-연결-유지)을 따릅니다.
+
 > 작성 2026-11-28. 이 파일은 커밋하지 않는 작업 계획서다.
 > 기준 코드: `backend` = `main` = `33bbd79`.
 > 개정 2026-11-28: 구현자 검토에서 확인된 문제를 반영했다(14절).

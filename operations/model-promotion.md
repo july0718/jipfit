@@ -40,11 +40,11 @@ docker compose exec -T db psql -U jipfit -d jipfit -c "ALTER TABLE model_inputs 
 아래 도구가 새 이미지(`pyarrow`, `model_lab`)를 쓰므로 먼저 합니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+docker compose --profile updates up -d --build --wait api web
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+docker compose --profile updates up -d --build --no-deps updater
 ```
 
 ```powershell
@@ -361,11 +361,11 @@ W7 절과 다른 점만 적습니다. A안 레시피(`model-a` 브랜치)가 `ba
    ```
 
    ```powershell
-   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+   docker compose --profile updates up -d --build --wait api web
    ```
 
    ```powershell
-   docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+   docker compose --profile updates up -d --build --no-deps updater
    ```
 
 2. 골든 확인. 오프라인은 새 기대값을 출력하고, 온라인은 API가 같은 값을 내야 합니다. 서비스 기준월이 골든과 다르면 `select_golden --as-of <현재 기준월>`로 먼저 다시 기록합니다.

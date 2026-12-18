@@ -19,12 +19,12 @@
 | W5d: 3개월 예측을 최근 1년 거래 2건 면적군까지 확대(6개월·1년은 그대로 3건 이상, 모델 파일 불변, 2건 행은 신뢰 중) | **w5d-h3 `e4c34d3`**(caution-1y 위) | 로컬 브랜치, 미병합. 백엔드 870건 중 실패 0(오류 21건은 backend만 연결한 컨테이너에서 compose.yaml·frontend 파일을 못 찾은 것, W5d 무관). 근거 model-lab reports/W5dg |
 
 - feedback-school과 future-info는 `backend` `dbf8e16`에서, amenity-map은 future-info에서 시작했다. 백엔드 전체 테스트: feedback-school 865건, amenity-map 868건 실행 실패 0(건너뜀은 이 PC에 테스트용 PostgreSQL이 없어서인 47건 + 허용분). 프론트 테스트 82·88건 통과, 빌드 성공.
-- main `3b24af2`의 Pages 배포는 이미 끝났다. 공개 사이트는 이 기능들을 표시하지 않는다(1절).
+- main `3b24af2`의 Pages 배포는 이미 끝났다. 공개 화면에서의 확인 조건은 1절을 따른다.
 
 ## 1. 공개 사이트(Pages)에 대해
 
-- 공개 JSON(`export_public_json.py`)에는 `explanation`이 없다. 그래서 공개 사이트에서는 설명 문장, 학군 참고 정보, 분석 한 줄, 미래 정보 카드가 **나오지 않는다**(화면은 필드가 없으면 숨김).
-- 이 기능들은 이 PC의 api를 거치는 화면(`http://127.0.0.1:5173`, 터널 주소)에만 나온다. 발표 시연은 이 화면으로 한다.
+- 공개 화면은 `https://jipfit-48v.pages.dev`이다. Worker가 허용한 `/api/*` 요청은 `https://api.jipfit.dev`와 Named Tunnel을 거쳐 운영 PC의 FastAPI에 도달한다. API 주소에서는 발표 화면을 제공하지 않는다.
+- 설명·참고 카드가 보이려면 Pages에 해당 화면이 배포되고 운영 PC의 api가 필요한 필드를 제공해야 한다. 두 배포를 마친 뒤 공개 화면과 `http://127.0.0.1:5173`에서 각각 확인한다.
 
 ## 2. 병합 (사용자)
 
@@ -108,14 +108,14 @@ $before = foreach ($x in $cases) { (Invoke-RestMethod "http://127.0.0.1:8000/api
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+docker compose --profile updates up -d --build --wait api web
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+docker compose --profile updates up -d --build --no-deps updater
 ```
 
-- db·tunnel은 건드리지 않는다(`--no-deps`, 대상 서비스만 지정).
+- db·tunnel-named는 건드리지 않는다(`--no-deps`, 대상 서비스만 지정).
 
 ## 5. 배포 뒤 확인 (사용자)
 

@@ -32,17 +32,17 @@
 
 ## 수동 실행
 
-저장소 루트(`compose.yaml`이 있는 곳)에서 실행합니다.
+저장소 루트(`compose.yaml`이 있는 곳)에서 실행합니다. 아래 updater·DB 작업은 내부 작업이므로 기본 `compose.yaml`만 씁니다. `compose.named-tunnel.yaml`이나 터널 재기동은 필요하지 않습니다.
 
 ```powershell
 # 1) 받은 행 수만 확인 (DB에 쓰지 않음). 공공 API와, 캐시에 없는 주소의 네이버 조회는 일어납니다.
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python facilities.py refresh --dry-run
+docker compose --profile updates exec updater python facilities.py refresh --dry-run
 
 # 2) 실제로 받아서 교체하고, 바뀐 출처가 있으면 complex_facilities를 다시 계산
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python facilities.py refresh
+docker compose --profile updates exec updater python facilities.py refresh
 
 # 3) 저장된 원자료로 complex_facilities.nearby만 다시 계산 (네트워크·키 불필요)
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python facilities.py sync
+docker compose --profile updates exec updater python facilities.py sync
 ```
 
 - `--dry-run`은 키가 없으면 그 출처를 건너뛴 것으로, 이미 이번 달에 받은 출처는 `already refreshed`로 보여 줍니다.
@@ -63,11 +63,11 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 - 삭제된 고정 파일: `backend/data/nearby_places.json`, `backend/build_nearby_places.py`, `backend/data/nearby_sources/`
 
 ```powershell
-# 1) (평소처럼) 백업 후 api·updater 재빌드. web·tunnel·db는 건드리지 않습니다.
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps api updater
+# 1) (평소처럼) 백업 후 api·updater 재빌드. web·tunnel-named·db는 건드리지 않습니다.
+docker compose --profile updates up -d --build --no-deps api updater
 
 # 2) 배포 직후 한 번: 기존 단지의 nearby를 채웁니다. 하지 않으면 다음 일간 sync 전까지 nearby가 비어 보입니다.
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python facilities.py sync
+docker compose --profile updates exec updater python facilities.py sync
 ```
 
 `sync`는 `complexes` 좌표와 저장된 시설 표만 읽어 `complex_facilities`를 다시 씁니다. 새 단지도 좌표가 생기면
@@ -78,20 +78,20 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 
 ```powershell
 # 표·열이 추가됐는지
-docker compose -f compose.yaml -f compose.pages.yaml exec -T db psql -U jipfit -d jipfit -c "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('facility_marts','facility_hospitals','facility_parks','facility_academies','facility_geocode') ORDER BY 1;"
-docker compose -f compose.yaml -f compose.pages.yaml exec -T db psql -U jipfit -d jipfit -c "SELECT column_name, data_type FROM information_schema.columns WHERE table_name='complex_facilities' AND column_name='nearby';"
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('facility_marts','facility_hospitals','facility_parks','facility_academies','facility_geocode') ORDER BY 1;"
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT column_name, data_type FROM information_schema.columns WHERE table_name='complex_facilities' AND column_name='nearby';"
 
 # 출처별 행 수·기준월 (씨앗만 있으면 refreshed_month가 NULL)
-docker compose -f compose.yaml -f compose.pages.yaml exec -T db psql -U jipfit -d jipfit -c "SELECT source, row_count, refreshed_month FROM facility_sources WHERE source IN ('marts','hospitals','parks','academies') ORDER BY source;"
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT source, row_count, refreshed_month FROM facility_sources WHERE source IN ('marts','hospitals','parks','academies') ORDER BY source;"
 
 # nearby가 채워진 단지 수 (배포 후 sync를 했으면 9,292개 안팎이어야 함)
-docker compose -f compose.yaml -f compose.pages.yaml exec -T db psql -U jipfit -d jipfit -c "SELECT count(*) AS total, count(*) FILTER (WHERE nearby IS NOT NULL) AS with_nearby FROM complex_facilities;"
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT count(*) AS total, count(*) FILTER (WHERE nearby IS NOT NULL) AS with_nearby FROM complex_facilities;"
 
 # 한 단지의 값
-docker compose -f compose.yaml -f compose.pages.yaml exec -T db psql -U jipfit -d jipfit -c "SELECT complex_id, nearby->'mart'->>'name' AS mart, nearby->'hospital'->>'name' AS hospital, nearby->'park'->>'name' AS park, nearby->>'academy_count_1km' AS academies FROM complex_facilities WHERE complex_id = '서울특별시 강남구 대치동|1014-3|대치삼성';"
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT complex_id, nearby->'mart'->>'name' AS mart, nearby->'hospital'->>'name' AS hospital, nearby->'park'->>'name' AS park, nearby->>'academy_count_1km' AS academies FROM complex_facilities WHERE complex_id = '서울특별시 강남구 대치동|1014-3|대치삼성';"
 
 # 지오코딩 캐시 상태
-docker compose -f compose.yaml -f compose.pages.yaml exec -T db psql -U jipfit -d jipfit -c "SELECT status, count(*) FROM facility_geocode GROUP BY status ORDER BY status;"
+docker compose exec -T db psql -U jipfit -d jipfit -c "SELECT status, count(*) FROM facility_geocode GROUP BY status ORDER BY status;"
 ```
 
 ```powershell

@@ -1,4 +1,5 @@
 .env
+/plan.md
 .pg-local/
 .pg-log
 __pycache__/

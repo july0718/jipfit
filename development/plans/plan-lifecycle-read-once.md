@@ -1,5 +1,7 @@
 # 월간 판정 파일 한 번 읽기 설계 (2026-11-28)
 
+> **역사적 기록 (2026-12-18 확인):** 아래의 “터널이 다시 만들어지면 공개 주소가 바뀝니다”는 작성 당시 Quick Tunnel 기준입니다. 현행 Named Tunnel은 고정 `https://api.jipfit.dev`를 쓰며, 터널 재기동만으로 Pages 주소를 바꾸지 않습니다. 현행 절차는 [운영 총괄 매뉴얼](../../operations/operations-overview.md#공개-연결-유지)을 따릅니다.
+
 대상: `backend/lifecycle_check/` (커밋 `0bf39fb` 기준). 이 파일은 계획서이므로 커밋하지 않는다.
 
 ## 0. 목적과 원칙

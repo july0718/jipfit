@@ -36,7 +36,7 @@ updater가 공공자료를 DB에 갱신하고, 화면은 `/api/facilities`로 �
 바로 갱신할 때는 먼저 반영 없이 받은 행 수만 확인한다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python facilities.py refresh --dry-run
+docker compose --profile updates exec updater python facilities.py refresh --dry-run
 ```
 
 `--dry-run`을 빼면 반영한다. 원자료는 그대로 두고 다시 계산만 하려면 `refresh` 대신 `sync`를 쓴다.
@@ -60,11 +60,11 @@ docker compose run --rm --no-deps updater python station_openings.py report
 학교는 `facility_school_anchors`의 이름·학교급·도로명주소가 일치해야 갱신 대상이다. 학교가 새로 생기거나 옮기면 검증한 좌표를 넣은 뒤 반영한다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml exec db psql -U jipfit -d jipfit -c "INSERT INTO facility_school_anchors VALUES ('<학교명>', '초등학교', '<NEIS 도로명주소>', 37.5, 127.0);"
+docker compose exec db psql -U jipfit -d jipfit -c "INSERT INTO facility_school_anchors VALUES ('<학교명>', '초등학교', '<NEIS 도로명주소>', 37.5, 127.0);"
 ```
 
 반영은 다음 월간 갱신 때 한다. 이번 달에 이미 학교를 갱신했다면 `facility_sources`의 `schools` 행에서 `refreshed_month`를 비운 뒤 `facilities.py refresh`를 실행한다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml exec db psql -U jipfit -d jipfit -c "UPDATE facility_sources SET refreshed_month = NULL WHERE source = 'schools';"
+docker compose exec db psql -U jipfit -d jipfit -c "UPDATE facility_sources SET refreshed_month = NULL WHERE source = 'schools';"
 ```
