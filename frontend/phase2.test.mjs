@@ -173,3 +173,33 @@ test("the mobile summary sheet starts collapsed, shows one live line and a toggl
   assert.match(css, /\.app\[data-tray="true"\]\[data-sheet="summary"\] \.coordinate-map \.map-zoom \{ bottom:calc\(/);
   assert.match(css, /env\(safe-area-inset-bottom/);
 });
+
+test("H-2 the compare bar folds into a pill, shows free slots when open and opens once by itself", () => {
+  const {CompareTray} = load("Experience.jsx");
+  const row = (id, name) => ({complex_id: id, name, area_group: 60, pyeong_min: 33, pyeong_max: 33, representative_area: 84.3});
+  const base = {remove: noop, clear: noop, open: noop, onToggle: noop};
+  const clean = html => html.replace(/<!-- -->/g, "");
+  const zero = clean(render(CompareTray, {...base, items: [], expanded: false}));
+  assert.match(zero, /data-empty="true"[\s\S]*aria-expanded="false"[^>]*>비교 0\/4<\/button>/);
+  assert.doesNotMatch(zero, /비교하기/);
+  const one = clean(render(CompareTray, {...base, items: [row("A", "가")], expanded: false}));
+  assert.match(one, />비교 1\/4<\/button>/);
+  assert.doesNotMatch(one, /비교하기/);
+  const two = clean(render(CompareTray, {...base, items: [row("A", "가"), row("B", "나")], expanded: false}));
+  assert.match(two, />비교 2\/4<\/button>[\s\S]*>비교하기<\/button>/);
+  const open0 = clean(render(CompareTray, {...base, items: [], expanded: true}));
+  assert.match(open0, /지도 가격표의 \+ 를 눌러 담아 보세요/);
+  assert.match(open0, />접기<\/button>/);
+  assert.doesNotMatch(open0, /compare-slot|비우기/);
+  const open2 = clean(render(CompareTray, {...base, items: [row("A", "가"), row("B", "나")], expanded: true}));
+  assert.equal((open2.match(/class="compare-slot"/g) || []).length, 2);
+  assert.match(open2, />접기<\/button>/);
+  const full = clean(render(CompareTray, {...base, items: [row("A", "가"), row("B", "나"), row("C", "다"), row("D", "라")], expanded: true}));
+  assert.doesNotMatch(full, /compare-slot/);
+  const app = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
+  assert.match(app, /trayAutoOpened/);
+  assert.match(app, /if \(compared\.length < 1 \|\| trayAutoOpened\.current\) return;/);
+  assert.match(app, /data-tray=\{trayOpen \? "true" : "false"\}/);
+  const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
+  assert.match(css, /\.app\[data-sheet="full"\] \.compare-pill/);
+});

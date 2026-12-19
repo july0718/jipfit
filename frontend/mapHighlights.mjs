@@ -1,7 +1,7 @@
 // Pure marker classification for the map: favorite area groups and the comparison tray.
 // No DOM, no requests. A highlight is one pin per complex, drawn from that area group's latest trade.
 import { hasValidCoordinates } from "./mapData.js";
-import { formatChange, formatEok, forecastLabel, markerPyeongLabel, TRADE_LABEL } from "./display.mjs";
+import { formatChange, formatEok, forecastLabel, markerGroup, markerPyeongLabel, TRADE_LABEL } from "./display.mjs";
 
 const validItem = item => typeof item?.complex_id === "string" && item.complex_id &&
   item.area_group != null && String(item.area_group) !== "";
@@ -91,4 +91,29 @@ export function pinAriaLabel({name, group, forecast, selected, favorite, number}
   if (favorite) parts.push("관심 단지");
   if (number != null) parts.push("비교 " + number);
   return parts.join(", ");
+}
+
+// H-1: the round compare control at the top-right corner of a price pin. Cluster and district pins have none.
+// The area group is the one whose price the pin shows (markerGroup, or the highlight pin's own group).
+// A complex that is already compared shows its number; pressing it takes the complex out, whatever its group.
+export function pinCompareSpec(pin) {
+  if (!pin || pin.district || pin.count) return null;
+  const group = pin.highlight ? pin.group : markerGroup(pin.groups);
+  if (!group) return null;
+  const number = pin.highlight?.number ?? null;
+  const compared = number != null;
+  return {row: group, compared, number,
+    label: compared ? pin.name + " 비교에서 빼기" : pin.name + " " + markerPyeongLabel(group) + " 비교에 담기"};
+}
+
+// H-1: a click on a Naver marker. A press on the compare control only changes the comparison; the detail opens
+// (and the map moves) only for a click on the pin itself.
+export function markerClick(event, pin, {onCompare, onOpen}) {
+  const target = (event?.domEvent || event?.pointerEvent)?.target;
+  if (target?.closest?.(".pin-compare")) {
+    const spec = pinCompareSpec(pin);
+    if (spec) onCompare(spec.row, spec.compared);
+    return;
+  }
+  onOpen();
 }

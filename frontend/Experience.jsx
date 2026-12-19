@@ -103,10 +103,19 @@ export function PreferenceEditor({initial, districts, busy, onSave, onSkip}) {
 
 // 담은 단지는 한 줄 트레이에만 보여 주고, 자세한 비교표는 비교 화면에서 본다.
 // months는 호출부 계약 유지용이며 트레이에서는 더 이상 예측을 읽지 않는다.
-export function CompareTray({items, remove, clear, open, months = 6}) {
-  return <section className="compare-tray" aria-label="비교할 후보">
-    <strong className="compare-tray-count">비교 {items.length}/4</strong>
-    <div className="compare-tray-chips">
+export function CompareTray({items, remove, clear, open, months = 6, expanded = true, onToggle}) {
+  const count = items.length;
+  if (!expanded) {
+    // 접힌 모습: 지도 아래 가운데 알약. 0개여도 보이고, 2개 이상이면 바로 비교 화면으로 갈 수 있다.
+    return <div className="compare-pill" data-empty={count === 0}>
+      <button type="button" className="compare-pill-toggle" aria-expanded="false" aria-controls="compare-tray"
+        onClick={onToggle}>비교 {count}/4</button>
+      {count >= 2 && <button type="button" className="primary-button compare-pill-open" onClick={open}>비교하기</button>}
+    </div>;
+  }
+  return <section className="compare-tray" id="compare-tray" aria-label="비교할 후보">
+    <strong className="compare-tray-count">비교 {count}/4</strong>
+    {count === 0 ? <p className="compare-tray-hint">지도 가격표의 + 를 눌러 담아 보세요</p> : <div className="compare-tray-chips">
       {items.map((item, index) => <span className="compare-tray-chip" key={item.complex_id}>
         <span className="compare-tray-chip-number" aria-hidden="true">{index + 1}</span>
         <span className="compare-tray-chip-name" title={item.name}>{item.name}</span>
@@ -114,9 +123,13 @@ export function CompareTray({items, remove, clear, open, months = 6}) {
         <button type="button" className="compare-tray-chip-remove" onClick={() => remove(item)}
           aria-label={item.name + " 비교에서 빼기"}>×</button>
       </span>)}
-    </div>
-    <p className="compare-tray-status sr-only" role="status">{items.length < 2 ? "한 단지만 더 담으면 비교할 수 있어요." : "후보를 같은 항목으로 나란히 살펴보세요."}</p>
-    <button type="button" className="primary-button compare-tray-open" disabled={items.length < 2} onClick={open}>비교하기</button>
-    <button type="button" className="compare-tray-clear" onClick={clear}>비우기</button>
+      {Array.from({length: Math.max(0, 4 - count)}, (_, slot) =>
+        <span className="compare-slot" key={"slot" + slot} aria-hidden="true">+</span>)}
+    </div>}
+    <p className="compare-tray-status sr-only" role="status">{count < 2 ? "한 단지만 더 담으면 비교할 수 있어요." : "후보를 같은 항목으로 나란히 살펴보세요."}</p>
+    {count > 0 && <button type="button" className="primary-button compare-tray-open" disabled={count < 2} onClick={open}>비교하기</button>}
+    {count > 0 && <button type="button" className="compare-tray-clear" onClick={clear}>비우기</button>}
+    {onToggle && <button type="button" className="compare-tray-fold" aria-expanded="true" aria-controls="compare-tray"
+      onClick={onToggle}>접기</button>}
   </section>;
 }

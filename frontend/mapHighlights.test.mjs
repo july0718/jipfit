@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { buildSync } from "esbuild";
 import {
-  PIN_Z_INDEX, highlightIndex, highlightPins, pinAriaLabel, pinForecastLabel, pinLayer, pinPyeongLine, pinZIndex
+  PIN_Z_INDEX, markerClick, pinCompareSpec, highlightIndex, highlightPins, pinAriaLabel, pinForecastLabel, pinLayer, pinPyeongLine, pinZIndex
 } from "./mapHighlights.mjs";
 
 const row = (id, area, extra = {}) => ({
@@ -192,5 +194,88 @@ test("the pin keeps its original change badge wording, anchors and badges", () =
   assert.match(componentSource, /anchor: \[58, change != null \? 84 : 66\]/);
   assert.match(componentSource, /anchor: \[58, 66\], highlight: true/);
   assert.match(componentSource, /lines\.push\(\["em", "♥", "pin-mark favorite"\]\)/);
-  assert.match(componentSource, /lines\.push\(\["em", String\(pin\.highlight\.number\), "pin-mark compare"\]\)/);
+  // H-1: the number circle is now the compare control (a button), no longer a plain mark.
+  assert.doesNotMatch(componentSource, /"pin-mark compare"/);
+  assert.match(componentSource, /compare: pinCompareSpec\(pin\)/);
+});
+
+// ---- H-1: the compare control on a price pin ----
+
+function loadModule(file) {
+  const {outputFiles} = buildSync({entryPoints: [import.meta.dirname + "/" + file],
+    bundle: true, write: false, platform: "node", external: ["react"]});
+  const module = {exports: {}};
+  new Function("module", "require", outputFiles[0].text)(module, createRequire(import.meta.url));
+  return module.exports;
+}
+// markerContent builds the Naver marker html with the DOM; a tiny stand-in is enough to read it back.
+globalThis.document = {createElement: tag => ({tag, className: "", textContent: "", attrs: {}, children: [],
+  setAttribute(name, value) { this.attrs[name] = value; }, appendChild(child) { this.children.push(child); },
+  get outerHTML() {
+    const attrs = (this.className ? ` class="${this.className}"` : "") +
+      Object.entries(this.attrs).map(([name, value]) => ` ${name}="${value}"`).join("");
+    return `<${this.tag}${attrs}>${this.textContent}${this.children.map(child => child.outerHTML).join("")}</${this.tag}>`;
+  }})};
+const {describePin, markerContent, compareControl} = loadModule("DistrictMap.jsx");
+const plainPin = (id, groups) => ({complex_id: id, name: id + "단지", latitude: 37.54, longitude: 127.08, groups});
+const shown = {complex_id: "A", name: "파크리오", area_group: 85, marker_price_manwon: 275000, last_pyeong: 34,
+  last_contract_date: "2026-12-14", latitude: 37.5, longitude: 127.1};
+
+test("an ordinary pin gets a + control named after the pin's own group; before and after content differ", () => {
+  const pin = plainPin("A", [shown, {...shown, area_group: 60, last_pyeong: 25, marker_price_manwon: 200000, last_contract_date: "2026-01-02"}]);
+  const spec = pinCompareSpec(pin);
+  assert.equal(spec.row, shown);
+  assert.equal(spec.compared, false);
+  assert.equal(spec.label, "A단지 34평 비교에 담기");
+  const before = describePin(pin, null, null, {});
+  assert.deepEqual(compareControl(before.compare), {className: "pin-compare add", text: "+", label: "A단지 34평 비교에 담기"});
+  const html = markerContent(before);
+  assert.match(html, /<button[^>]*class="pin-compare add"[^>]*aria-label="A단지 34평 비교에 담기"[^>]*>\+<\/button>/);
+  // After it is compared the pin is the highlight pin: the number circle takes its place and removes.
+  const compared = {...pin, highlight: {favorite: false, number: 2}, group: shown};
+  const after = describePin(compared, null, null, {});
+  assert.deepEqual(compareControl(after.compare), {className: "pin-compare compared", text: "2", label: "A단지 비교에서 빼기"});
+  assert.notEqual(markerContent(after), html);
+  assert.match(markerContent(after), /class="pin-compare compared"[^>]*aria-label="A단지 비교에서 빼기"[^>]*>2<\/button>/);
+  assert.doesNotMatch(markerContent(after), /pin-mark compare/);
+});
+
+test("a favorite-only highlight pin offers + for its own group and keeps the favorite mark", () => {
+  const pin = {...plainPin("A", [shown]), group: shown, highlight: {favorite: true, number: null}};
+  assert.equal(pinCompareSpec(pin).compared, false);
+  assert.equal(pinCompareSpec(pin).row, shown);
+  assert.match(markerContent(describePin(pin, null, null, {})), /pin-mark favorite[^>]*>♥<\/em>[\s\S]*pin-compare add/);
+});
+
+test("cluster and district pins have no compare control and the pin size and anchors stay", () => {
+  assert.equal(pinCompareSpec({complex_id: "cluster:1", count: 3, ids: ["A", "B", "C"]}), null);
+  assert.equal(pinCompareSpec({complex_id: "district:광진구", district: {name: "광진구"}}), null);
+  assert.equal(pinCompareSpec(plainPin("Z", [{...shown, marker_price_manwon: null}])), null);
+  assert.doesNotMatch(markerContent(describePin({complex_id: "cluster:1", count: 3, ids: []}, null, null, {})), /pin-compare/);
+  assert.deepEqual(describePin(plainPin("A", [shown]), null, null, {}).anchor, [58, 66]);
+  assert.deepEqual(describePin({...plainPin("A", [shown]), group: shown, highlight: {favorite: false, number: 1}}, null, null, {}).anchor, [58, 66]);
+});
+
+test("pressing the compare control only changes the comparison; the pin itself still opens", () => {
+  const pin = {...plainPin("A", [shown])};
+  const calls = [];
+  const handlers = {onCompare: (row, remove) => calls.push(["compare", row.area_group, remove]), onOpen: () => calls.push(["open"])};
+  const onControl = {domEvent: {target: {closest: selector => selector === ".pin-compare" ? {} : null}}};
+  const onPin = {domEvent: {target: {closest: () => null}}};
+  markerClick(onControl, pin, handlers);
+  markerClick(onPin, pin, handlers);
+  markerClick(undefined, pin, handlers);
+  const comparedPin = {...pin, highlight: {favorite: false, number: 1}, group: shown};
+  markerClick(onControl, comparedPin, handlers);
+  assert.deepEqual(calls, [["compare", 85, false], ["open"], ["open"], ["compare", 85, true]]);
+});
+
+test("both maps wire the control: Naver checks the pressed element, the coordinate map draws two sibling buttons", () => {
+  assert.match(componentSource, /markerClick\(event, entry\.pin,/);
+  assert.match(componentSource, /className="pin-slot"/);
+  assert.match(componentSource, /props\.current\.onCompare\?\.\(compare\.row, compare\.compared\)/);
+  const app = readFileSync(new URL("./app.jsx", import.meta.url), "utf8");
+  assert.match(app, /onCompare=\{\(row, remove\) => remove \? removeCompared\(row\) : toggleCompared\(row\)\}/);
+  // The marker signature is built from the rendered content, so a state change redraws the marker.
+  assert.match(componentSource, /JSON\.stringify\(\[pin\.latitude, pin\.longitude, content, description\.title, zIndex\]\)/);
 });

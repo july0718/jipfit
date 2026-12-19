@@ -240,7 +240,6 @@ thead th { color:var(--muted); font-size:12px; }
 .price-pin.favorite.compared:not(.selected) { border-color:#d97706; background:#fff8ec; }
 .price-pin .pin-mark { position:absolute; top:-9px; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; font-style:normal; font-size:12px; font-weight:800; line-height:1; color:#fff; box-shadow:0 1px 3px #0003; }
 .price-pin .pin-mark.favorite { left:-8px; background:#d97706; }
-.price-pin .pin-mark.compare { right:-8px; background:#2563eb; }
 .price-pin.hovered { border:2px solid var(--accent); background:var(--accent-soft); }
 .price-pin.selected { background:var(--accent); border-color:var(--accent); color:#fff; }
 .cluster-pin, .district-pin { display:grid; place-items:center; width:80px; height:32px; padding:0; border-radius:16px; box-shadow:0 2px 5px #0005; white-space:nowrap; cursor:pointer; }
@@ -974,6 +973,7 @@ thead th { color:var(--muted); font-size:12px; }
     --sheet-safe:env(safe-area-inset-bottom, 0px);
     --sheet-summary-height:54px;
     --tray-height:64px;
+    --pill-height:44px;
     --sheet-bottom:0px;
     --sheet-height:min(72dvh,640px,calc(100% - 224px));
     flex-direction:row;
@@ -998,7 +998,7 @@ thead th { color:var(--muted); font-size:12px; }
   .app[data-tray="true"][data-sheet="summary"] .coordinate-map .map-zoom { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--tray-height) + 10px); }
   .app[data-sheet="full"] .coordinate-map .map-zoom { bottom:calc(var(--sheet-bottom) + var(--sheet-height) + 8px); }
   .app[data-tray="true"][data-sheet="summary"] .toast { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--tray-height) + 10px); }
-  .app[data-tray="false"][data-sheet="summary"] .toast { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 10px); }
+  .app[data-tray="false"][data-sheet="summary"] .toast { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--pill-height) + 10px); }
   .app[data-sheet="full"] .toast { bottom:calc(var(--sheet-bottom) + var(--sheet-height) + 10px); }
   .map-box > .map-status { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px); }
   .app[data-tray="true"][data-sheet="summary"] .map-box > .map-status { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--tray-height) + 8px); }
@@ -1150,6 +1150,7 @@ thead th { color:var(--muted); font-size:12px; }
   .app[data-sheet="full"] { --sheet-bottom:0px; }
   .app[data-sheet="full"] .side-panel:not(.closed) { top:8px; bottom:0; height:auto; }
   .app[data-sheet="full"] .compare-tray,
+  .app[data-sheet="full"] .compare-pill,
   .app[data-sheet="full"] .map-zoom,
   .app[data-sheet="full"] .map-layers,
   .app[data-sheet="full"] .map-filters,
@@ -1229,4 +1230,46 @@ thead th { color:var(--muted); font-size:12px; }
   .map-filter-arrow { width:44px; height:44px; }
   .dong-switch { top:60px; }
   .map-layers { top:60px; }
+}
+
+/* H-1: the compare control on a price pin (top-right, same place and size as the old number circle) */
+.price-pin .pin-compare { position:absolute; top:-9px; right:-8px; display:grid; place-items:center; width:22px; height:22px; padding:0; border:1.5px solid #2563eb; border-radius:50%; background:#fff; color:#2563eb; font:800 14px/1 inherit; font-style:normal; box-shadow:0 1px 3px #0003; cursor:pointer; }
+.price-pin .pin-compare.compared { background:#2563eb; color:#fff; font-size:12px; }
+.price-pin .pin-compare::before { content:""; position:absolute; top:-3px; right:-3px; bottom:-3px; left:-3px; }
+.price-pin .pin-compare.compared:hover { font-size:0; }
+.price-pin .pin-compare.compared:hover::after { content:"×"; font-size:15px; }
+@media (pointer:coarse) {
+  .price-pin .pin-compare::before { top:-3px; right:-3px; bottom:-11px; left:-11px; }
+}
+/* coordinate map: the pin and its compare control are two sibling buttons in one slot */
+.coordinate-map .pin-slot { position:absolute; width:116px; transform:translate(-50%,calc(-100% - 6px)); }
+.coordinate-map .pin-slot:has(.has-jeonse) { width:148px; }
+.coordinate-map .pin-slot > .price-pin { position:relative; width:100%; transform:none; }
+.coordinate-map .pin-slot > .price-pin.selected { transform:scale(1.06); transform-origin:50% calc(100% + 6px); }
+.coordinate-map .pin-slot > .pin-compare { position:absolute; top:-9px; right:-8px; z-index:7; display:grid; place-items:center; width:22px; height:22px; padding:0; border:1.5px solid #2563eb; border-radius:50%; background:#fff; color:#2563eb; font:800 14px/1 inherit; box-shadow:0 1px 3px #0003; }
+.coordinate-map .pin-slot > .pin-compare.compared { background:#2563eb; color:#fff; font-size:12px; }
+.coordinate-map .pin-slot > .pin-compare::before { content:""; position:absolute; top:-3px; right:-3px; bottom:-3px; left:-3px; }
+.coordinate-map .pin-slot > .pin-compare.compared:hover { font-size:0; }
+.coordinate-map .pin-slot > .pin-compare.compared:hover::after { content:"×"; font-size:15px; }
+@media (pointer:coarse) {
+  .coordinate-map .pin-slot > .pin-compare::before { top:-3px; right:-3px; bottom:-11px; left:-11px; }
+}
+
+/* H-2: the folded compare pill and the open bar's extra parts */
+.compare-pill { position:absolute; left:50%; bottom:calc(16px + env(safe-area-inset-bottom,0px)); transform:translateX(-50%); z-index:1000; display:flex; align-items:center; gap:6px; }
+.compare-pill-toggle { min-height:40px; padding:0 18px; border:1px solid var(--accent); border-radius:999px; background:var(--paper); color:var(--accent); font-weight:800; font-variant-numeric:tabular-nums; box-shadow:0 2px 10px #172f2b33; white-space:nowrap; }
+.compare-pill[data-empty="true"] .compare-pill-toggle { border-color:var(--line); color:var(--muted); background:#ffffffd9; }
+.compare-pill-open { min-height:40px; padding:0 16px; border-radius:999px; box-shadow:0 2px 10px #172f2b33; white-space:nowrap; }
+.compare-slot { flex:none; display:inline-grid; place-items:center; min-width:44px; height:36px; border:1.5px dashed #9bb0a7; border-radius:999px; color:var(--muted); font-size:16px; line-height:1; }
+.compare-tray-hint { flex:1 1 auto; min-width:0; margin:0; font-size:13px; }
+.compare-tray-fold { flex:none; min-width:44px; height:36px; min-height:36px; padding:0 8px; border:0; background:transparent; color:var(--muted); font-size:12px; font-weight:700; white-space:nowrap; }
+.compare-tray-fold:hover { background:var(--accent-soft); color:var(--ink); }
+@media (pointer:coarse) {
+  .compare-pill-toggle, .compare-pill-open, .compare-tray-fold { min-height:44px; height:44px; }
+}
+@media (max-width:959px) {
+  .compare-pill { bottom:calc(8px + var(--sheet-safe)); }
+  .app[data-tray="false"][data-sheet="summary"] .compare-pill { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px); }
+  .app[data-tray="false"][data-sheet="summary"] .coordinate-map .map-zoom { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--pill-height) + 10px); }
+  .app[data-tray="false"][data-sheet="summary"] .map-box > .map-status { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--pill-height) + 8px); }
 }

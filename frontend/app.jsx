@@ -160,6 +160,9 @@ function App() {
   const [showFacilities, setShowFacilities] = useState(false);
   const [compared, setCompared] = useState([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  // H-2: 접힌 알약 `비교 N/4` ↔ 펼친 비교 바. 처음 한 개를 담을 때 한 번만 자동으로 펼친다.
+  const [trayOpen, setTrayOpen] = useState(false);
+  const trayAutoOpened = useRef(false);
   const [performanceOpen, setPerformanceOpen] = useState(false);
   const [report, setReport] = useState(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -616,6 +619,12 @@ function App() {
     setNotice(row.name + " " + groupPyeongLabel(row) + "을 비교에 담았습니다.");
   }
 
+  useEffect(() => {
+    if (compared.length < 1 || trayAutoOpened.current) return;
+    trayAutoOpened.current = true;
+    setTrayOpen(true);
+  }, [compared.length]);
+
   const allRows = useMemo(() => Object.values(rows).flat(), [rows]);
   const highlights = useMemo(() => withJeonse(highlightPins(allRows, account.profile.favorites, compared), visibleMatches)
     .filter(pin => inDong(pin.complex_id, dongLock) || pin.complex_id === selection?.complexId),
@@ -747,7 +756,7 @@ function App() {
         </button>
       </div>
     </header>
-    <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={compared.length > 0 ? "true" : "false"} data-rail={railOpen ? "open" : "closed"} data-dong={dongShown ? "on" : "off"}>
+    <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={trayOpen ? "true" : "false"} data-rail={railOpen ? "open" : "closed"} data-dong={dongShown ? "on" : "off"}>
     <SideRail expanded={railOpen} overlay={narrow || !roomy} current={railCurrent({mode, performanceOpen, view: panel.view})}
       onSelect={railSelect} onClose={closeRail}/>
     {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
@@ -819,7 +828,7 @@ function App() {
     <main className="map-area">
       <DistrictMap complexes={visibleMap} districts={districts} districtCounts={jeonseEnabled ? undefined : districtCounts}
         selectedId={selection?.complexId} hoveredId={hovered} showBadges={showBadges} horizon={horizon}
-        highlights={highlights}
+        highlights={highlights} onCompare={(row, remove) => remove ? removeCompared(row) : toggleCompared(row)}
         explanation={showFacilities && panel.view === "detail" ? forecastState.data?.explanation : undefined}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectFromPin} onViewport={onViewport} onReady={onMapReady}/>
@@ -831,8 +840,8 @@ function App() {
         facilitiesAvailable={Boolean(panel.view === "detail" && selectedComplex &&
           (selectedComplex.facilities || forecastState.data?.explanation))}
         showFacilities={showFacilities} setShowFacilities={setShowFacilities}/>
-      {compared.length > 0 && <CompareTray items={compared} remove={removeCompared}
-        clear={() => setCompared([])} open={openCompare} months={horizon}/>}
+      <CompareTray items={compared} remove={removeCompared} expanded={trayOpen} onToggle={() => setTrayOpen(open => !open)}
+        clear={() => setCompared([])} open={openCompare} months={horizon}/>
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}
