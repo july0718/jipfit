@@ -1,6 +1,6 @@
 """/api/complexes needs a district and keeps each district's answer for a few minutes (no database)."""
 from contextlib import contextmanager
-from threading import Barrier, Thread
+from threading import Barrier, Event, Thread
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -93,6 +93,68 @@ class ListComplexesTests(unittest.TestCase):
                 thread.join()
         self.assertEqual(loader.call_count, 1)
         self.assertEqual(len(answers), workers)
+
+    def stopping(self, passes=1):
+        """An Event whose long wait, the one between two passes, stops the loop after this many passes."""
+        stop, waits = Event(), []
+
+        def wait(seconds):
+            if seconds > 1:
+                waits.append(seconds)
+                if len(waits) == passes:
+                    stop.set()
+            return stop.is_set()
+        stop.wait = wait
+        stop.long_waits = waits
+        return stop
+
+    def test_the_background_pass_prepares_every_district_before_a_visitor_asks(self):
+        with self.database() as (loader, _):
+            stop = self.stopping()
+            main.keep_lists_ready(stop)
+            self.assertEqual(loader.call_count, len(main.DISTRICTS))
+            for district in main.DISTRICTS.values():
+                main.list_complexes(include_sort=True, district=district)
+        self.assertEqual(loader.call_count, len(main.DISTRICTS))
+        self.assertLess(stop.long_waits[0], main.LIST_CACHE_SECONDS)
+
+    def test_the_next_pass_replaces_the_lists(self):
+        with self.database() as (loader, _):
+            main.keep_lists_ready(self.stopping(passes=2))
+        self.assertEqual(loader.call_count, 2 * len(main.DISTRICTS))
+
+    def test_a_request_is_answered_while_its_list_is_computed_again(self):
+        with self.database() as (loader, _):
+            old = main.list_complexes(include_sort=True, district="광진구")
+            answers = []
+
+            def slow(db, *, district, **_kwargs):
+                if district == "광진구":
+                    reader = Thread(target=lambda: answers.append(
+                        main.list_complexes(include_sort=True, district=district)), daemon=True)
+                    reader.start()
+                    reader.join(5)
+                return [{"complex_id": "new"}]
+            loader.side_effect = slow
+            main.keep_lists_ready(self.stopping())
+            self.assertEqual(answers, [old])
+            self.assertNotEqual(main.list_complexes(include_sort=True, district="광진구"), old)
+
+    def test_a_failed_district_keeps_the_old_list_and_the_others_go_on(self):
+        with self.database() as (loader, _):
+            main.list_complexes(include_sort=True, district="광진구")
+            kept = main._list_cache["광진구", True]
+
+            def flaky(db, *, district, **_kwargs):
+                if district == "광진구":
+                    raise RuntimeError("boom")
+                return []
+            loader.side_effect = flaky
+            with self.assertLogs("main", "WARNING") as logs:
+                main.keep_lists_ready(self.stopping())
+        self.assertEqual(len(logs.output), 1)
+        self.assertIs(main._list_cache["광진구", True], kept)
+        self.assertEqual(len(main._list_cache), len(main.DISTRICTS))
 
 
 if __name__ == "__main__":
