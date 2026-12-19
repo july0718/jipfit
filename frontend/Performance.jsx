@@ -9,7 +9,7 @@ const METRICS = [
   ["scored", "채점 표본", formatCount],
   ["mae_pp", "MAE", formatPp],
   ["bias_pp", "Bias", formatPp],
-  ["direction_pct", "방향 적중률", formatPercent]
+  ["direction_pct", "방향 일치율", formatPercent]
 ];
 const SUMMARY = [...METRICS, ["coverage_pct", "채점 가능 비율", formatPercent],
   ["interval80_coverage_pct", "80% 구간 포함률", value => value == null ? "자료 부족" : formatPercent(value)],
@@ -124,7 +124,7 @@ function Definitions({ indexed }) {
   return <details className="performance-terms"><summary>정의</summary><dl>
     <dt>MAE</dt><dd>예측 상승률과 실제 상승률의 차이(절댓값)의 평균입니다. 작을수록 정확합니다.</dd>
     <dt>Bias</dt><dd>예측 상승률 − 실제 상승률의 평균입니다. 음수는 실제보다 낮게 예측했다는 뜻입니다.</dd>
-    <dt>방향 적중률</dt><dd>예측과 실제의 상승·하락 방향이 같은 비율입니다.</dd>
+    <dt>방향 일치율</dt><dd>예측과 실제의 상승·하락 방향이 같은 비율입니다.</dd>
     <dt>채점 가능 비율</dt><dd>예측 대상 중 결과 기간에 거래가 있어 채점한 비율입니다.</dd>
     <dt>80% 구간 포함률</dt><dd>예측 당시의 하한·상한과 실현값이 모두 확인된 표본(구간 N) 중 실현값이 양 끝을 포함한 구간 안에 든 비율입니다.</dd>
     <dt>비교: 가격 그대로</dt><dd>가격이 변하지 않는다(상승률 0%)고 본 단순 기준의 오차입니다.</dd>

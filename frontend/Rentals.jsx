@@ -103,7 +103,7 @@ function DepositCheck({type, report, sale = {}, scenario = {}, setScenario}) {
         {" "}{forecast ? "예측은 1년까지만" : "보증금과 하락 가정만"} 표시합니다.</li>}
       <li>하락 가정은 AI 예측이 아니라 직접 고른 계산입니다. 전용 {area}의 최근 {report.months}개월 매매 중앙값 {koreanAmount(result.sale)}({type.sale.n}건)에서 시작합니다.</li>
       {shared && <li>그래프의 실거래와 예측은 {groupLabel || "같은 평형"} 묶음 기준이라 전용 {area}만의 매매 중앙값과 다를 수 있습니다.</li>}
-      {range && <li>24개월 범위는 참고용이며 과거 실측 포함률은 약 {Math.round(range.coverage_pct)}%입니다.</li>}
+      {range && <li>24개월 참고 범위의 과거 검증 포함률은 약 {Math.round(range.coverage_pct)}%입니다.</li>}
       <li>등기부에 먼저 잡힌 대출과 경매 비용은 빠져 있어 실제 위험은 더 클 수 있습니다.</li>
     </ul>
   </div>;
