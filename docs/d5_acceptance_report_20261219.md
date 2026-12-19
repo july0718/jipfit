@@ -1,12 +1,16 @@
 # 전세 AI 2차 PR · D5 인수 시험
 
-2026-12-19 · 로컬 `feat/jeonse-ai-pr2` · 최종 검토용
+2026-12-19 · 로컬 `feat/jeonse-ai-pr2` · **격리 기능 시험 PASS · 운영 승인 보류**
+
+전수 시험 도중 다른 작업으로 커밋 aeb9156·037a38a, 원격 추적 브랜치 동기화, PR #39 병합 및 main 전환이 기록됐다. 이 세션은 커밋·푸시·병합을 실행하지 않았다. 037a38a와 main의 e9ca8cb는 동일한 Git 트리다. 기존 main을 그대로 두고 별도 작업 트리 `jipfit-wt-d5-review`에서 SQL 보완과 이 최종 보고서만 미커밋 상태로 남겼다. 병합본에는 이 두 보완이 없다. 외부 CI·배포 상태는 확인하지 않았다.
 
 ## 검증 결과
 
 | 항목 | 확인 내용 | 판정 |
 |---|---|---|
-| 백엔드 | 전수 실행 중 | 대기 |
+| 백엔드 | 고유 980건 통과. 최초 976건 중 971건 통과, 선택 의존성으로 빠진 LSTM 5건을 로컬 torch 2.15.0 환경에서 통과. 실행 중 추가한 4건도 통과 | PASS |
+| 개발 도구 | 23건 통과. 기본 실행 20건, 별도 설정 3건은 격리 DSN·번들로 실행. 처음 발견한 원장 스키마 불일치를 수정한 후 3건 모두 통과 | PASS |
+| 매매 기준선 | short_baseline.py의 predict 6건과 performance 2건 일치 | PASS |
 | 최종 보완분 재검증 | 신규 PG18에 SQL 2회 적용. 수집·기존 전월세 43건과 전세 서비스 40건 모두 통과. 전체 건수와 중복 합산하지 않음 | PASS |
 | 프론트 | 기존 121건과 신규 16건 전부 통과. esbuild 0.25.12로 제품 진입점 번들·압축 성공 | PASS |
 | 지도 | 마커 병합·선택·확대, 구 중심, 로드 범위, 단지 그룹 6개 검사 | PASS |
@@ -41,7 +45,7 @@ Chrome은 로컬 테스트 서버에서 번들을 제공받았다. 외부 지도
 
 ### 파일 목록
 
-제품 저장소 55개 경로(보고서 포함). 루트 계획·아키텍처 문서와 D5-PR2 시험 자료는 저장소 밖에 둔다.
+제품 저장소 55개 경로(보고서 포함). 외부 작업에서 추가로 변경된 `.github/scripts/backend_tests.py`와 `.github/workflows/feature19-checks.yml`은 이 목록에서 제외했다. 루트 계획·아키텍처 문서와 D5-PR2 시험 자료는 저장소 밖에 둔다. `jeonse-stage*`, 테스트 DB, 로그, 스크린샷은 제품 변경에 포함하지 않았다.
 
 - `./` · `.gitattributes`, `compose.yaml`
 - `backend/` · `Dockerfile`, `main.py`, `refresh.py`, `rent_trades.py`, `rental_api.py`, `rental_ingest.py`, `rental_update.py`, `test_rental_update.py`
@@ -51,9 +55,19 @@ Chrome은 로컬 테스트 서버에서 번들을 제공받았다. 외부 지도
 - `docs/` · `d5_acceptance_report_20261219.md`
 - `frontend/` · `ComplexDetail.jsx`, `Dockerfile`, `LongTerm.jsx`, `Personal.jsx`, `Rentals.jsx`, `_worker.js`, `app.jsx`, `nginx.conf`, `personal.test.mjs`, `rentalActivity.test.mjs`, `rentals.mjs`, `style.css`, `worker.test.mjs`
 
+## 최종 변경과 재검증 범위
+
+기본 테이블과 원장이 같은 스키마에 생성되도록 `zz_rental_activity.sql`에서 public 고정을 제거했다. 기본 public 환경에서 Chrome을 실행했고, 마지막 SQL 변경 후 빈 PG18과 임시 스키마로 관련 시험을 재실행했다. 전체 시험과 Chrome을 마지막 변경 후 다시 전부 실행하지는 않았다. 운영 적용 시 쓰기 권한이 통제된 public을 대상으로 지정한다.
+
+검토 트리의 미커밋 차이는 공백 검사에 통과했다. 기존 병합 차이에서 동결 JSON 두 파일의 CRLF가 공백으로 표시된다. 해시 유지를 위해 그대로 두었고 CR을 줄 끝으로 처리한 검사와 체크아웃 후 SHA-256 검증에 통과했다.
+
+로컬 증빙은 `D5-PR2/`의 backend.log, scope_ai.log, scope_db.log, torch.log, tools.log, tools_extra.log, baseline.log, front.log, refresh.json, internal.json, results/e2e.json 및 화면 18장이다.
+
+검증 종료 후 격리 포트 5개의 리스너와 D5 Chrome 잔여 프로세스는 각각 0건이었다. 격리 PG 데이터 경로의 postmaster.pid도 남지 않았다. 이 세션에서 운영 DB 접근, 운영 Docker 빌드·재시작, 배포, 환경 파일·키 출력은 수행하지 않았다. `ENABLE_JP8_PUBLIC=false`, `JIPFIT_JEONSE_PERSONAL_ACTIVITY=false`를 유지했다.
+
 ## 운영 전 수동 승인
 
-- [ ] 기존 로컬 선행 커밋과 PR 차이를 구분해 검토하고 커밋·푸시 승인을 받는다.
+- [ ] PR #39와 외부 CI·배포 이력을 확인하고 남은 SQL·보고서 변경의 커밋·푸시 승인을 받는다.
 - [ ] 운영 DB 백업과 복구 절차를 확인하고 별도 승인 후 기본 테이블, zz_rental_activity.sql, jeonse_shadow.sql을 적용한다. 원문 판본 완전성·정밀 면적·중복과 첫 수집 한도를 점검한다.
 - [ ] Docker 빌드·재시작과 배포를 별도 승인받고 Linux의 libgomp1·LightGBM 4.6.0, 동결 해시, 단건·배치 응답, 실제 프록시 차단과 지도 표시를 재확인한다.
 - [ ] 두 공개 확장 플래그는 false로 유지한다. 개인화 활동 배지는 별도 승인, JP8은 공시 시차를 반영한 연속 12개월 전향 검증 및 수동 승인 이후에만 공개를 검토한다. 내부 발행은 별도 권한과 실행 일정을 확인한다.
