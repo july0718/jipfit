@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import logging
 import os
 import threading
 import time
@@ -44,7 +45,11 @@ async def lifespan(app):
     app.state.explain_baseline = load_explain_baseline(app.state.model)
     activity_api.startup(app)
     activity_api.warmup(app)
+    stop = threading.Event()
+    if LIST_CACHE_SECONDS > 0:
+        threading.Thread(target=keep_lists_ready, args=(stop,), name="list-refresh", daemon=True).start()
     yield
+    stop.set()
 
 
 app = FastAPI(title="집핏 예측 API", lifespan=lifespan)
@@ -127,6 +132,23 @@ def _fresh_rows(key):
 def _load_rows(district, include_sort):
     with connect() as db:
         return load_home_rows(db, district=district, include_sort=include_sort, model=app.state.model)
+
+
+def keep_lists_ready(stop):
+    """Computes every district's list ahead of the visitors and again before it expires.
+
+    The lock is not taken: a request keeps getting the list it has while the next one is computed. A district
+    that fails is left to expire, and the next request for it computes and reports the error as before."""
+    while not stop.is_set():
+        for district in DISTRICTS.values():
+            try:
+                rows = _load_rows(district, True)
+                _list_cache[district, True] = (time.monotonic(), rows)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("List refresh failed: %s (%s)", district, type(exc).__name__)
+            if stop.wait(0.1):      # Leaves room for the visitors' own requests.
+                return
+        stop.wait(LIST_CACHE_SECONDS * 0.7)
 
 
 @app.get("/api/complexes")

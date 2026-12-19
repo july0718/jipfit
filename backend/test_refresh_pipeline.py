@@ -1659,7 +1659,7 @@ class RefreshPipelineTests(unittest.TestCase):
                  "latitude": 37.5, "longitude": 127.0, "area_group": g, "representative_area": g - 0.5,
                  "predictable": True, "demolition_confirmed": False} for g in (60, 85)]),
             ("SELECT complex_id, count(*)", []),
-            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
+            ("SELECT t.complex_id, t.area_group, t.price_manwon", []),
             ("SELECT m.* FROM model_inputs", [{"complex_id": cid, "area_group": 60, "log_current": 9.0},
                                               {"complex_id": cid, "area_group": 85, "log_current": 9.0}]),
         ])
@@ -1698,7 +1698,7 @@ class RefreshPipelineTests(unittest.TestCase):
                  "latitude": 37.5, "longitude": 127.0, "area_group": g, "representative_area": g - 0.5,
                  "predictable": True, "demolition_confirmed": False} for g in (60, 85)]),
             ("SELECT complex_id, count(*)", []),
-            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
+            ("SELECT t.complex_id, t.area_group, t.price_manwon", []),
             ("SELECT m.* FROM model_inputs", [
                 {"complex_id": cid, "area_group": 60, "log_current": 9.0, "extra": {"households": 100.0}},
                 {"complex_id": cid, "area_group": 85, "log_current": 9.0, "extra": {"households": None}}]),
@@ -1719,7 +1719,7 @@ class RefreshPipelineTests(unittest.TestCase):
         db = ScriptedDB([
             ("SELECT c.complex_id,", [{**base, "area_group": 85}, {**base, "area_group": 100}]),
             ("SELECT complex_id, count(*)", []),
-            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", [
+            ("SELECT t.complex_id, t.area_group, t.price_manwon", [
                 {"complex_id": cid, "area_group": g, "price_manwon": 100000, "contract_date": None,
                  "area": 84.9, "supply_area": 97.48} for g in (85, 100)]),
             ("SELECT t.complex_id, t.area_group, min(u.supply_area)", [
@@ -1748,7 +1748,7 @@ class RefreshPipelineTests(unittest.TestCase):
                  "latitude": 37.5, "longitude": 127.0, "area_group": 85, "representative_area": 84.9,
                  "predictable": True, "demolition_confirmed": False}]),
             ("SELECT complex_id, count(*)", []),
-            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", []),
+            ("SELECT t.complex_id, t.area_group, t.price_manwon", []),
             ("SELECT m.* FROM model_inputs", [row]),
         ])
         with mock.patch.dict(os.environ, {"JIPFIT_INDEXED_REFERENCE": "1"}),              mock.patch.object(complex_list, "predict_growth", return_value=rates):
@@ -3738,7 +3738,7 @@ class RefreshDesignAcceptanceTests(unittest.TestCase):
                 },
             ]),
             ("SELECT complex_id, count(*)", [{"complex_id": cid_a, "trade_count": 12, "last_trade": date(2026, 10, 10)}]),
-            ("SELECT DISTINCT ON (t.complex_id, t.area_group)", [{"complex_id": cid_a, "area_group": 85, "price_manwon": 120000,
+            ("SELECT t.complex_id, t.area_group, t.price_manwon", [{"complex_id": cid_a, "area_group": 85, "price_manwon": 120000,
                                                              "contract_date": date(2026, 10, 10), "area": 84.97}]),
             ("SELECT m.* FROM model_inputs", []),
         ])

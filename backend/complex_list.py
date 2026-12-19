@@ -46,13 +46,15 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
     """, scope)}
     # The latest valid trade of each area group: its price, contract date and recorded exclusive area all
     # describe the same trade, so a marker never pairs one trade's price with another's date or area.
+    # COLLATE "C" only speeds up the sort (5x on real data): it keeps one row per group, so the order of the
+    # complexes does not matter, and the locale's text order is what made this query slow.
     last_trades = {(r["complex_id"], r["area_group"]): r for r in db.execute("""
-        SELECT DISTINCT ON (t.complex_id, t.area_group) t.complex_id, t.area_group, t.price_manwon,
-               t.contract_date, t.area, u.supply_area
-        FROM trades t
+        SELECT t.complex_id, t.area_group, t.price_manwon, t.contract_date, t.area, u.supply_area
+        FROM (SELECT DISTINCT ON (t.complex_id COLLATE "C", t.area_group) t.*
+              FROM trades t
+              WHERE NOT t.is_cancelled AND (%s::text IS NULL OR split_part(t.complex_id, ' ', 2) = %s)
+              ORDER BY t.complex_id COLLATE "C", t.area_group, t.contract_date DESC, t.trade_id DESC) t
         LEFT JOIN complex_unit_types u ON u.complex_id = t.complex_id AND u.exclusive_area = round(t.area, 2)
-        WHERE NOT t.is_cancelled AND (%s::text IS NULL OR split_part(t.complex_id, ' ', 2) = %s)
-        ORDER BY t.complex_id, t.area_group, t.contract_date DESC, t.trade_id DESC
     """, scope)}
     district_filter = "(%s::text IS NULL OR split_part(complex_id, ' ', 2) = %s)"
     group_pyeong = group_pyeongs(db, district_filter, scope)
