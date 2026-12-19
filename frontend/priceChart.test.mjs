@@ -160,10 +160,10 @@ test("monthly-median extremes, the forecast label and the historical gap rule ar
   const historyOnly = render(ForecastTimeline, {rows, forecast: null, months: 6});
   assert.match(historyOnly, />월 중앙값 최고 12억<\/text>/);
   assert.match(historyOnly, />월 중앙값 최저 10억<\/text>/);
-  assert.equal(count(historyOnly, /stroke="#4b635e" stroke-width="1.6"/g), 1);
+  assert.equal(count(historyOnly, /stroke="#5B6673" stroke-width="1.6"/g), 1);
   const withForecast = render(ForecastTimeline, {rows, forecast: data, months: 6});
   assert.match(withForecast, /class="forecast-end-label"[^>]*>예측<\/text>/);
-  assert.match(withForecast, /stroke="#087e74" stroke-width="2.2" stroke-dasharray="5 4"/);
+  assert.match(withForecast, /stroke="#047857" stroke-width="2.2" stroke-dasharray="5 4"/);
   assert.match(withForecast, /class="chart-basis">실거래: 국토교통부 실거래가 월 중앙값 · 예측 기준 2024-12<\/p>/);
 });
 

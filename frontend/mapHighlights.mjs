@@ -117,3 +117,49 @@ export function markerClick(event, pin, {onCompare, onOpen}) {
   }
   onOpen();
 }
+
+// ---- H: the house-shaped outline behind a price pin ----
+// One soft outline (roof, walls and a small tail) drawn as a background picture, so the pin box, its size and the
+// anchor stay as they were: the roof peak stands 14px above the box and the tail is 6px below it.
+export const PIN_ROOF_COLOR = "#047857";
+export const PIN_SELECTED_COLOR = "#F97316";
+export const PIN_ROOF_BAND = 35; // the green part reaches this far down from the peak (21px of it inside the box)
+export const PIN_PEAK = 14;
+export const PIN_TAIL = 6;
+
+export const pinWidth = jeonse => jeonse ? 148 : 116;
+export const pinHeight = ({badge = false, jeonse = false} = {}) => 60 + (badge ? 18 : 0) + (jeonse ? 20 : 0);
+
+const num = value => String(Math.round(value * 100) / 100);
+
+// The outline of a pin `width` wide with a box `height` tall; the corners keep the same radii at every size.
+export function pinOutline(width, height) {
+  const mid = width / 2, bottom = PIN_PEAK + height, tip = bottom + PIN_TAIL, elbow = bottom + PIN_TAIL * 0.75;
+  return [
+    `M${num(mid - 6.5)} 2.2Q${num(mid)} .2 ${num(mid + 6.5)} 2.2L${num(width - 6)} 14.6Q${width} 16.4 ${width} 22.5`,
+    `V${num(bottom - 9)}Q${width} ${num(bottom)} ${num(width - 9)} ${num(bottom)}H${num(mid + 7)}`,
+    `L${num(mid + 2)} ${num(elbow)}Q${num(mid)} ${num(tip)} ${num(mid - 2)} ${num(elbow)}L${num(mid - 7)} ${num(bottom)}`,
+    `H9Q0 ${num(bottom)} 0 ${num(bottom - 9)}V22.5Q0 16.4 6 14.6Z`
+  ].join("");
+}
+
+// The green roof: the outline down to PIN_ROOF_BAND, closed with a straight line.
+export function pinRoof(width) {
+  const mid = width / 2;
+  return `M0 ${PIN_ROOF_BAND}V22.5Q0 16.4 6 14.6L${num(mid - 6.5)} 2.2Q${num(mid)} .2 ${num(mid + 6.5)} 2.2L${num(width - 6)} 14.6` +
+    `Q${width} 16.4 ${width} 22.5V${PIN_ROOF_BAND}Z`;
+}
+
+// state: {selected, hovered}. Selected turns the roof and the outline orange and wins over every other state;
+// hovered thickens the outline to 2px. The wall is white.
+export function pinShape({jeonse = false, badge = false, selected = false, hovered = false} = {}) {
+  const width = pinWidth(jeonse), height = pinHeight({badge, jeonse});
+  const color = selected ? PIN_SELECTED_COLOR : PIN_ROOF_COLOR;
+  const strokeWidth = hovered ? 2 : 1.2;
+  const full = height + PIN_PEAK + PIN_TAIL;
+  const outline = pinOutline(width, height);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${full}" viewBox="0 0 ${width} ${full}">` +
+    `<path d="${outline}" fill="#fff"/><path d="${pinRoof(width)}" fill="${color}"/>` +
+    `<path d="${outline}" fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linejoin="round"/></svg>`;
+  return {width, height, full, src: "data:image/svg+xml," + encodeURIComponent(svg)};
+}

@@ -98,12 +98,12 @@ export function RadarChart({ columns, today = new Date(), focus = null, setFocus
   return <div className="radar-block">
     <div className="radar-figure">
       <svg viewBox="0 0 320 240" role="img" aria-label="다섯 가지 입지 항목을 정해진 0~10 기준으로 환산한 오각형">
-        {[2.5, 5, 7.5, 10].map(level => <polygon key={level} points={ring(level)} fill="none" stroke="#d5dfdd"/>)}
+        {[2.5, 5, 7.5, 10].map(level => <polygon key={level} points={ring(level)} fill="none" className="radar-ring"/>)}
         {RADAR_AXES.map((axis, i) => {
           const [x, y] = radarPoint(i, count, 10, cx, cy, RADAR_RADIUS);
           const [dx, dy, anchor] = RADAR_LABEL_SPOT[i];
-          return <g key={axis.key}><line x1={cx} y1={cy} x2={x.toFixed(1)} y2={y.toFixed(1)} stroke="#d5dfdd"/>
-            <text x={(x + dx).toFixed(1)} y={(y + dy).toFixed(1)} textAnchor={anchor} fontSize="12" fill="#172f2b">{axis.label}</text></g>;
+          return <g key={axis.key}><line x1={cx} y1={cy} x2={x.toFixed(1)} y2={y.toFixed(1)} className="radar-ring"/>
+            <text x={(x + dx).toFixed(1)} y={(y + dy).toFixed(1)} textAnchor={anchor} fontSize="12" className="radar-axis-label">{axis.label}</text></g>;
         })}
         {columns.map((column, i) => {
           const rows = values[i];
@@ -145,7 +145,9 @@ export function RadarChart({ columns, today = new Date(), focus = null, setFocus
   </div>;
 }
 
-const POSITION_WIDTH = 360, POSITION_LEFT = 14, POSITION_RIGHT = 270;
+// The plot spans 3%~77% of the figure's width, so the drawing follows the column width while the marks and
+// the text keep their own pixel size. The change text sits to the right of the right-most mark.
+const POSITION_FROM = 3, POSITION_TO = 77;
 export function positionValues(column, months) {
   if (columnState(column) !== "ready") return null;
   const {data} = column;
@@ -162,31 +164,32 @@ export function PricePositions({ columns, months, focus = null }) {
   const [low, high] = known.length ? [Math.min(...known), Math.max(...known)] : [0, 1];
   const pad = high === low ? Math.max(low * 0.05, 1) : (high - low) * 0.06;
   const [from, to] = [low - pad, high + pad];
-  const x = value => POSITION_LEFT + (value - from) / (to - from) * (POSITION_RIGHT - POSITION_LEFT);
+  const at = value => (POSITION_FROM + (value - from) / (to - from) * (POSITION_TO - POSITION_FROM)).toFixed(2) + "%";
   const ticks = [low, (low + high) / 2, high];
   return <div className="price-positions">
     <p className="position-key" aria-label="기호 설명"><span><i className="key-dot" aria-hidden="true"/> {TRADE_LABEL}</span>
       <span><i className="key-ring" aria-hidden="true"/> {BASE_LABEL}</span>
       <span><i className="key-diamond" aria-hidden="true"/> {horizonLabel(months)} 후 예측가</span></p>
     {known.length > 0 && <div className="position-row position-axis" aria-hidden="true"><span/>
-      <svg viewBox={`0 0 ${POSITION_WIDTH} 18`}>{ticks.map((value, i) =>
-        <text key={i} x={x(value)} y="12" textAnchor="middle" fontSize="11" fill="#51645e">{formatEok(value)}</text>)}</svg></div>}
+      <svg height="18">{ticks.map((value, i) =>
+        <text key={i} x={at(value)} y="12" textAnchor="middle" fontSize="11" className="position-tick">{formatEok(value)}</text>)}</svg></div>}
     <ul>{columns.map((column, i) => {
       const row = rows[i], color = seriesColor(i);
       const has = row && (row.latest != null || row.base != null || row.predicted != null);
-      const right = has ? Math.max(...[row.latest, row.base, row.predicted].filter(v => v != null).map(x)) : 0;
+      const right = has ? Math.max(...[row.latest, row.base, row.predicted].filter(v => v != null)) : 0;
       return <li key={column.item.complex_id} className={"position-row" + (focus != null && focus !== i ? " dim" : "")}>
         <span className="position-name">{seriesName(column, i)}</span>
         {!row ? <small>{stateText(column)}</small> : !has ? <small>거래·예측 자료 없음</small> : <>
-          <svg viewBox={`0 0 ${POSITION_WIDTH} 30`} role="img" aria-label={[row.latest != null && TRADE_LABEL + " " + formatEok(row.latest),
+          <svg height="30" role="img" aria-label={[row.latest != null && TRADE_LABEL + " " + formatEok(row.latest),
             row.base != null && BASE_LABEL + " " + formatEok(row.base),
             row.predicted != null && horizonLabel(months) + " 후 예측가 " + formatEok(row.predicted)].filter(Boolean).join(", ")}>
             {row.base != null && row.predicted != null &&
-              <line x1={x(row.base)} x2={x(row.predicted)} y1="15" y2="15" stroke={color} strokeWidth="2"/>}
-            {row.base != null && <circle cx={x(row.base)} cy="15" r="5" fill="#fff" stroke={color} strokeWidth="2"/>}
-            {row.predicted != null && <path d={`M${x(row.predicted)} 9L${x(row.predicted) + 6} 15L${x(row.predicted)} 21L${x(row.predicted) - 6} 15Z`} fill={color}/>}
-            {row.latest != null && <circle cx={x(row.latest)} cy="15" r="5" fill={color}/>}
-            {row.predicted != null && row.base != null && <text x={right + 10} y="19" fontSize="12" fontWeight="700" fill="#172f2b">{formatChange(row.change)}</text>}
+              <line x1={at(row.base)} x2={at(row.predicted)} y1="15" y2="15" stroke={color} strokeWidth="2"/>}
+            {row.base != null && <circle cx={at(row.base)} cy="15" r="5" fill="#fff" stroke={color} strokeWidth="2"/>}
+            {row.predicted != null && <svg x={at(row.predicted)} y="0" overflow="visible">
+              <path d="M0 9L6 15L0 21L-6 15Z" fill={color}/></svg>}
+            {row.latest != null && <circle cx={at(row.latest)} cy="15" r="5" fill={color}/>}
+            {row.predicted != null && row.base != null && <text x={at(right)} dx="12" y="19" fontSize="12" fontWeight="700" className="position-change">{formatChange(row.change)}</text>}
           </svg>
           {row.predicted == null && <small className="position-none">이 기간의 예측 없음</small>}</>}
       </li>;
@@ -213,7 +216,7 @@ export function PriceDistribution({ columns, today = new Date() }) {
           <ol>{distribution.bins.map((bin, b) => <li key={b}>
             <span className="dist-bin">{binLabel(bin)}</span>
             <span className="dist-bar"><i style={{width: (series.peak ? series.counts[b] / series.peak * 100 : 0) + "%", background: color}}/></span>
-            <span className="dist-count">{series.counts[b]}건</span>
+            <span className={"dist-count" + (series.counts[b] ? "" : " none")}>{series.counts[b] ? series.counts[b] + "건" : "–"}</span>
             <b className="dist-peak">{series.peak > 0 && series.counts[b] === series.peak ? "최다" : ""}</b></li>)}</ol></>}
       </div>;
     })}</div>

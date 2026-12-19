@@ -139,12 +139,11 @@ export function FilterBar({ filters, setFilters, onOpen, compact = false }) {
       chipRefs.current[openKey]?.focus();
       setOpenKey(null);
     };
-    document.addEventListener("mousedown", outside);
-    document.addEventListener("touchstart", outside);
+    // Capture phase: the Naver map stops mouse events from reaching the document in the bubbling phase.
+    document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("mousedown", outside);
-      document.removeEventListener("touchstart", outside);
+      document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape);
     };
   }, [openKey]);

@@ -4,7 +4,7 @@ import { DEFAULT_SORT, HORIZONS, activeHorizons, districtRows, formatCount, form
   hasLiveResults, liveStatus, nextSort, PERFORMANCE_SUMMARY_NOTE, readReport, sortRows, summaryRows, trendChart,
   trendTable, intervalValues, priceRows } from "./performance.mjs";
 
-const COLORS = {3: "#087e74", 6: "#994b19", 12: "#5952a4"};
+const COLORS = {3: "#047857", 6: "#994b19", 12: "#5952a4"};
 const METRICS = [
   ["scored", "채점 표본", formatCount],
   ["mae_pp", "MAE", formatPp],
@@ -65,7 +65,7 @@ function Trend({ trend }) {
     <figcaption>기준월별 MAE (%p) · 기준월 {period(trend)}</figcaption>
     <svg viewBox={"0 0 " + chart.width + " " + chart.height} role="img" aria-label="기준월별 3·6·12개월 예측의 MAE 추세">
       {chart.yTicks.map(tick => <g key={tick.value}>
-        <line x1={chart.left} x2={chart.width - chart.right} y1={tick.y} y2={tick.y} stroke="#d5dfdd"/>
+        <line x1={chart.left} x2={chart.width - chart.right} y1={tick.y} y2={tick.y} stroke="#E5E8EB"/>
         <text x={chart.left - 6} y={tick.y + 4} textAnchor="end">{tick.value}</text>
       </g>)}
       {chart.xTicks.map(tick =>

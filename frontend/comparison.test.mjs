@@ -19,7 +19,7 @@ const stubCharts = {
         'import React from "react";',
         'export const ComparisonChart = ({columns}) => React.createElement("figure", {"data-chart": "comparison", "data-columns": columns.length});',
         'export const ForecastTimeline = () => null;',
-        'export const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];',
+        'export const colors = ["#047857", "#994b19", "#5952a4", "#9c3457"];',
         'export const ComparisonPoint = ({x, y, r}) => React.createElement("circle", {cx: x, cy: y, r});'
       ].join("\n"),
       loader: "js", resolveDir: import.meta.dirname
@@ -144,7 +144,7 @@ test("cards are numbered like the map, in the compared order, and carry the trad
   const html = render(Comparison, comparisonProps(items));
   assert.equal(count(html, /<article class="compare-card/g), 4);
   ["가단지", "나단지", "다단지", "라단지"].forEach((name, i) => {
-    assert.ok(html.includes(`class="series-number" style="background:${["#087e74", "#994b19", "#5952a4", "#9c3457"][i]}">${i + 1}</span> <span class="compare-card-name">${name}</span>`), "card " + name);
+    assert.ok(html.includes(`class="series-number" style="background:${["#047857", "#994b19", "#5952a4", "#9c3457"][i]}">${i + 1}</span> <span class="compare-card-name">${name}</span>`), "card " + name);
     assert.ok(html.includes(`aria-label="${name} 비교에서 빼기"`), "remove " + name);
   });
   const reversed = render(Comparison, comparisonProps([items[2], items[0]]));
@@ -361,16 +361,20 @@ test("the legend and the focus control dim every other complex", () => {
   assert.equal(count(html, /class="series-number"/g) >= 4, true);
 });
 
-test("price positions share one axis, mark the three prices and say so when there is no forecast", () => {
+test("price positions share one axis in percent of the width, mark the three prices and say so when there is no forecast", () => {
   const withForecast = richColumn("가단지");
   const noForecast = {...richColumn("나단지"), data: {...richColumn("나단지").data, forecast: null}};
   assert.deepEqual(positionValues(withForecast, 6), {latest: 100000, base: 100000, predicted: 106000, change: 6});
   assert.equal(positionValues({item: withForecast.item, data: null}, 6), null);
   const html = render(PricePositions, {columns: [withForecast, noForecast], months: 6});
-  assert.ok(svgNumbers(html, [360, 30]) > 10);
-  assert.match(html, /6\.00%|\+6\.00%/);
+  // The drawing follows the column width (percent positions, no viewBox) so it is not capped to a part of it.
+  assert.equal(html.includes("viewBox"), false);
+  const positions = [...html.matchAll(/\b(?:cx|x1|x2|x)="([\d.]+)%"/g)].map(match => Number(match[1]));
+  assert.ok(positions.length >= 8);
+  assert.ok(positions.every(value => Number.isFinite(value) && value >= 0 && value <= 100), positions.join());
+  assert.match(html, /\+6\.00%/);
   assert.match(html, /이 기간의 예측 없음/);
-  assert.equal(count(html, /<svg viewBox="0 0 360 30"/g), 2);
+  assert.equal(count(html, /<svg height="30"/g), 2);
   assert.match(html, /최근 실거래 10억/);
   assert.match(html, /6개월 후 예측가/);
   assert.doesNotMatch(html, /NaN|Infinity/);
@@ -395,6 +399,8 @@ test("the price distribution uses the same bins, marks the busiest bin and warns
   assert.ok(bins.length / 2 <= 8);
   assert.equal(binLabel({from: 100000, to: 105000}), "10~10.5억");
   assert.equal(binLabel({from: 105000, to: 110000}), "10.5~11억");
+  assert.match(html, /<span class="dist-count none">–<\/span>/); // an empty bin is a dim dash, not 0건
+  assert.doesNotMatch(html, />0건</);
   assert.doesNotMatch(html, /호가|매물|NaN/);
   assert.match(render(PriceDistribution, {columns: [{item: home("다단지", 84), data: null}], today}), /조회 중/);
   assert.match(render(PriceDistribution, {columns: [richColumn("다단지", {}, [])], today}), /최근 3년 실거래가 있는 단지가 없어요/);

@@ -5,7 +5,7 @@ import {
   ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
   isOneYearHorizon, markerGroup, markerPyeongLabel, pickReturn
 } from "./display.mjs";
-import { markerClick, pinAriaLabel, pinCompareSpec, pinForecastLabel, pinPyeongLine, pinZIndex } from "./mapHighlights.mjs";
+import { markerClick, pinAriaLabel, pinCompareSpec, pinForecastLabel, pinPyeongLine, pinShape, pinZIndex } from "./mapHighlights.mjs";
 
 // Gwangjin, until the district bounds arrive.
 const START = {center: [37.5495, 127.086], zoom: 14};
@@ -97,17 +97,27 @@ export function describePin(pin, selectedId, hoveredId, {showBadges, horizon, di
     anchor: [58, change != null ? 84 : 66], compare: pinCompareSpec(pin)}, pin.jeonse);
 }
 
+// Every price pin gets its house outline from its final class list: the width and height follow the
+// badge and the jeonse badge, and the colour follows selected / hovered.
+function withShape(description) {
+  const names = description.className.split(" ");
+  if (!names.includes("price-pin")) return description;
+  const shape = pinShape({jeonse: names.includes("has-jeonse"), badge: names.includes("has-badge"),
+    selected: names.includes("selected"), hovered: names.includes("hovered")});
+  return {...description, shape};
+}
+
 function withJeonseBadge(description, jeonse) {
-  if (!jeonse) return description;
+  if (!jeonse) return withShape(description);
   const {exclusive_m2, grade, zero_active_notice, zero_active_message} = jeonse;
   const label = `전세 ${exclusive_m2}㎡ · ${grade}` + (zero_active_notice ? " ⚠" : "");
   const explanation = label + (zero_active_notice ? " " + zero_active_message : "");
-  return {...description, className: description.className + " has-jeonse",
+  return withShape({...description, className: description.className + " has-jeonse",
     title: description.title + "\n" + explanation, anchor: [74, description.anchor[1] + 20],
     ariaLabel: description.ariaLabel ? description.ariaLabel + ", " + explanation : description.ariaLabel,
     lines: [...description.lines, ["em", label, "jeonse-badge", {
       "data-jeonse-area": exclusive_m2, "data-jeonse-grade": grade, role: "img", "aria-label": explanation
-    }]]};
+    }]]});
 }
 
 function element(tag, className, text) {
@@ -125,8 +135,20 @@ export function compareControl(compare) {
     text: compare.compared ? String(compare.number) : "+", label: compare.label};
 }
 
-export function markerContent({className, lines, ariaLabel, compare}) {
+// The house outline of a price pin: a picture behind the text, not part of the pin's box.
+function shapeImage(shape) {
+  const image = element("img", "pin-shape");
+  image.setAttribute("src", shape.src);
+  image.setAttribute("width", String(shape.width));
+  image.setAttribute("height", String(shape.full));
+  image.setAttribute("alt", "");
+  image.setAttribute("aria-hidden", "true");
+  return image;
+}
+
+export function markerContent({className, lines, ariaLabel, compare, shape}) {
   const card = element("div", className);
+  if (shape) card.appendChild(shapeImage(shape));
   // The Naver marker has no native button; this name is what assistive tech reads for the same pin.
   if (ariaLabel) {
     card.setAttribute("aria-label", ariaLabel);
@@ -350,7 +372,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
     {failure ? <div className="coordinate-map" aria-label="단지 좌표 지도">
       <p className="map-status">좌표 지도 · {failure}</p>
       {pins.map(pin => {
-        const {className, lines, title, ariaLabel, compare} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
+        const {className, lines, title, ariaLabel, compare, shape} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         const control = compareControl(compare);
         const style = {...place(pin.latitude, pin.longitude), zIndex: pinZIndex(pin, selectedId, hoveredId)};
         const pinButton = <button key={pin.complex_id} type="button" className={className} title={title}
@@ -359,6 +381,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
           aria-label={ariaLabel}
           style={control ? undefined : style}
           onClick={() => open(pin, view.zoom)}>
+          {shape && <img className="pin-shape" src={shape.src} width={shape.width} height={shape.full} alt="" aria-hidden="true"/>}
           {lines.map(([Tag, text, cls, attributes], i) => <Tag key={Tag + i} className={cls} {...attributes}>{text}</Tag>)}</button>;
         if (!control) return pinButton;
         // Two sibling buttons in one slot: the pin and its compare control.

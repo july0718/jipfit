@@ -164,7 +164,8 @@ test("the mobile summary sheet starts collapsed, shows one live line and a toggl
   const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
   assert.match(app, /className="sheet-handle" aria-label=\{panel\.open \? "하단 시트 요약으로 접기" : "하단 시트 전체 펼치기"\}/);
   assert.match(app, /className="sheet-summary" aria-live="polite">\{sheetSummary\}/);
-  assert.match(app, /`지도 범위 \$\{visibleList\.length\.toLocaleString\("ko-KR"\)\}개 단지`/);
+  assert.match(app, /`\$\{dongLock\?\.dong \|\| "지도 범위"\} \$\{visibleList\.length\.toLocaleString\("ko-KR"\)\}개 단지`/);
+  assert.match(app, /<ComplexList dongName=\{dongLock\?\.dong\}/);
   assert.match(app, /\$\{selectedComplex\.name\} · \$\{TRADE_LABEL\} \$\{formatEok\(sheetGroup\.marker_price_manwon\)\} · \$\{groupPyeongLabel\(sheetGroup\)\}/);
   assert.match(css, /\.sheet-handle, \.sheet-summary \{ display:none; \}/);
   assert.match(css, /\.side-panel\.closed \{ visibility:visible; transform:none; height:auto;/);

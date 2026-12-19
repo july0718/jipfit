@@ -428,7 +428,7 @@ function App() {
   const sheetGroup = home?.marker_price_manwon ? home : markerGroup(selectedComplex?.groups) || home;
   const sheetSummary = selection && selectedComplex && sheetGroup
     ? `${selectedComplex.name} · ${TRADE_LABEL} ${formatEok(sheetGroup.marker_price_manwon)} · ${groupPyeongLabel(sheetGroup)}`
-    : `지도 범위 ${visibleList.length.toLocaleString("ko-KR")}개 단지`;
+    : `${dongLock?.dong || "지도 범위"} ${visibleList.length.toLocaleString("ko-KR")}개 단지`;
 
   const forecastState = useForecast(home?.complex_id, home?.area_group);
 
@@ -783,7 +783,7 @@ function App() {
             <DistrictSummary district={summaryDistrict}/>
             {showBadges && !filters.onlyReady && <p className="list-note" role="status">
               변화율 표시 중 · 예측 가능한 단지만 보여요</p>}
-            <ComplexList items={visibleList} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
+            <ComplexList dongName={dongLock?.dong} items={visibleList} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
               jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
               jeonseGrades={jeonseGrades} setJeonseGrades={setJeonseGrades}
               jeonseLoading={jeonseLoading} jeonseError={jeonseError} jeonseProgress={jeonseProgress} retryJeonse={retryJeonse}

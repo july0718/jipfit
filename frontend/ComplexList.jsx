@@ -43,7 +43,7 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
   setHorizon, showBadges, setShowBadges, selectedId, onSelect, onHover,
   jeonseEnabled, setJeonseEnabled, jeonseGrades, setJeonseGrades, jeonseLoading, jeonseProgress, jeonseError, retryJeonse,
   compared, onToggleCompare, favoriteOf, onToggleFavorite,
-  onSearch, onOpenFilters, onOpenDistrictPicker, onResetConditions, hasActiveConditions = false }) {
+  onSearch, onOpenFilters, onOpenDistrictPicker, onResetConditions, hasActiveConditions = false, dongName = null }) {
   const noGrades = jeonseEnabled && !jeonseGrades.length;
   const actions = { onSearch, onOpenFilters, onOpenDistrictPicker, onResetConditions };
   // No empty guidance while the list or the jeonse filter is still loading or has failed.
@@ -52,7 +52,7 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
     <div className="list-head">
       <div className="list-head-row">
         <h2>{zoomedOut || jeonseLoading || jeonseError || (jeonseEnabled && loading)
-          ? "단지 목록" : "지도 범위 " + items.length.toLocaleString("ko-KR") + "개 단지"}</h2>
+          ? "단지 목록" : (dongName || "지도 범위") + " " + items.length.toLocaleString("ko-KR") + "개 단지"}</h2>
         {!zoomedOut && loading && items.length > 0 &&
           <span className="list-progress" role="status">불러오는 중…</span>}
       </div>

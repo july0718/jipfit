@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { buildSync } from "esbuild";
 import {
+  pinShape, pinOutline, pinRoof, pinHeight, pinWidth, PIN_ROOF_COLOR, PIN_SELECTED_COLOR,
   PIN_Z_INDEX, markerClick, pinCompareSpec, highlightIndex, highlightPins, pinAriaLabel, pinForecastLabel, pinLayer, pinPyeongLine, pinZIndex
 } from "./mapHighlights.mjs";
 
@@ -278,4 +279,83 @@ test("both maps wire the control: Naver checks the pressed element, the coordina
   assert.match(app, /onCompare=\{\(row, remove\) => remove \? removeCompared\(row\) : toggleCompared\(row\)\}/);
   // The marker signature is built from the rendered content, so a state change redraws the marker.
   assert.match(componentSource, /JSON\.stringify\(\[pin\.latitude, pin\.longitude, content, description\.title, zIndex\]\)/);
+});
+
+// ---- H: the house-shaped pin ----
+const svgOf = shape => decodeURIComponent(shape.src.replace("data:image/svg+xml,", ""));
+const numbersIn = text => (text.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+
+test("a price pin keeps its box sizes and anchors while the outline adds a 14px peak and a 6px tail", () => {
+  assert.deepEqual([pinWidth(false), pinWidth(true)], [116, 148]);
+  assert.deepEqual([pinHeight({}), pinHeight({badge: true}), pinHeight({jeonse: true}), pinHeight({badge: true, jeonse: true})], [60, 78, 80, 98]);
+  const plain = describePin(plainPin("A", [shown]), null, null, {});
+  assert.deepEqual(plain.anchor, [58, 66]);
+  assert.deepEqual([plain.shape.width, plain.shape.height, plain.shape.full], [116, 60, 80]); // 14 + 60 + 6
+  assert.equal(plain.anchor[1], plain.shape.full - 14); // the tail tip is the anchor: 6px below the box
+  const badge = describePin(plainPin("A", [{...shown, returns: {6: 5}}]), null, null, {showBadges: true, horizon: 6});
+  assert.ok(badge.className.includes("has-badge"));
+  assert.deepEqual([badge.shape.width, badge.shape.height, badge.anchor], [116, 78, [58, 84]]);
+  const jeonse = describePin(plainPin("A", [shown]), null, null, {});
+  assert.equal(jeonse.shape.height, 60);
+  assert.equal(describePin({complex_id: "cluster:1", count: 3, ids: []}, null, null, {}).shape, undefined);
+  assert.equal(describePin({complex_id: "d", district: {name: "송파구"}}, null, null, {}).shape, undefined);
+});
+
+test("the outline is one closed soft line whose corners keep their radii at every size", () => {
+  const base = pinOutline(116, 65);
+  assert.equal(base, "M51.5 2.2Q58 .2 64.5 2.2L110 14.6Q116 16.4 116 22.5V70Q116 79 107 79H65L60 83.5Q58 85 56 83.5L51 79H9Q0 79 0 70V22.5Q0 16.4 6 14.6Z");
+  for (const [width, height] of [[116, 60], [116, 78], [148, 80], [148, 98]]) {
+    const outline = pinOutline(width, height);
+    assert.ok(outline.startsWith("M") && outline.endsWith("Z"));
+    assert.equal((outline.match(/Z/g) || []).length, 1);
+    assert.ok(outline.includes(`Q${width} 16.4 ${width} 22.5`), "same top corners at " + width);
+    assert.ok(outline.includes("Q0 16.4 6 14.6Z"));
+    assert.ok(outline.includes(`L${width - 6} 14.6`), "the shoulder is 6px from the edge");
+    const bottom = 14 + height;
+    assert.ok(outline.includes(`V${bottom - 9}Q${width} ${bottom} ${width - 9} ${bottom}`), "same bottom corners at " + height);
+    assert.ok(numbersIn(outline).every(Number.isFinite));
+    const xs = [...outline.matchAll(/[MLQHV]?(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)];
+    assert.ok(xs.every(m => Number(m[1]) >= 0 && Number(m[1]) <= width && Number(m[2]) >= 0 && Number(m[2]) <= bottom + 6), "inside the picture");
+  }
+  assert.equal(pinRoof(116), "M0 35V22.5Q0 16.4 6 14.6L51.5 2.2Q58 .2 64.5 2.2L110 14.6Q116 16.4 116 22.5V35Z");
+});
+
+test("the picture is green for every state but selected, which is orange and wins; hovering thickens the line", () => {
+  const color = (options) => svgOf(pinShape(options));
+  const ordinary = color({});
+  assert.match(ordinary, /<path d="[^"]+" fill="#fff"\/>/);
+  assert.ok(ordinary.includes(`fill="${PIN_ROOF_COLOR}"`));
+  assert.ok(ordinary.includes(`stroke="${PIN_ROOF_COLOR}" stroke-width="1.2"`));
+  assert.equal(PIN_ROOF_COLOR, "#047857");
+  assert.equal(PIN_SELECTED_COLOR, "#F97316");
+  const hovered = color({hovered: true});
+  assert.ok(hovered.includes(`stroke="${PIN_ROOF_COLOR}" stroke-width="2"`));
+  const selected = color({selected: true});
+  assert.ok(selected.includes(`fill="${PIN_SELECTED_COLOR}"`) && selected.includes(`stroke="${PIN_SELECTED_COLOR}"`));
+  assert.equal(selected.includes(PIN_ROOF_COLOR), false);
+  const both = color({selected: true, hovered: true});
+  assert.equal(both.includes(PIN_ROOF_COLOR), false);
+  assert.ok(both.includes('stroke-width="2"'));
+  // States that only add a corner mark leave the outline green.
+  const favorite = describePin({...plainPin("A", [shown]), highlight: {favorite: true, number: 2}, group: shown}, null, null, {});
+  assert.ok(svgOf(favorite.shape).includes(`stroke="${PIN_ROOF_COLOR}"`));
+  const chosen = describePin({...plainPin("A", [shown]), highlight: {favorite: true, number: 2}, group: shown}, "A", null, {});
+  assert.ok(svgOf(chosen.shape).includes(PIN_SELECTED_COLOR));
+  assert.ok(chosen.className.includes("selected") && chosen.className.includes("favorite") && chosen.className.includes("compared"));
+});
+
+test("the Naver marker draws the outline first, as a picture behind the text, and the coordinate map does the same", () => {
+  const html = markerContent(describePin(plainPin("A", [shown]), null, null, {}));
+  assert.match(html, /^<div class="price-pin"[^>]*><img class="pin-shape" src="data:image\/svg\+xml,[^"]+" width="116" height="80" alt="" aria-hidden="true"><\/img><span>A단지<\/span><b>27\.5억<\/b>/);
+  assert.doesNotMatch(markerContent(describePin({complex_id: "cluster:1", count: 3, ids: []}, null, null, {})), /pin-shape/);
+  const source = readFileSync(import.meta.dirname + "/DistrictMap.jsx", "utf8");
+  assert.match(source, /\{shape && <img className="pin-shape" src=\{shape\.src\} width=\{shape\.width\} height=\{shape\.full\} alt="" aria-hidden="true"\/>\}/);
+  const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
+  assert.equal(/\.price-pin::after/.test(css), false, "the rotated square tail is gone");
+  assert.match(css, /\.pin-shape \{[^}]*top:-14px;[^}]*z-index:-1;[^}]*pointer-events:none/);
+  assert.match(css, /\.price-pin \{[^}]*height:60px;[^}]*border:0;[^}]*background:transparent/);
+  assert.match(css, /\.price-pin\.has-jeonse\.has-badge \{ height:98px; \}/);
+  assert.match(css, /\.cluster-pin, \.district-pin \{[^}]*background:var\(--paper\);[^}]*color:var\(--accent\)/);
+  assert.match(css, /\.price-pin\.selected > span \{ color:var\(--ink\); \}/);
+  assert.match(css, /\.price-pin \.pin-mark\.favorite \{[^}]*background:var\(--favorite\)/);
 });
