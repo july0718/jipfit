@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { buildSync } from "esbuild";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { adjacentForecastMonths, hasContinuousBand, publicComparisonProfile, sanitizeForecast } from "./publicForecast.mjs";
 import { horizonExplanation, pickReturn } from "./display.mjs";
 import { readHomes } from "./staticData.js";
@@ -11,6 +15,53 @@ const data = {
   explanation: {school_reference: {count: 24},
     horizons: months.map(months => ({months, factors: [], sentences: [String(months)]}))}
 };
+
+const range = {months: 24, as_of: data.as_of, low_price_manwon: 123000, high_price_manwon: 174000,
+  low_return_percent: -10, high_return_percent: 20, coverage_pct: 63.8, validation_n: 1500};
+
+test("range_24 accepts only matching, complete intervals and strips point fields", () => {
+  const clean = fields => sanitizeForecast({...data, range_24: {...range, ...fields}});
+  const valid = clean({price_manwon: 145000, return_percent: 10, model_version: "private"});
+  assert.deepEqual(valid.range_24, range);
+  assert.deepEqual(sanitizeForecast(valid), valid);
+  assert.deepEqual(valid.forecasts.map(f => f.months), [3, 6, 12]);
+  for (const fields of [{months: 12}, {as_of: "2025-01"}, {low_price_manwon: 0},
+    {high_price_manwon: 110000}, {low_return_percent: NaN}, {high_return_percent: -11},
+    {coverage_pct: 101}, {coverage_pct: -1}, {validation_n: 0}, {validation_n: 1.5},
+    ...Object.keys(range).map(key => ({[key]: null}))]) {
+    assert.deepEqual(clean(fields), sanitizeForecast(data));
+  }
+});
+
+test("24-month sale card and chart show a standalone interval even below 70% coverage", () => {
+  const {outputFiles} = buildSync({
+    entryPoints: ["ComplexDetail", "PriceCharts"].map(name => import.meta.dirname + "/" + name + ".jsx"),
+    bundle: true, write: false, outdir: "out", platform: "node", external: ["react"]
+  });
+  const [{ForecastCard}, {ForecastTimeline}] = outputFiles.map(file => {
+    const component = {exports: {}};
+    new Function("module", "require", file.text)(component, createRequire(import.meta.url));
+    return component.exports;
+  });
+  const render = (view, props) => renderToStaticMarkup(React.createElement(view, props));
+  const forecast = {...data, range_24: range, model_version: "W2"};
+  const card = render(ForecastCard, {home: {}, data: forecast, months: 24});
+  assert.match(card, /aria-pressed="true">24개월/);
+  assert.match(card, /12\.3억 ~ 17\.4억/);
+  assert.match(card, /-10\.0% ~ \+20\.0%/);
+  assert.match(card, /참고용 · 실측 포함률 약 64%/);
+  assert.match(card, /1,500건/);
+  assert.doesNotMatch(card, /W2|80%|forecast-reasons|forecast-table|후 예상 가격/);
+  const shortCard = render(ForecastCard, {home: {}, data: {...data, explanation: null}, months: 12});
+  assert.doesNotMatch(shortCard, /24개월/);
+  const chart = render(ForecastTimeline, {rows: [], forecast, months: 24});
+  assert.match(chart, /<rect /);
+  assert.match(chart, /2026-12/);
+  assert.doesNotMatch(chart, /<circle|<polygon|stroke-dasharray|80%/);
+  const short = render(ForecastTimeline, {rows: [], forecast, months: 12});
+  assert.match(short, /forecast-dot/);
+  assert.doesNotMatch(short, /<rect |24개월/);
+});
 
 test("only served public forecasts and explanations survive a mixed cached response", () => {
   const result = sanitizeForecast(data);

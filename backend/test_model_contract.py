@@ -220,7 +220,7 @@ class PredictResponseTests(unittest.TestCase):
         with patch.object(main, "connect", OneRow), patch.dict(os.environ, {FLAG: "0"}):
             response = main.predict(row["complex_id"], row["area_group"], row["month"])
             served = inference.forecast(main.app.state.model, row)
-        self.assertEqual(set(response) - set(served), {"calculated_at", "model_version", "explanation"})
+        self.assertEqual(set(response) - set(served), {"calculated_at", "model_version", "explanation", "range_24"})
         self.assertIsNone(response["explanation"])      # No baseline file for this model.
         # With a baseline row the route adds the explanation of every served horizon (X4).
         model = main.app.state.model

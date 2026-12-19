@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import { ForecastTimeline } from "./PriceCharts";
 import { HoldingConditions, OutlookTabs } from "./LongTerm";
-import { MarketOutlook } from "./MarketOutlook";
 import { Rentals } from "./Rentals";
 import { sanitizeForecast } from "./publicForecast.mjs";
 import { readTrades } from "./staticData";
@@ -181,6 +180,18 @@ function SchoolReference({ info }) {
   </>;
 }
 
+function Range24Summary({ range }) {
+  const percent = value => (value > 0 ? "+" : "") + value.toFixed(1) + "%";
+  return <div className="forecast-summary" aria-live="polite">
+    <span>24개월 후 매매가 범위 · {targetMonth(range.as_of, 24)}</span>
+    <strong>{(range.low_price_manwon / 10000).toFixed(1)}억 ~ {(range.high_price_manwon / 10000).toFixed(1)}억</strong>
+    <small>예측 기준 대비 {percent(range.low_return_percent)} ~ {percent(range.high_return_percent)}</small>
+    <p className="confidence-badge">참고용 · 실측 포함률 약 {Math.round(range.coverage_pct)}%</p>
+    <p className="confidence-note">실측 포함률은 과거 검증 사례 {range.validation_n.toLocaleString("ko-KR")}건 중 실제 가격이 제시한 범위에 들어온 비율이에요.
+      24개월 뒤에는 시장 변화로 불확실성이 커져 실제 거래 가격이 이 범위를 벗어날 수 있어요.</p>
+  </div>;
+}
+
 export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
   const data = useMemo(() => sanitizeForecast(raw), [raw]);
   const [groupKey, setGroupKey] = useState("all");
@@ -193,7 +204,8 @@ export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report
       ? (groups.find(g => g.key === groupKey)?.forecasts || data.forecasts)
       : data.forecasts;
 
-  const refHorizon = months;
+  const range = months === 24 && data?.range_24;
+  const refHorizon = range ? null : months;
   const selectedForecast = data?.forecasts.find(f => f.months === months);
   const mae = refHorizon != null ? pastError(report, refHorizon) : null;
   const official = report?.backtest?.official;
@@ -218,7 +230,7 @@ export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report
     </p> : error ? <p role="alert">
       예측 요청 실패 · {error} <button type="button" onClick={retry}>다시 예측</button>
     </p> : !data ? <p className="forecast-loading">예측값을 계산하고 있습니다.</p> : <>
-      {isMediumConfidence(data) && <>
+      {!range && isMediumConfidence(data) && <>
         <p className="confidence-badge" role="note">{MEDIUM_CONFIDENCE_BADGE}</p>
         <p className="confidence-note" role="note">{MEDIUM_CONFIDENCE_NOTE}</p>
       </>}
@@ -229,7 +241,11 @@ export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report
       </div>
       <div className="forecast-periods" aria-label="미래 전망 기간">{data.forecasts.map(f =>
         <button type="button" key={f.months} aria-pressed={months === f.months}
-          onClick={() => setMonths(f.months)}>{forecastPeriodLabel(f)}</button>)}</div>
+          onClick={() => setMonths(f.months)}>{forecastPeriodLabel(f)}</button>)}
+        {data.range_24 && <button type="button" aria-pressed={months === 24}
+          onClick={() => setMonths(24)}>24개월</button>}
+      </div>
+      {range ? <Range24Summary range={range}/> : <>
       {selectedForecast && <div className="forecast-summary" aria-live="polite">
         <span>{horizonLabel(months)} 후 예상 가격 · {targetMonth(data.as_of, months)}</span>
         <strong>{formatWon(selectedForecast.price_manwon)}</strong>
@@ -290,13 +306,14 @@ export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report
           {onOpenPerformance && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}</p>
         <p className="past-error-line">실제 거래 가격을 보장하지 않으며 투자 권유가 아닙니다.</p>
       </div>
+      </>}
     </>}
 
     <div className="forecast-meta">
       <small>{lastSyncAt ? "거래 동기화 " + seoulTime(lastSyncAt) + " (한국시간)" : "거래 동기화 기록 없음"}</small>
       {onOpenPerformance && !data && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}
     </div>
-    {data?.model_version && <small className="model-version">모델 {data.model_version}</small>}
+    {!range && data?.model_version && <small className="model-version">모델 {data.model_version}</small>}
   </section>;
 }
 
@@ -363,6 +380,7 @@ function DetailContent({
   const [page, setPage] = useState(0);
   const [forecastMonths, setForecastMonths] = useState(12);
   useEffect(() => {
+    if (forecastMonths === 24 && forecast?.range_24) return;
     if (forecast && !forecast.forecasts.some(f => f.months === forecastMonths)) setForecastMonths(forecast.forecasts[0]?.months || 12);
   }, [forecast, forecastMonths]);
   const visibleForecast = useMemo(() => forecast ? {...forecast,
@@ -436,7 +454,6 @@ function DetailContent({
       <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
         lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
         months={forecastMonths} setMonths={setForecastMonths}/>
-      {tab === 0 && <MarketOutlook/>}
     </OutlookTabs>
 
     {tab === 0 && trades && <TradeSummary rows={trades}/>}
@@ -463,7 +480,7 @@ function DetailContent({
         aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
     </div>
 
-    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>
+    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast} months={forecastMonths}/>
 
     <section className="trade-history" aria-label="실거래 이력">
       <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>

@@ -39,6 +39,18 @@ function cleanInterval(row) {
   return result;
 }
 
+function cleanRange24(range, asOf) {
+  if (range?.months !== 24 || range.as_of !== asOf || typeof asOf !== "string") return null;
+  const {months, as_of, low_price_manwon, high_price_manwon, low_return_percent,
+    high_return_percent, coverage_pct, validation_n} = range;
+  if (![low_price_manwon, high_price_manwon, low_return_percent, high_return_percent,
+    coverage_pct].every(Number.isFinite) || low_price_manwon <= 0 || low_price_manwon >= high_price_manwon ||
+    low_return_percent < -100 || low_return_percent >= high_return_percent ||
+    coverage_pct < 0 || coverage_pct > 100 || !Number.isSafeInteger(validation_n) || validation_n < 1) return null;
+  return {months, as_of, low_price_manwon, high_price_manwon, low_return_percent,
+    high_return_percent, coverage_pct, validation_n};
+}
+
 export function sanitizeForecast(data) {
   if (data === undefined) return undefined; // Loading
   if (!Array.isArray(data?.forecasts) || !Number.isFinite(data.reference_price_manwon) ||
@@ -50,6 +62,9 @@ export function sanitizeForecast(data) {
   });
   if (!forecasts.length) return null;
   const result = {...data, forecasts};
+  const range = cleanRange24(data.range_24, data.as_of);
+  if (range) result.range_24 = range;
+  else delete result.range_24;
   if (data.explanation) {
     const rows = data.explanation.horizons;
     result.explanation = {...data.explanation, horizons: Array.isArray(rows) ? rows.filter(row =>

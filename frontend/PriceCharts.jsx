@@ -29,15 +29,17 @@ function monthlyPrices(rows) {
 }
 
 // Combined timeline: historical monthly median dots + dashed forecast line from as_of.
-export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast }) {
+export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast, months }) {
   const forecast = useMemo(() => sanitizeForecast(rawForecast), [rawForecast]);
+  const range = months === 24 && forecast?.range_24;
+  const rangeTime = range && monthNum(range.as_of) + 24;
   const [picked, setPicked] = useState(null);
 
   useEffect(() => { setPicked(null); }, [forecast]);
 
   const history = useMemo(() => monthlyPrices(rows), [rows]);
 
-  const basePoint = forecast ? {
+  const basePoint = forecast && !range ? {
     months: 0,
     time: monthNum(forecast.as_of),
     price: Number(forecast.reference_price_manwon),
@@ -64,9 +66,11 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
 
   const forecastLine = basePoint ? [basePoint, ...futurePoints] : [];
   const allTimes = [...history.map(p => p.time), ...forecastLine.map(p => p.time)];
+  if (range) allTimes.push(monthNum(range.as_of), rangeTime);
   if (!allTimes.length) return <p className="chart-empty">표시할 유효 실거래나 예측 자료가 없습니다.</p>;
 
   const allPrices = [
+    ...(range ? [range.low_price_manwon / 10000, range.high_price_manwon / 10000] : []),
     ...history.map(p => p.price / 10000),
     ...forecastLine.map(p => p.price / 10000),
     ...activeBand.flatMap(b => [b.lower / 10000, b.upper / 10000])
@@ -101,13 +105,18 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
   return <section className="forecast-timeline">
     <figure className="price-chart">
       <figcaption>실거래 추이 및 예측 (억 원)</figcaption>
-      <svg viewBox="0 0 460 186" role="img" aria-label="월별 실거래가 중앙값과 기간별 예측 매매가">
+      <svg viewBox="0 0 460 186" role="img" aria-label={range ? "월별 실거래가 중앙값과 24개월 후 매매가 범위" : "월별 실거래가 중앙값과 기간별 예측 매매가"}>
         {[low, (low + high) / 2, high].map(v => <g key={v}>
           <line x1="52" x2="436" y1={y(v)} y2={y(v)} stroke="#d5dfdd"/>
           <text x="46" y={y(v) + 4} textAnchor="end">{v.toFixed(2)}</text>
         </g>)}
         {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1="20" y2="152"
           stroke="#bbcfc4" strokeDasharray="3 3"/>}
+        {range && <rect x={x(rangeTime) - 8} y={y(range.high_price_manwon / 10000)} width="16"
+          height={y(range.low_price_manwon / 10000) - y(range.high_price_manwon / 10000)}
+          fill="#a6c8dc" stroke="#346588" rx="2">
+          <title>{`${monthLabel(rangeTime)} · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
+        </rect>}
         {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45">
           <title>80% 예측 범위(10~90백분위)</title>
         </polygon>}
@@ -124,7 +133,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
           x2={x(p.time)} y2={y(p.price / 10000)} stroke="#087e74" strokeWidth="2.2" strokeDasharray="5 4"/>)}
         {basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
           fill="#fff" stroke="#087e74" strokeWidth="2">
-          <title>모델 기준가 ({basePoint.label}) · {formatWon(basePoint.price)}</title>
+          <title>{`모델 기준가 (${basePoint.label}) · ${formatWon(basePoint.price)}`}</title>
         </circle>}
         {futurePoints.map(p => {
           const active = picked === p.months;
@@ -143,6 +152,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
         {ticks.map(t => <text key={"t-" + t} x={x(t)} y="174" textAnchor="middle">{monthLabel(t)}</text>)}
       </svg>
     </figure>
+    {range && <p className="chart-note">파란 막대는 24개월 후 매매가의 참고 범위입니다.</p>}
     {futurePoints.length > 0 && (selectedPoint
       ? <p className="chart-callout" role="status">
           <strong>{selectedPoint.horizon} ({selectedPoint.label})</strong> · {formatWon(selectedPoint.price)} ·{" "}

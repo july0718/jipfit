@@ -1,0 +1,60 @@
+{
+  "method": "walk_forward_split_conformal_symmetric",
+  "nominal_coverage_pct": 80,
+  "candidate_sha256": "2004be0fc693957ec6bf2c9bf3eaaeed9498384a45d11d5d44014e2f047b3703",
+  "folds": [
+    {
+      "fold": "F2021",
+      "n": 20238,
+      "inside": 6720,
+      "coverage_pct": 33.20486214052772,
+      "calibration_n": 34577,
+      "radius": 0.2728629627688213
+    },
+    {
+      "fold": "F2022",
+      "n": 11700,
+      "inside": 7584,
+      "coverage_pct": 64.82051282051282,
+      "calibration_n": 55492,
+      "radius": 0.2669362482301521
+    },
+    {
+      "fold": "F2023",
+      "n": 9579,
+      "inside": 8428,
+      "coverage_pct": 87.98413195531893,
+      "calibration_n": 71181,
+      "radius": 0.25703499083081915
+    },
+    {
+      "fold": "F2024",
+      "n": 19239,
+      "inside": 15578,
+      "coverage_pct": 80.97094443578149,
+      "calibration_n": 91419,
+      "radius": 0.3078550384867645
+    }
+  ],
+  "n": 60756,
+  "coverage_pct": 63.05550069128975,
+  "coverage_gate": false,
+  "calibration_n": 131937,
+  "lower_log_offset": -0.30354503869890315,
+  "upper_log_offset": 0.30354503869890315,
+  "panel": {
+    "asof": "2026-11",
+    "sha256": "694f579b9fc279e32095f6a385c9fc065f6124c92e34240511e206500c6c2afd",
+    "training_exclusions": true
+  },
+  "service_cutoff": "2026-12",
+  "supply_features": {
+    "sup_seoul_starts_12m_ratio": 0.008412552307728008,
+    "sup_seoul_starts_36m_ratio": 0.020256115874255923,
+    "sup_metro_starts_24m_ratio": 0.06999064068748405,
+    "sup_metro_permits_36m_ratio": 0.14643688652026948,
+    "sup_seoul_unsold_log": 6.904750769961838,
+    "sup_metro_unsold_change_6m": -0.02981947130883301
+  },
+  "supply_sha256": "56b18c799a5a53ee3b9b673d75f389ebd5facce9bca438461fb3dc19f3b82cc2"
+}

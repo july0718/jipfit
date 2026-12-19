@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-import json
 import os
 import threading
 import time
@@ -24,6 +23,7 @@ import molit
 from inference import (explanation, forecast, indexed_reference_enabled, load_explain_baseline, load_model,
                        model_fingerprint, unservable, approved_bytes, ModelApprovalError)
 from public_forecast import public_prediction, public_rows
+from sale_range24 import sale_ranges
 from performance_report import load_performance
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -75,16 +75,6 @@ def health():
     with connect() as db:
         db.execute("SELECT 1")
     return {"status": "ok"}
-
-
-@app.get("/api/market/outlook-24m")
-def market_outlook_24m():
-    # 2024-09 기준으로 봉인한 서울 공통 전망(t+24). 이후 실거래나 단지별 입력은 사용하지 않는다.
-    path = Path(__file__).parent / "data/market_outlook_24m.json"
-    snapshot = json.loads(path.read_text(encoding="utf-8"))
-    return {key: snapshot[key] for key in (
-        "month", "target_month", "model", "q10", "q50", "q90", "p", "note", "historical"
-    )}
 
 
 @app.get("/api/performance")
@@ -186,7 +176,15 @@ def complex_detail(complex_id: str = Query(min_length=1)):
             WHERE complex_id = %s ORDER BY area_group
         """, (complex_id,)).fetchall()
         pyeongs = group_pyeongs(db, "complex_id = %s", (complex_id,))
+        inputs = db.execute("""
+            SELECT m.*, a.representative_area
+            FROM model_inputs m JOIN area_groups a USING (complex_id, area_group)
+            JOIN district_input_months d ON d.district = split_part(m.complex_id, ' ', 2) AND d.month = m.month
+            WHERE m.complex_id = %s
+        """, (complex_id,)).fetchall()
+        ranges = sale_ranges(inputs)
         for group in detail["area_groups"]:
+            group["range_24"] = ranges.get(group["area_group"])
             group["pyeong_min"], group["pyeong_max"] = pyeongs.get((complex_id, group["area_group"]), (None, None))
         detail["supply_status"] = supply_statuses(db, "complex_id = %s", (complex_id,)).get(complex_id)
         # The area group of the trades at this exact area; the rounded area is only the fallback for a type
@@ -249,6 +247,7 @@ def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)
     if unservable(app.state.model, row):
         raise HTTPException(404, "이 면적군은 이번 달 예측 입력이 부족합니다.")
     result = forecast(app.state.model, row)
+    result["range_24"] = sale_ranges([row]).get(area_group)
     result["calculated_at"] = datetime.now(timezone.utc)
     result["model_version"] = fingerprint["model_version"]
     # Why the forecast moves (plan NEW-모델-설명기능 X4); null when the model has no baseline file.
