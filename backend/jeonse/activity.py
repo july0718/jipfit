@@ -70,6 +70,17 @@ def roster(mapping, areas):
     return allowed
 
 
+def _area_index(allowed):
+    groups = defaultdict(list)
+    for cid, area in allowed:
+        groups[cid, display(area)[0]].append(area)
+    return {key: tuple(format(a, "f") for a in sorted(areas)) for key, areas in groups.items()}
+
+
+class ExpansionLimit(ValueError):
+    """Split the request before running live inference."""
+
+
 def boundaries(scores):
     if scores.ndim != 1 or not scores.size or not ((scores >= 0) & (scores <= 1)).all():
         raise ValueError("Invalid probabilities")
@@ -102,9 +113,13 @@ def _eligible(db, candidates):
     """, (ids,)).fetchall()}
     apts = list({key[1] for key in candidates.values()})
     links, reverse, displayed = defaultdict(set), defaultdict(set), defaultdict(set)
+    # Keep the two indexed directions independent. A combined OR can lead
+    # PostgreSQL to scan the entire rental ledger for every map batch.
     for cid, district, apt, area in db.execute("""
         SELECT DISTINCT complex_id,district,trim(apt_seq),area FROM rental_trades
-        WHERE complex_id=ANY(%s) OR trim(apt_seq)=ANY(%s)
+        WHERE complex_id=ANY(%s)
+        UNION SELECT DISTINCT complex_id,district,trim(apt_seq),area FROM rental_trades
+        WHERE trim(apt_seq)=ANY(%s)
         UNION ALL SELECT DISTINCT complex_id,NULL,NULL,area FROM trades WHERE complex_id=ANY(%s)
     """, (ids, apts, ids)).fetchall():
         if apt:
@@ -131,15 +146,54 @@ def failure(status):
     return dict(status=status, grade=None, zero_active_notice=False)
 
 
-def _success(t, area, grade, k):
+def _public_area(area, grade, k):
     notice = grade == 2 and k == 0
-    result = dict(status="ok", grade=GRADES[grade], exclusive_m2=area,
-                  origin_month=_month(t), data_through=_month(t-2),
-                  target_start=_month(t+1), target_end=_month(t+3),
-                  comparison="서울 내 상대평가", zero_active_notice=bool(notice))
+    result = dict(grade=GRADES[grade], exclusive_m2=area, zero_active_notice=bool(notice))
     if notice:
         result["zero_active_message"] = NOTICE
     return result
+
+
+def _success(t, area, grade, k):
+    return dict(status="ok", **_public_area(area, grade, k),
+                  origin_month=_month(t), data_through=_month(t-2),
+                  target_start=_month(t+1), target_end=_month(t+3),
+                  comparison="서울 내 상대평가")
+
+
+def _summary_bytes(t, eligible, candidates, checks, counts):
+    groups = defaultdict(list)
+    for cid, area in sorted(eligible):
+        key = candidates[cid, area]
+        groups[cid, display(area)[0]].append(
+            _public_area(format(area, "f"), checks[key][2], counts[key]))
+    items = [dict(complex_id=cid, area_group=group, areas=areas)
+             for (cid, group), areas in groups.items()]
+    return json.dumps(dict(origin_month=_month(t), items=items), ensure_ascii=False,
+                      allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+
+def _idle_snapshot(db):
+    if db is None:
+        return None
+    row = db.execute("""
+        SELECT current_database(), oid, inet_server_addr(), inet_server_port(),
+               pg_postmaster_start_time(), current_user, pg_current_snapshot()::text,
+               pg_current_xact_id_if_assigned(), pg_is_in_recovery()
+        FROM pg_database WHERE datname = current_database()
+    """).fetchone()
+    snapshot, own_xid, recovery = row[-3:]
+    xmin, xmax, active = snapshot.split(":")
+    if recovery or own_xid is not None or active or xmin != xmax:
+        return None
+    return tuple(row)
+
+
+@dataclass
+class MapValidity:
+    # Mutable only under the refresh lock. Never replace a live inference edition
+    # just to advance its last verified DB snapshot.
+    snapshot: tuple | None
 
 
 @dataclass(frozen=True)
@@ -150,6 +204,14 @@ class Edition:
     checks: dict
     eligible: frozenset
     summary: dict
+    map_bytes: bytes | None = None
+    map_candidates: dict | None = None
+    validity: MapValidity | None = None
+
+    @property
+    def public_id(self):
+        value = f"jp6-map-v1:{MODEL}:{PIN}:{self.t}:{self.revision}"
+        return sha256(value.encode()).hexdigest()[:32]
 
 
 class Activity:
@@ -163,6 +225,7 @@ class Activity:
         spec = json.loads(read("jp6b_spec.json"))
         data = read("jp1_activity_model.joblib")
         self.allowed = roster(read("jp6b4_final_complex_map.csv"), read("jp6b4_area_allowlist.csv"))
+        self.area_index = _area_index(self.allowed)
         if (spec["id"] != "JP6-B-2025-09-v1" or meta["version"] != "JP6-B-2025-09"
                 or not MODEL == meta["model_sha256"] == spec["model"]["sha256"] == sha256(data).hexdigest()
                 or platform.python_version() not in ("3.14.11", "3.14.4", "3.15.2")
@@ -175,6 +238,7 @@ class Activity:
                 or list(model.feature_names_in_) != meta["features"] or len(meta["features"]) != 59):
             raise ValueError("Model schema")
         self._lock = Lock()
+        self._map_waiter = Lock()
         self._edition = None
         self._provenance = dict(
             manifest_sha256=PIN, model_sha256=MODEL,
@@ -193,12 +257,20 @@ class Activity:
         with self._lock:
             self._refresh(db, t)
 
-    def ensure_current(self, db, t):
+    def ensure_current(self, db, t, *, wait_for_map=False):
         edition = self._edition
         if edition and edition.t == t and edition.revision == features.revision(db, t):
             return
         if not self._lock.acquire(blocking=False):
-            raise features.Incomplete("Refresh in progress")
+            # The map sends two batches concurrently. Bound waiting DB connections
+            # to one, then recheck the edition under the refresh lock.
+            if not wait_for_map or not self._map_waiter.acquire(blocking=False):
+                raise features.Incomplete("Refresh in progress")
+            try:
+                if not self._lock.acquire(timeout=20):
+                    raise features.Incomplete("Refresh timeout")
+            finally:
+                self._map_waiter.release()
         try:
             edition = self._edition
             if not edition or edition.t != t or edition.revision != features.revision(db, t):
@@ -216,7 +288,11 @@ class Activity:
         checks = _checks(frame, x, scores, grades)
         unique = _unambiguous(checks)
         candidates = {pair: key for pair, key in self.allowed.items() if key in unique}
+        before = _idle_snapshot(db)
         eligible = frozenset(_eligible(db, candidates))
+        validity = MapValidity(before if before is not None and before == _idle_snapshot(db) else None)
+        # Reuse only the grades and notice counts inferred over [t-13, t-2].
+        map_bytes = _summary_bytes(t, eligible, candidates, checks, dict(zip(checks, frame.x_k, strict=True)))
         summary = dict(**self._provenance, sealed_at=datetime.now(timezone.utc).isoformat(),
                        origin_month=_month(t), data_through=_month(t-2), revision=rev,
                        rows=len(scores), candidates=len(candidates), eligible=len(eligible),
@@ -226,7 +302,7 @@ class Activity:
                        grade_counts={g: int((grades == i).sum()) for i, g in enumerate(GRADES)})
         if features.revision(db, t) != rev:
             raise features.Incomplete("Source changed")
-        self._edition = Edition(t, rev, cuts, checks, eligible, summary)
+        self._edition = Edition(t, rev, cuts, checks, eligible, summary, map_bytes, candidates, validity)
 
     def stats(self):
         edition = self._edition
@@ -238,6 +314,58 @@ class Activity:
 
     def predict(self, db, t, complex_id, exclusive_m2):
         return self.predict_batch(db, t, [(complex_id, exclusive_m2)])[0]
+
+    def map_summary(self, db, t):
+        previous = self._edition
+        self.ensure_current(db, t, wait_for_map=True)
+        edition = self._edition
+        if edition is None or edition.t != t or edition.map_bytes is None:
+            raise features.Incomplete("No current edition")
+        # The ledger revision does not cover lifecycle holds or display collisions.
+        if edition is previous:
+            before = _idle_snapshot(db)
+            if before is None or before != edition.validity.snapshot:
+                if not self._lock.acquire(timeout=20):
+                    raise features.Incomplete("Map validation timeout")
+                try:
+                    if self._edition is not edition:
+                        raise features.Incomplete("Edition changed")
+                    before = _idle_snapshot(db)
+                    if before is None or before != edition.validity.snapshot:
+                        if _eligible(db, edition.map_candidates) != edition.eligible:
+                            self._refresh(db, t)
+                            edition = self._edition
+                        elif before is not None and before == _idle_snapshot(db):
+                            edition.validity.snapshot = before
+                finally:
+                    self._lock.release()
+        if (edition.t != t or features.revision(db, t) != edition.revision
+                or self._edition is not edition):
+            raise features.Incomplete("Edition changed")
+        return edition.public_id, edition.map_bytes
+
+    def predict_map(self, db, t, groups):
+        pairs = [(cid, area) for cid, group in groups
+                 for area in self.area_index.get((cid, group), ())]
+        if len(pairs) > 64:
+            raise ExpansionLimit
+        self.ensure_current(db, t, wait_for_map=True)
+        edition = self._edition
+        if edition is None or edition.t != t:
+            raise features.Incomplete("No current edition")
+        # predict_batch checks eligibility and rebuilds features over [t-13,t-2].
+        results = self.predict_batch(db, t, pairs)
+        if self._edition is not edition:
+            raise features.Incomplete("Edition changed")
+        grouped = {key: [] for key in groups}
+        for (cid, area), result in zip(pairs, results, strict=True):
+            if result["status"] == "insufficient":
+                continue
+            if (result["status"] != "ok" or result["origin_month"] != _month(t)
+                    or result["exclusive_m2"] != area):
+                raise features.Incomplete("Invalid map result")
+            grouped[cid, display(Decimal(area))[0]].append(result)
+        return edition.public_id, _month(t), grouped
 
     def predict_batch(self, db, t, pairs):
         try:

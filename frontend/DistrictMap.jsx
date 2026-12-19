@@ -71,7 +71,7 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     const title = [pin.name, formatEok(group?.marker_price_manwon), markerPyeongLabel(group),
       ...(pin.highlight.favorite ? ["관심 단지"] : []),
       ...(pin.highlight.number != null ? ["비교 " + pin.highlight.number] : [])].join(" · ");
-    return {className, lines, title, anchor: [58, 66], highlight: true};
+    return withJeonseBadge({className, lines, title, anchor: [58, 66], highlight: true}, pin.jeonse);
   }
   const group = markerGroup(pin.groups);
   const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
@@ -83,8 +83,20 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     lines.push(["em", `${horizonLabel(shownReturn.months)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
   }
   const caution = change != null && isOneYearHorizon(shownReturn.months) ? ONE_YEAR_FORECAST_CAUTION : null;
-  return {className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
-    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]};
+  return withJeonseBadge({className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
+    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]}, pin.jeonse);
+}
+
+function withJeonseBadge(description, jeonse) {
+  if (!jeonse) return description;
+  const {exclusive_m2, grade, zero_active_notice, zero_active_message} = jeonse;
+  const label = `전세 ${exclusive_m2}㎡ · ${grade}` + (zero_active_notice ? " ⚠" : "");
+  const explanation = label + (zero_active_notice ? " " + zero_active_message : "");
+  return {...description, className: description.className + " has-jeonse",
+    title: description.title + "\n" + explanation, anchor: [74, description.anchor[1] + 20],
+    lines: [...description.lines, ["em", label, "jeonse-badge", {
+      "data-jeonse-area": exclusive_m2, "data-jeonse-grade": grade, role: "img", "aria-label": explanation
+    }]]};
 }
 
 function element(tag, className, text) {
@@ -96,7 +108,11 @@ function element(tag, className, text) {
 
 function markerContent({className, lines}) {
   const card = element("div", className);
-  for (const [tag, text, cls] of lines) card.appendChild(element(tag, cls || "", text));
+  for (const [tag, text, cls, attributes] of lines) {
+    const line = element(tag, cls || "", text);
+    if (attributes) for (const [name, value] of Object.entries(attributes)) line.setAttribute(name, value);
+    card.appendChild(line);
+  }
   return card.outerHTML;
 }
 
@@ -217,7 +233,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
         const id = pin.complex_id;
         const description = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         const content = markerContent(description);
-        const signature = JSON.stringify([pin.latitude, pin.longitude, content]);
+        const signature = JSON.stringify([pin.latitude, pin.longitude, content, description.title]);
         const existing = markers.get(id);
         if (existing?.signature === signature) {
           existing.pin = pin;
@@ -299,8 +315,11 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
       {pins.map(pin => {
         const {className, lines, title} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         return <button key={pin.complex_id} type="button" className={className} title={title}
+          data-complex-id={!pin.count && !pin.district ? pin.complex_id : undefined}
+          data-member-ids={pin.count ? JSON.stringify(pin.ids) : undefined}
+          aria-label={pin.jeonse ? title : undefined}
           style={place(pin.latitude, pin.longitude)} onClick={() => open(pin, view.zoom)}>
-          {lines.map(([Tag, text, cls], i) => <Tag key={Tag + i} className={cls}>{text}</Tag>)}</button>;
+          {lines.map(([Tag, text, cls, attributes], i) => <Tag key={Tag + i} className={cls} {...attributes}>{text}</Tag>)}</button>;
       })}
       {bounds && facilityPlaces(facilities, explanation).map((item, i) =>
         <span key={i} className="facility-marker" style={place(item[3], item[4])}>{facilityLabel(item)}</span>)}

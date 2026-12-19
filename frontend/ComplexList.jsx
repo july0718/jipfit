@@ -1,4 +1,5 @@
 import React from "react";
+import { JEONSE_GRADES } from "./jeonseMap.mjs";
 import {
   ONE_YEAR_FORECAST_CAUTION, MEDIUM_CONFIDENCE_BADGE, changeClass, dongOf, formatChange, formatEok,
   horizonLabel, isMediumConfidence, isOneYearHorizon, markerPyeongLabel, pickReturn
@@ -24,11 +25,14 @@ export function sortComplexes(items, sort, horizon) {
 
 function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, sort, setSort, horizon, horizons,
   setHorizon, showBadges, setShowBadges, selectedId, onSelect, onHover,
+  jeonseEnabled, setJeonseEnabled, jeonseGrades, setJeonseGrades, jeonseLoading, jeonseProgress, jeonseError, retryJeonse,
   compared, onToggleCompare, favoriteOf, onToggleFavorite }) {
-  return <section className="complex-list" aria-label="단지 목록">
+  const noGrades = jeonseEnabled && !jeonseGrades.length;
+  return <section className="complex-list" aria-label="단지 목록" aria-busy={loading || jeonseLoading}>
     <div className="list-head">
       <div className="list-head-row">
-        <h2>{zoomedOut ? "단지 목록" : "지도 범위 " + items.length.toLocaleString("ko-KR") + "개 단지"}</h2>
+        <h2>{zoomedOut || jeonseLoading || jeonseError || (jeonseEnabled && loading)
+          ? "단지 목록" : "지도 범위 " + items.length.toLocaleString("ko-KR") + "개 단지"}</h2>
         {!zoomedOut && loading && items.length > 0 &&
           <span className="list-progress" role="status">불러오는 중…</span>}
       </div>
@@ -40,22 +44,49 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
             <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
               {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
         </div>
-        <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
-          onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
+        <div className="list-controls-row">
+          <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
+            onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
+          <label className="badge-toggle"><input type="checkbox" checked={jeonseEnabled}
+            onChange={e => setJeonseEnabled(e.target.checked)}/> 전세 AI 거래 전망 표시</label>
+        </div>
+        {jeonseEnabled && <div className="jeonse-grades" role="group" aria-label="전세 거래 전망 등급">
+          <div className="list-controls-row">
+            {JEONSE_GRADES.map(grade => <label key={grade} data-grade={grade}>
+              <input type="checkbox" checked={jeonseGrades.includes(grade)}
+                onChange={e => setJeonseGrades(e.target.checked ? [...jeonseGrades, grade]
+                  : jeonseGrades.filter(value => value !== grade))}/>
+              <i aria-hidden="true"/>{grade}
+            </label>)}
+          </div>
+          {noGrades ? <p role="status">등급을 하나 이상 선택하세요.{" "}
+            <button type="button" onClick={() => setJeonseGrades(JEONSE_GRADES)}>전체 선택</button></p>
+            : <p>선택한 등급의 전용면적이 있는 단지만 표시합니다.</p>}
+        </div>}
       </div>
       {!zoomedOut && isOneYearHorizon(horizon) && (sort === "return" || showBadges) &&
         items.some(c => c.marker.returns?.[horizon] != null) &&
         <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
+    {jeonseLoading && <div className="list-note jeonse-progress">
+      <span role="status">전세 거래 전망 조회 중</span>
+      {jeonseProgress?.total > 0 && <> <span>(면적군 {count(jeonseProgress.done)} / {count(jeonseProgress.total)})</span>
+        <progress aria-label="전세 거래 전망 면적군 조회" value={jeonseProgress.done} max={jeonseProgress.total}/>
+        {jeonseProgress.total >= 1000 && <p>조회할 면적군이 많습니다. 지역이나 면적 범위를 좁히면 더 빨리 확인할 수 있습니다.</p>}
+      </>}
+    </div>}
+    {jeonseError && <p className="list-note" role="alert">{jeonseError}{" "}
+      <button type="button" onClick={retryJeonse}>다시 시도</button>{" "}
+      <button type="button" onClick={() => setJeonseEnabled(false)}>전세 필터 해제</button></p>}
     {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>
       {loading && !items.length && !error && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
-      {!loading && !error && !items.length &&
+      {!loading && !error && !jeonseLoading && !jeonseError && !noGrades && !items.length &&
         <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
       <ul>{items.slice(0, shown).map(c => {
         const predicted = sort === "return" ? pickReturn(c.marker.returns, horizon) : null;
         return <li key={c.complex_id}>
-        <button type="button" className="home" aria-pressed={selectedId === c.complex_id}
+        <button type="button" className="home" data-complex-id={c.complex_id} aria-pressed={selectedId === c.complex_id}
           onClick={() => onSelect(c)} onMouseEnter={() => onHover(c.complex_id)} onMouseLeave={() => onHover(null)}
           onFocus={() => onHover(c.complex_id)} onBlur={() => onHover(null)}>
           <b>{c.name}</b>
@@ -66,6 +97,13 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
             {sort === "return" && <> · {predicted == null ? "예측 없음"
               : horizonLabel(predicted.months) + " " + formatChange(predicted.value)}</>}</span>
           {isMediumConfidence(c.marker) && <span className="confidence-badge">{MEDIUM_CONFIDENCE_BADGE}</span>}
+          {c.jeonse && <>
+            <span className="jeonse-badge" data-jeonse-grade={c.jeonse.grade} data-jeonse-area={c.jeonse.exclusive_m2}>
+              전세 {c.jeonse.exclusive_m2}㎡ · {c.jeonse.grade}
+              {c.jeonse.extraCount > 0 && ` 외 ${c.jeonse.extraCount}개 면적`}
+            </span>
+            {c.jeonse.zero_active_notice && <span className="jeonse-caution">{c.jeonse.zero_active_message}</span>}
+          </>}
         </button>
         <div className="list-home-actions">
           <button type="button" aria-pressed={favoriteOf(c.marker)} onClick={() => onToggleFavorite(c.marker)}>

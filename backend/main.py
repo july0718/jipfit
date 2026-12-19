@@ -43,6 +43,7 @@ async def lifespan(app):
     model_fingerprint()  # Read together with the model, so both describe the same file.
     app.state.explain_baseline = load_explain_baseline(app.state.model)
     activity_api.startup(app)
+    activity_api.warmup(app)
     yield
 
 

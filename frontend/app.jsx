@@ -6,6 +6,8 @@ import { DISTRICT_ZOOM, boundsCenter, boundsOf, districtAt, groupComplexes, insi
   hasValidCoordinates, positionedComplexes, stabilizeList } from "./mapData";
 import { SEOUL_ALL, unionBounds } from "./regionBounds.mjs";
 import { highlightPins } from "./mapHighlights.mjs";
+import { JEONSE_GRADES, jeonseScope, loadJeonse, jeonseMatches, withJeonse,
+  jeonseMonth, untilNextJeonseMonth } from "./jeonseMap.mjs";
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { DistrictSummary, sortComplexes } from "./ComplexList";
@@ -49,6 +51,64 @@ function useDistrictStore() {
   return {rows, load, complexesOf};
 }
 
+function useJeonseMap(listed, enabled, grades, refresh, loading) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState(null);
+  const [progress, setProgress] = useState(null);
+  const generation = useRef(0);
+  const scope = useMemo(() => enabled && !loading ? jeonseScope(listed) : "", [enabled, listed, loading]);
+  const month = enabled ? jeonseMonth() : "";
+  const query = useMemo(() => ({scope, month}), [scope, month, attempt, refresh]);
+  const current = result?.query === query ? result : null;
+  const wanted = Boolean(scope && grades.length);
+  useEffect(() => {
+    if (!enabled) return;
+    let timer, hiddenAt = document.hidden ? Date.now() : null;
+    const schedule = () => {
+      const now = Date.now();
+      if (jeonseMonth(now) !== month) setAttempt(n => n + 1);
+      // A full month may exceed the browser's signed 32-bit timeout limit.
+      else timer = setTimeout(schedule, Math.min(untilNextJeonseMonth(now), 2147483647));
+    };
+    const onVisibility = () => {
+      if (document.hidden) hiddenAt = Date.now();
+      else {
+        if (jeonseMonth() !== month || (hiddenAt !== null && Date.now() - hiddenAt >= REFRESH_MS)) {
+          setAttempt(n => n + 1);
+        }
+        hiddenAt = null;
+      }
+    };
+    schedule();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", onVisibility); };
+  }, [enabled, month]);
+  useEffect(() => {
+    const turn = ++generation.current;
+    setProgress(null);
+    setResult(previous => previous?.query === query ? previous : null);
+    if (!wanted || current) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const active = () => turn === generation.current && !controller.signal.aborted && query.month === jeonseMonth();
+      try {
+        const data = await loadJeonse(query.scope, controller.signal, fetch, value => {
+          if (active()) setProgress({query, value});
+        });
+        if (active()) setResult({query, data});
+      } catch {
+        if (active()) setResult({query, error: "전세 AI 거래 전망을 불러오지 못했습니다."});
+      }
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query, wanted, current]);
+  const matches = useMemo(() => enabled ? jeonseMatches(listed, current?.data, grades) : null,
+    [enabled, listed, current, grades]);
+  return {matches, jeonseLoading: wanted && !current, jeonseError: wanted && current?.error || "",
+    jeonseProgress: wanted && !current && progress?.query === query ? progress.value : null,
+    retryJeonse: () => setAttempt(n => n + 1)};
+}
+
 function App() {
   const [entryScreen, setEntryScreen] = useState(entry.get("map") !== "1");
   const [conditionScope, setConditionScope] = useState(null);
@@ -68,6 +128,9 @@ function App() {
   const [sort, setSort] = useState("count");
   const [horizon, setHorizon] = useState(6);
   const [showBadges, setShowBadges] = useState(false);
+  const [jeonseEnabled, setJeonseEnabled] = useState(false);
+  const [jeonseGrades, setJeonseGrades] = useState(JEONSE_GRADES);
+  const [jeonseRefresh, setJeonseRefresh] = useState(0);
   const [shown, setShown] = useState(LIST_STEP);
   const [hovered, setHovered] = useState(null);
   const [showFacilities, setShowFacilities] = useState(false);
@@ -242,7 +305,11 @@ function App() {
       try {
         if (background) invalidateHomesCache();
         await inBatches(names, load);
-        if (active) { setListError(""); setStale(false); }
+        if (active) {
+          setListError("");
+          setStale(false);
+          if (background) setJeonseRefresh(n => n + 1);
+        }
       } catch (err) {
         if (!active) return;
         if (background) setStale(true);
@@ -277,7 +344,15 @@ function App() {
   useEffect(() => {
     if (horizons.length && !horizons.includes(horizon)) setHorizon(horizons.includes(6) ? 6 : horizons[0]);
   }, [horizons]);
-  useEffect(() => { setShown(LIST_STEP); }, [sort, horizon, effectiveFilters]);
+  const {matches: visibleMatches, jeonseLoading, jeonseError, jeonseProgress, retryJeonse} = useJeonseMap(
+    listed, jeonseEnabled, jeonseGrades, jeonseRefresh, listLoading);
+  const visibleList = useMemo(() => withJeonse(listed, visibleMatches), [listed, visibleMatches]);
+  const visibleMap = useMemo(() => withJeonse(mapped, visibleMatches), [mapped, visibleMatches]);
+  useEffect(() => { setShown(LIST_STEP); }, [sort, horizon, effectiveFilters, jeonseEnabled, jeonseGrades]);
+  useEffect(() => { if (!jeonseEnabled) setJeonseGrades(JEONSE_GRADES); }, [jeonseEnabled]);
+  useEffect(() => {
+    if (visibleMatches && !visibleMatches.has(hovered)) setHovered(null);
+  }, [visibleMatches, hovered]);
 
   const selectedComplex = selection &&
     complexesOf(selectedDistrict)?.find(c => c.complex_id === selection.complexId);
@@ -286,15 +361,15 @@ function App() {
 
   const forecastState = useForecast(home?.complex_id, home?.area_group);
 
-  const select = useCallback((complexId, areaGroup, initialArea) => {
+  const select = useCallback((complexId, areaGroup, initialArea, deepLink = false) => {
     request.current += 1;
-    if (!initialArea && !navState.current?.selection) pushNav("detail");
+    if (!deepLink && !navState.current?.selection) pushNav("detail");
     setSelection({complexId, areaGroup, initialArea});
     setNoteOpen(false);
     setPanel(p => ({...p, view: "detail", open: true}));
   }, [pushNav]);
   const selectComplex = useCallback(c => {
-    select(c.complex_id, c.marker.area_group);
+    select(c.complex_id, c.jeonse?.area_group ?? c.marker.area_group, c.jeonse?.exclusive_m2);
     if (hasValidCoordinates(c)) {
       map.current?.focus(Number(c.latitude), Number(c.longitude), Math.max(zoomAt.current, 16));
     }
@@ -312,7 +387,7 @@ function App() {
       if (turn !== request.current) return;
       const passing = matchingComplex(complex, filters);
       select(complexId, areaGroup ?? (markerGroup(passing?.groups) || markerGroup(complex.groups) ||
-        complex.groups[0]).area_group, initialArea);
+        complex.groups[0]).area_group, initialArea, Boolean(initialArea));
       if (positionedComplexes([complex]).length) map.current?.focus(complex.latitude, complex.longitude, 16);
     } catch (err) {
       if (turn === request.current) setNotice(err.message);
@@ -411,8 +486,8 @@ function App() {
 
   const allRows = useMemo(() => Object.values(rows).flat(), [rows]);
   const highlights = useMemo(
-    () => highlightPins(allRows, account.profile.favorites, compared),
-    [allRows, account.profile.favorites, compared]);
+    () => withJeonse(highlightPins(allRows, account.profile.favorites, compared), visibleMatches),
+    [allRows, account.profile.favorites, compared, visibleMatches]);
   const districtCounts = useMemo(() => Object.fromEntries(
     Object.keys(rows).map(name => [name, positionedComplexes(complexesOf(name) || []).length])
   ), [rows, complexesOf]);
@@ -438,6 +513,7 @@ function App() {
     openedEntry.current = true;
     pendingAccountAction.current = null;
     setEntryScreen(true);
+    setJeonseEnabled(false);
     setConditionsOpen(false);
     setSearchOpen(false);
     setPerformanceOpen(false);
@@ -530,7 +606,10 @@ function App() {
             <DistrictSummary district={summaryDistrict}/>
             {showBadges && !filters.onlyReady && <p className="list-note" role="status">
               변화율 표시 중 · 예측 가능한 단지만 보여요</p>}
-            <ComplexList items={listed} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
+            <ComplexList items={visibleList} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
+              jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
+              jeonseGrades={jeonseGrades} setJeonseGrades={setJeonseGrades}
+              jeonseLoading={jeonseLoading} jeonseError={jeonseError} jeonseProgress={jeonseProgress} retryJeonse={retryJeonse}
               zoomedOut={zoomedOut} loading={listLoading}
               error={listError} retry={() => setAttempt(n => n + 1)} sort={sort} setSort={setSort}
               horizon={horizon} horizons={horizons} setHorizon={setHorizon}
@@ -563,7 +642,7 @@ function App() {
       </div>
     </aside>
     <main className="map-area">
-      <DistrictMap complexes={mapped} districts={districts} districtCounts={districtCounts}
+      <DistrictMap complexes={visibleMap} districts={districts} districtCounts={jeonseEnabled ? undefined : districtCounts}
         selectedId={selection?.complexId} hoveredId={hovered} showBadges={showBadges} horizon={horizon}
         highlights={highlights}
         explanation={showFacilities && panel.view === "detail" ? forecastState.data?.explanation : undefined}

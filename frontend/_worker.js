@@ -2,6 +2,7 @@
 const methods = {
   "/api/rentals": "GET",
   "/api/rentals/activity": "GET", "/api/rentals/activity/batch": "GET",
+  "/api/rentals/activity/map": "POST", "/api/rentals/activity/map/summary": "POST",
   "/api/personal/config": "GET", "/api/personal/districts": "GET", "/api/personal/homes": "GET",
   "/api/personal/search": "POST", "/api/personal/renewal": "POST", "/api/personal/activity": "POST",
   "/api/facilities": "GET", "/api/complex": "GET", "/api/trades": "GET", "/api/complexes": "GET", "/api/districts": "GET", "/api/predict": "GET", "/api/performance": "GET", "/api/account": "GET",
@@ -51,6 +52,10 @@ export default {
       if (!response.headers.get("content-type")?.includes("application/json"))
         return error(`예측 서버 대신 다른 응답을 받았습니다 (HTTP ${response.status}). 터널 연결을 확인해 주세요.`, 502);
       const out = new Headers({"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"});
+      if (url.pathname === "/api/rentals/activity/map" || url.pathname === "/api/rentals/activity/map/summary") {
+        const edition = response.headers.get("X-Jipfit-Edition");
+        if (edition) out.set("X-Jipfit-Edition", edition);
+      }
       const cookie = response.headers.get("Set-Cookie");
       if (account && cookie?.startsWith("jipfit_session=")) out.set("Set-Cookie",cookie);
       return new Response(response.body,{status:response.status,headers:out});

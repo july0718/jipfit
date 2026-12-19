@@ -105,6 +105,21 @@ async def snapshot(db):
     return out
 
 
+def check_range_24(interval, case):
+    numeric = {"low_price_manwon", "high_price_manwon", "low_return_percent",
+               "high_return_percent", "coverage_pct"}
+    if not isinstance(interval, dict) or interval.keys() != numeric | {"months", "as_of", "validation_n"}:
+        raise AssertionError(f"/{case}/body/range_24 fields")
+    if (type(interval["months"]) is not int or interval["months"] != 24
+            or interval["as_of"] != QUERY["as_of"]
+            or type(interval["validation_n"]) is not int or interval["validation_n"] <= 0
+            or not all(type(interval[k]) in (int, float) and math.isfinite(interval[k]) for k in numeric)
+            or not 0 <= interval["coverage_pct"] <= 100
+            or not 0 < interval["low_price_manwon"] < interval["high_price_manwon"]
+            or not -100 < interval["low_return_percent"] < interval["high_return_percent"]):
+        raise AssertionError(f"/{case}/body/range_24 values")
+
+
 def compare(expected, actual, path=""):
     if isinstance(expected, dict) and isinstance(actual, dict):
         if not path.startswith("/performance/") and not path.startswith("/empty/") and expected.keys() != actual.keys():
@@ -123,14 +138,19 @@ if __name__ == "__main__":
         connect.return_value.__enter__.return_value = Fixture()
         data = json.dumps(asyncio.run(snapshot(connect.return_value.__enter__.return_value)),
                           ensure_ascii=False, allow_nan=False, indent=2) + "\n"
+    actual = json.loads(data)
+    # Check M2 separately before comparing the frozen short-term responses.
+    for case in ("normal", "synthetic_interval"):
+        body = actual[case]["body"]
+        check_range_24(body.get("range_24"), case)
+        del body["range_24"]
     if sys.argv[1:] == ["--capture"]:
         with FILE.open("x", encoding="utf-8", newline="\n") as output:
-            output.write(data)
+            output.write(json.dumps(actual, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
     expected = json.loads(FILE.read_text(encoding="utf-8"))
-    # The only approved change to the frozen response is the six-month display group.
     for case in ("normal", "synthetic_interval"):
         for item in expected[case]["body"]["forecasts"]:
             if item["months"] == 6:
                 item["horizon_group"] = "mid"
-    compare(expected, json.loads(data))
+    compare(expected, actual)
     print("PASS", SHA, "3/6/12", "6 predict + 2 performance")
