@@ -451,7 +451,7 @@ thead th { color:var(--muted); font-size:12px; }
 @media(pointer:coarse) {.list-home-actions button,.forecast-periods button,.compare-tray-items button {min-height:44px;}}
 .local-preview #root {display:flex;flex-direction:column;height:100dvh;}
 .local-preview .app {height:auto;flex:1;min-height:0;}
-.local-preview .entry-page {min-height:0;flex:1;}
+.app-shell > .entry-page {min-height:0;flex:1;}
 .local-preview-banner {flex:none;padding:10px 18px;background:#fff3d6;color:#60481b;font-size:12px;line-height:1.6;}
 
 /* Consistent signed-in controls and a clearer first impression. */

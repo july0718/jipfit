@@ -258,12 +258,12 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   useEffect(() => { redraw.current?.(); }, [complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, highlights]);
 
   useEffect(() => {
-    if (!instance.current || !size[0] || !size[1]) return;
-    instance.current.setSize(new window.naver.maps.Size(size[0], size[1]));
+    if (!size[0] || !size[1]) return;
+    if (instance.current) instance.current.setSize(new window.naver.maps.Size(size[0], size[1]));
     if (pending.current) {
       const next = pending.current;
       pending.current = null;
-      apply(instance.current, next);
+      move(next);
     }
     redraw.current?.();
   }, [size, maps]);

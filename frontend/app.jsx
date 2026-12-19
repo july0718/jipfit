@@ -15,7 +15,7 @@ import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
-import { Brand, ConditionsDialog, AccountActions, CompareTray, preferenceFilters } from "./Experience";
+import { Brand, Entry, ConditionsDialog, AccountActions, CompareTray, preferenceFilters } from "./Experience";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
 import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
@@ -50,6 +50,7 @@ function useDistrictStore() {
 }
 
 function App() {
+  const [entryScreen, setEntryScreen] = useState(entry.get("map") !== "1");
   const [conditionScope, setConditionScope] = useState(null);
   const [districts, setDistricts] = useState([]);
   const [attempt, setAttempt] = useState(0);
@@ -142,11 +143,17 @@ function App() {
   const onViewport = useCallback(next => setMapView(previous =>
     previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next), []);
 
-  // The first view is the whole of Gwangjin.
+  function fitSeoulConditions() {
+    const bounds = unionBounds(districts);
+    if (bounds) map.current?.fitBounds(bounds, DISTRICT_ZOOM);
+  }
+
+  // A Seoul-wide search can be submitted before the first district load.
   const fitted = useRef(false);
   useEffect(() => {
     if (fitted.current || !districts.length) return;
     fitted.current = true;
+    if (conditionScope === "") return fitSeoulConditions();
     const start = districts.find(d => d.name === "광진구");
     if (!start?.bounds) {
       setPinned(null);
@@ -155,7 +162,7 @@ function App() {
     heldRegion.current = boundsCenter(start.bounds);
     heldView.current = mapView;
     map.current?.fitBounds(start.bounds, DISTRICT_ZOOM + 1);
-  }, [districts]);
+  }, [districts, conditionScope]);
 
   // The search bar names the district at the map center; moving the map (or zooming out to the district view)
   // drops the picked dong and lets the neighboring districts load.
@@ -317,6 +324,7 @@ function App() {
     if (openedEntry.current || !id || !districts.some(d => d.name === districtOf(id)) ||
         !/^\d{1,6}(?:\.\d{1,18})?$/.test(area) || Number(area) <= 0) return;
     openedEntry.current = true;
+    setEntryScreen(false);
     setRegion({district:districtOf(id), dong:""});
     setPinned(districtOf(id));
     // Match the sale model's nearest 5㎡ group, keeping the original decimal string for rentals.
@@ -417,14 +425,12 @@ function App() {
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
   function explore(preferences) {
+    setEntryScreen(false);
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
     setConditionScope(preferences ? preferences.district : null);
     showView("list");
     if (preferences?.district) pickDistrict(preferences.district);
-    else if (preferences && districts.some(d => d.bounds)) {
-      const bounds = unionBounds(districts);
-      if (bounds) map.current?.fitBounds(bounds, DISTRICT_ZOOM);
-    }
+    else if (preferences) fitSeoulConditions();
   }
   async function saveComparison(name) {
     const action = {path: "/comparison-list", body: {name, months: horizon,
@@ -444,7 +450,9 @@ function App() {
       <strong>로컬 화면 확인 모드</strong> · 거래·예측은 공개 서비스에서 조회하며 계정 저장은 이 실행 중에만 유지됩니다.<br/>
       테스트 로그인: <b>preview_user / preview-only-2026</b> · 가입 인증번호: <b>123456</b> · 실제 개인정보는 입력하지 마세요.
     </div>}
-    <header className="top-bar">
+    {entryScreen && <Entry districts={districts} onExplore={explore} account={account} onLogout={logout}
+      onAccount={() => {setEntryScreen(false); showView("account");}}/>}
+    <header className="top-bar" hidden={entryScreen}>
       <div className="top-bar-start">
         <button type="button" className="menu-button" aria-label={panel.open ? "목록 패널 접기" : "목록 패널 펼치기"}
           aria-expanded={panel.open} aria-controls="side-panel"
@@ -474,7 +482,7 @@ function App() {
         </button>
       </div>
     </header>
-    <div className="app">
+    <div className="app" hidden={entryScreen}>
     <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
         <div className="panel-head">
