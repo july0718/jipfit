@@ -1,7 +1,6 @@
 import React, { useState } from "react";
-import { SCHOOL_LEVELS, schoolAt } from "./housingAnalysis.mjs";
 import { districtOf } from "./staticData";
-import { buildingAge, officialSchedules, scenario, verifiedDistance } from "./longTerm.mjs";
+import { buildingAge, officialSchedules, scenario } from "./longTerm.mjs";
 
 const display = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 4 });
 const format = value => value !== 0 && Math.abs(value) < 0.0001 ? value.toString() : display.format(value);
@@ -59,28 +58,22 @@ export function DetailTabs({ tab, onChange, id }) {
 }
 
 export function HoldingConditions({ complex }) {
-  const { facilities, facility_sources: sources, holding } = complex;
+  const { holding } = complex;
   const cutoff = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
   const age = buildingAge(holding?.construction, complex.complex_id, cutoff);
   const schedules = officialSchedules(holding?.schedules, districtOf(complex.complex_id), cutoff);
-  const rows = [
-    ["지하철역", verifiedDistance(facilities?.station, sources, "station", cutoff)],
-    ...SCHOOL_LEVELS.map(level => [level, verifiedDistance(schoolAt(facilities, level), sources, "school", cutoff)])
-  ];
+  const built = Number(complex.built) > 0 ? Number(complex.built) : null;
   return <section className="holding-conditions" aria-label="시장 흐름 · 5~10년 보유 여건">
     <h3>시장 흐름 · 5~10년 보유 여건</h3>
-    <dl>
-      <dt>준공연도</dt><dd>{age ? <>{age.built}년<small>{age.source} · {age.as_of}</small></> : "자료 부족"}</dd>
-      <dt>현재 연식</dt><dd>{age ? age.current + "년" : "자료 부족"}</dd>
-      <dt>5년 후</dt><dd>{age ? age.five + "년" : "자료 부족"}</dd>
-      <dt>10년 후</dt><dd>{age ? age.ten + "년" : "자료 부족"}</dd>
-    </dl>
-    <small>{age ? cutoff.slice(0, 4) + "년 기준 연도 차이입니다. 재건축 가능 여부는 별도 확인이 필요합니다."
-      : "준공연도와 출처, 기준일을 함께 확인해야 연식을 계산할 수 있습니다."}</small>
-    <p>가장 가까운 역과 학교까지의 직선거리입니다. 배정 학교는 별도로 확인하세요.</p>
-    <dl>{rows.map(([label, data]) => <React.Fragment key={label}>
-      <dt>{label}</dt><dd>{data ? <>{data.name} · {format(data.meters)} m<small>{data.source}</small></> : "자료 부족"}</dd>
-    </React.Fragment>)}</dl>
+    {age ? <>
+      <dl>
+        <dt>준공연도</dt><dd>{age.built}년<small>{age.source} · {age.as_of}</small></dd>
+        <dt>현재 연식</dt><dd>{age.current}년</dd>
+        <dt>5년 후</dt><dd>{age.five}년</dd>
+        <dt>10년 후</dt><dd>{age.ten}년</dd>
+      </dl>
+      <small>{cutoff.slice(0, 4)}년 기준 연도 차이입니다. 재건축 가능 여부는 별도 확인이 필요합니다.</small>
+    </> : built != null && <p className="holding-built">{`준공연도 ${built}년 · 출처 미확인`}</p>}
     <dl><dt>공식 입주 일정</dt><dd>{schedules.length ? schedules.map(row =>
       <div key={row.project_id}>{row.project_id} · {row.status === "cancelled" ? "취소" :
         <>{row.region} {row.month} 예정 · {format(row.units)}세대</>}

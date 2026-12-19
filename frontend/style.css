@@ -905,6 +905,93 @@ thead th { color:var(--muted); font-size:12px; }
 /* 구역 사이 간격 3 — 지우지 않는다 */
 /* === UI-B 시작: 단지 상세 === */
 
+.complex-detail { padding-bottom:calc(16px + env(safe-area-inset-bottom, 0px)); }
+.complex-detail .detail-head { padding:8px 12px 6px; }
+.complex-detail .detail-top { justify-content:flex-start; gap:6px; min-width:0; margin-bottom:4px; }
+.complex-detail .back-button { flex:none; padding:4px 7px; font-size:14px; line-height:1.3; }
+.complex-detail .detail-actions { flex:none; flex-wrap:nowrap; gap:4px; }
+.complex-detail .detail-actions button { padding:4px 6px; white-space:nowrap; }
+.detail-heading { display:flex; flex:1 1 0; align-items:baseline; gap:5px; min-width:0; overflow:hidden; }
+.detail-heading h2 { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-selection { flex:none; color:var(--muted); font-size:11px; font-weight:600; line-height:1.3; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.complex-detail .detail-tabs { margin-top:4px; }
+.detail-identity { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:-6px; }
+.detail-identity .detail-address, .detail-identity .detail-meta { margin:0; }
+
+.pyeong-picker { display:flex; align-items:flex-start; gap:8px; }
+.pyeong-picker .pyeong-tabs { flex:1 1 auto; min-width:0; }
+.unit-toggle { display:inline-flex; flex:none; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:var(--paper); }
+.unit-toggle button { min-height:32px; padding:4px 9px; border:0; border-radius:0; background:var(--paper); font-size:12px; font-weight:700; }
+.unit-toggle button + button { border-left:1px solid var(--line); }
+.unit-toggle button[aria-pressed=true] { background:var(--accent); color:#fff; }
+.unit-types-more { font-size:12px; }
+.unit-types-more summary { min-height:32px; padding:4px 0; color:var(--accent); font-weight:700; cursor:pointer; }
+.unit-types-more p { margin:0; font-size:12px; }
+
+.price-overview { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; font-variant-numeric:tabular-nums; }
+.price-overview > * { min-width:0; }
+.price-overview-forecast:not(.forecast-summary), .price-overview-trade {
+  display:flex; flex-direction:column; gap:6px; min-width:0; padding:14px 16px; border-radius:12px;
+}
+.price-overview-forecast:not(.forecast-summary) { background:var(--accent-soft); }
+.price-overview-trade { background:var(--paper); border:1px solid var(--line); }
+.price-overview-label { font-size:12px; line-height:1.4; color:var(--muted); }
+.price-overview-price { font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; }
+.price-overview-forecast .price-overview-price { font-size:25px; color:var(--accent); }
+.price-overview-trade .price-overview-price { font-size:19px; color:var(--ink); }
+.price-overview-basis, .price-overview-range, .price-overview-range24, .price-overview-meta { margin:0; }
+.price-overview-basis { font-size:13px; line-height:1.45; font-variant-numeric:tabular-nums; word-break:keep-all; }
+.price-overview-basis.positive { color:var(--up); }
+.price-overview-basis.negative { color:var(--down); }
+.price-overview-range, .price-overview-range24 { font-size:12px; line-height:1.45; color:var(--muted); font-variant-numeric:tabular-nums; }
+.price-overview-meta { font-size:14px; color:var(--ink); font-variant-numeric:tabular-nums; }
+.price-overview-count { margin:0; font-size:12px; color:var(--muted); }
+.price-overview-empty { margin:0; font-size:15px; font-weight:700; color:var(--muted); }
+.price-overview .forecast-summary { font-variant-numeric:tabular-nums; }
+@container (min-width:420px) {
+  .price-overview { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
+}
+
+.facility-summary { width:100%; min-height:34px; padding:7px 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--ink); font-size:12px; font-weight:600; line-height:1.45; text-align:left; word-break:keep-all; font-variant-numeric:tabular-nums; }
+.facility-summary:hover { border-color:var(--accent); background:var(--accent-soft); }
+
+.latest-trade-line strong.positive { color:var(--up); }
+.latest-trade-line strong.negative { color:var(--down); }
+.trade-history .trade-extremes { display:grid; gap:2px; margin:0; padding:0; list-style:none; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
+.trade-history .trade-extremes li { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px; }
+.trade-history .trade-extremes b, .trade-history .trade-extremes strong { font-weight:700; }
+.trade-history .trade-extremes small { color:var(--muted); font-size:12px; }
+.trade-extreme-high b { color:var(--up); }
+.trade-extreme-low b { color:var(--down); }
+.trade-history .trade-badge { display:inline-block; margin-left:2px; padding:0 5px; border:1px solid currentColor; border-radius:999px; font-size:10px; font-weight:700; line-height:1.5; white-space:nowrap; vertical-align:1px; }
+.trade-history .trade-badge-high { color:var(--up); }
+.trade-history .trade-badge-low { color:var(--down); }
+
+.facility-directory { display:grid; gap:10px; padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); font-variant-numeric:tabular-nums; }
+.facility-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.facility-chips button { min-height:40px; padding:6px 12px; border:1px solid var(--line); border-radius:18px; background:var(--paper); color:var(--muted); font-size:13px; font-weight:700; white-space:nowrap; }
+.facility-chips button[aria-selected="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+.facility-directory .facility-panel { display:grid; gap:8px; }
+.facility-rows { display:grid; margin:0; padding:0; list-style:none; }
+.facility-row { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 12px; padding:8px 0; border-bottom:1px solid var(--line); }
+.facility-row:last-child { border-bottom:0; }
+.facility-name { min-width:0; font-weight:700; overflow-wrap:anywhere; }
+.facility-meta { margin-left:auto; color:var(--muted); font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.facility-detail { flex:0 0 100%; text-align:right; color:var(--muted); font-size:12px; }
+.facility-academy { margin:0; color:var(--ink); font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+.facility-basis, .facility-note, .facility-reference, .facility-school-note { margin:0; color:var(--muted); font-size:12px; line-height:1.6; word-break:keep-all; }
+.facility-source { display:block; color:var(--muted); font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
+.facility-school-note { padding-top:8px; border-top:1px solid var(--line); }
+.nearby-info { display:grid; gap:8px; }
+.holding-conditions .holding-built { margin:0; font-size:13px; color:var(--muted); }
+
+@media (pointer:coarse) {
+  .unit-toggle button, .unit-types-more summary, .facility-summary { min-height:44px; }
+  .facility-chips button { min-height:44px; }
+  .trade-history .trade-pager button, .trade-history [role="alert"] button { min-height:44px; min-width:44px; }
+  .complex-detail .detail-actions button { min-height:44px; }
+}
+
 /* === UI-B 끝 === */
 /* 구역 사이 간격 1 — 지우지 않는다 */
 /* 구역 사이 간격 2 — 지우지 않는다 */
