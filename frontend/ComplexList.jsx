@@ -85,7 +85,8 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
         <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
       <ul>{items.slice(0, shown).map(c => {
         const predicted = sort === "return" ? pickReturn(c.marker.returns, horizon) : null;
-        return <li key={c.complex_id}>
+        const isCompared = compared.some(row => row.complex_id === c.complex_id);
+        return <li key={c.complex_id} className="home-row">
         <button type="button" className="home" data-complex-id={c.complex_id} aria-pressed={selectedId === c.complex_id}
           onClick={() => onSelect(c)} onMouseEnter={() => onHover(c.complex_id)} onMouseLeave={() => onHover(null)}
           onFocus={() => onHover(c.complex_id)} onBlur={() => onHover(null)}>
@@ -105,11 +106,13 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
             {c.jeonse.zero_active_notice && <span className="jeonse-caution">{c.jeonse.zero_active_message}</span>}
           </>}
         </button>
-        <div className="list-home-actions">
-          <button type="button" aria-pressed={favoriteOf(c.marker)} onClick={() => onToggleFavorite(c.marker)}>
-            {favoriteOf(c.marker) ? "♥ 관심 단지" : "♡ 관심 저장"}</button>
-          <button type="button" aria-pressed={compared.some(row => row.complex_id === c.complex_id)} onClick={() => onToggleCompare(c.marker)}>
-            {compared.some(row => row.complex_id === c.complex_id) ? "✓ 비교에서 빼기" : "＋ 비교에 담기"}</button>
+        <div className="home-side">
+          <button type="button" className="compare-toggle" aria-pressed={isCompared}
+            aria-label={c.name + (isCompared ? " 비교에서 빼기" : " 비교에 담기")}
+            onClick={() => onToggleCompare(c.marker)}>{isCompared ? "✓ 비교중" : "+ 비교"}</button>
+          <button type="button" className="favorite-toggle" aria-pressed={favoriteOf(c.marker)}
+            aria-label={c.name + (favoriteOf(c.marker) ? " 관심 해제" : " 관심 저장")}
+            onClick={() => onToggleFavorite(c.marker)}>{favoriteOf(c.marker) ? "♥" : "♡"}</button>
         </div>
       </li>;
       })}</ul>

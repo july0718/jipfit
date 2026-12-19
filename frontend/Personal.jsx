@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from "react";
-import {indicatorPercent, dashboardIndicators as jeonseIndicators, rentalValue, smallSampleLabel} from "./rentals.mjs";
+import {indicatorPercent, dashboardIndicators as jeonseIndicators, koreanAmount, renewalConclusion, rentalValue, smallSampleLabel} from "./rentals.mjs";
 
 async function api(path, signal, data) {
   const response = await fetch("/api/personal/" + path, {
@@ -36,21 +36,15 @@ function observationEnd(origin) {
   return date.toISOString().slice(0, 7);
 }
 
+// 기준월 설정은 화면을 열 때 한 번만 읽는다(주기적 재조회 없음).
 function useOrigin() {
   const [origin, setOrigin] = useState(null);
   useEffect(() => {
-    let controller;
-    function poll() {
-      if (controller) { controller.abort(); setOrigin(null); }
-      const {signal} = controller = new AbortController();
-      api("config", signal).then(data => {
-        if (!signal.aborted) setOrigin(activeMonth(data));
-      }).catch(() => { if (!signal.aborted) setOrigin(null); })
-        .finally(() => { if (!signal.aborted) controller = null; });
-    }
-    poll();
-    const timer = setInterval(poll, 1000);
-    return () => { clearInterval(timer); controller?.abort(); };
+    const controller = new AbortController();
+    api("config", controller.signal).then(data => {
+      if (!controller.signal.aborted) setOrigin(activeMonth(data));
+    }).catch(() => { if (!controller.signal.aborted) setOrigin(null); });
+    return () => controller.abort();
   }, []);
   return origin;
 }
@@ -122,6 +116,13 @@ export function Results({data, query, origin, rows, onPage}) {
   const {current,scenario,items,total} = data;
   const renewal = query.deposit != null;
   const {page} = query;
+  const conclusion = renewal ? renewalConclusion(scenario, current?.median) : null;
+  const changeText = renewal ? jeonseIndicators({
+    jeonse:{n:current.n, median:current.median}, sale:{n:current.sale_n}, comparison:{status:"ok", ratio_pct:current.ratio},
+    jeonse_change:{status:"ok", current_n:current.n, previous_n:current.previous_n, previous_median_manwon:current.previous,
+      change_pct:current.change, difference_manwon:current.median - current.previous,
+      absolute_difference_manwon:Math.abs(current.median - current.previous), label:null}
+  }).changeText : "";
   const cards = activeOnly => items.map((item,i) => {
     if (activeOnly && rows?.[i]?.grade !== "활발") return null;
     return <Card key={JSON.stringify([item.complex_id,item.area])} item={item}
@@ -130,15 +131,20 @@ export function Results({data, query, origin, rows, onPage}) {
   return <section data-testid="personal-results">
     {renewal && <div data-testid="renewal-comparison">
       <h2>만기 보증금 비교</h2>
+      {conclusion && <p className="jp-conclusion" data-tone={conclusion.tone} data-testid="renewal-conclusion">{conclusion.text}</p>}
       <div className="jp-grid">
-        <article><small>현재 보증금</small><strong>{rentalValue(query.deposit)}</strong>
-          <small>5% 인상 가정</small><strong>{rentalValue(scenario)}</strong></article>
-        <article><small>2년 전 신규 전세 중앙값 · {current.previous_n ?? 0}건</small>
+        <article><small>① 내 재계약 가정액 (5% 인상)</small><strong>{rentalValue(scenario)}</strong>
+          <small>현재 보증금 {rentalValue(query.deposit)}</small></article>
+        <article><small>② 현재 신규 시세 · 신규 {current.n ?? 0}건</small>
+          <strong>{rentalValue(current.median)}</strong>
+          <small>가정액 대비 차액</small>
+          <strong className="jp-diff">{Number.isFinite(current.median) ? rentalValue(current.median - scenario) : "자료 부족"}</strong></article>
+        <article><small>③ 2년 전 시세 대비 변동 · {current.previous_n ?? 0}건</small>
           <strong>{rentalValue(current.previous)}</strong>
-          <small>현재 신규 중앙값과 가정액의 차이</small>
-          <strong>{Number.isFinite(current.median) ? rentalValue(current.median - scenario) : "자료 부족"}</strong></article>
-        <Card item={current}/>
+          <small>{changeText}</small></article>
       </div>
+      <h2>현재 단지 지표</h2>
+      <div className="jp-grid"><Card item={current}/></div>
       <h2>예산 내 주변 단지</h2>
       <p>가정액 {rentalValue(scenario)} 이하 · 반경 3km 이내 · 전용면적 ±5㎡ · 가까운 순</p>
     </div>}
@@ -165,6 +171,7 @@ export default function Personal() {
   const [id, setId] = useState("");
   const [query, setQuery] = useState(null);
   const [invalid, setInvalid] = useState(false);
+  const [deposit, setDeposit] = useState("");
   const districts = useRequest("districts");
   const homes = useRequest(renewal && district ? "homes?" + new URLSearchParams({district}) : null);
   const selected = homes.data?.find(home => home.complex_id === id);
@@ -202,7 +209,9 @@ export default function Personal() {
           <option value="">면적 선택</option>
           {selected?.areas.map(area => <option key={area} value={area}>{area}㎡</option>)}
         </select></label>
-        <label>현재 보증금 (만원)<input required type="number" min="1" name="deposit" placeholder="예) 45000"/></label>
+        <label>현재 보증금 (만원)<input required type="number" min="1" name="deposit" placeholder="예) 45000"
+          value={deposit} onChange={event => setDeposit(event.target.value)}/>
+          <output className="jp-amount" data-testid="deposit-preview">{koreanAmount(deposit) || "\u00a0"}</output></label>
       </> : <>
         <label>전세 예산 (만원)<input required type="number" min="1" name="budget" placeholder="예) 50000"/></label>
         <label>전용면적 이상 (㎡)<input required type="number" min="0" step="any" name="low" defaultValue="59"/></label>

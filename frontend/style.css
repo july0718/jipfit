@@ -92,7 +92,7 @@ thead th { color:var(--muted); font-size:12px; }
 .region-columns li button small { color:inherit; opacity:.75; }
 .region-columns li button:focus-visible { outline-offset:-3px; }
 .region-note { padding:10px 14px; color:var(--muted); }
-.filter-popup { width:440px; padding:14px 16px; }
+.filter-popup { width:440px; padding:14px 16px; top:92px; }
 .filter-popup section { margin-bottom:12px; }
 .filter-popup h3 { margin-bottom:4px; }
 .chip-line { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; }
@@ -104,7 +104,7 @@ thead th { color:var(--muted); font-size:12px; }
 .filter-grid label { display:grid; gap:2px; color:var(--muted); font-size:12px; }
 .filter-grid input[type=number], .filter-grid select { width:100%; min-width:0; color:var(--ink); font-size:14px; }
 .filter-grid .filter-check { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:14px; }
-.applied-chips { position:absolute; top:calc(100% + 8px); left:0; right:0; display:flex; flex-wrap:wrap; gap:6px; }
+.applied-chips { position:absolute; top:calc(100% + 52px); left:0; right:0; display:flex; flex-wrap:wrap; gap:6px; }
 .applied-chips .chip { border-color:var(--accent); box-shadow:0 1px 4px #1b2f2826; }
 .applied-chips .reset { border-color:#8b9c95; font-weight:700; }
 .suggest-popup { right:0; }
@@ -773,3 +773,51 @@ thead th { color:var(--muted); font-size:12px; }
   .jp-personal form { gap:10px }
   .jp-personal label:has([name=complex_id]), .jp-personal form:has([name=complex_id]) label:first-child { grid-column:1/-1 }
 }
+
+/* 1단계: 상세 다이어트 · 전세 만기 결론 · 리스트 비교 · 빠른 필터 칩 */
+.forecast-hero { display:grid; gap:6px; padding:14px 16px; border-radius:12px; background:var(--accent-soft); }
+.forecast-hero .hero-label { font-size:12px; color:var(--muted); }
+.forecast-hero .hero-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 8px; margin:0; font-variant-numeric:tabular-nums; }
+.forecast-hero .hero-line > span { font-size:17px; font-weight:700; }
+.forecast-hero .hero-line i { font-style:normal; color:var(--muted); }
+.forecast-hero .hero-line strong { font-size:25px; color:var(--accent); }
+.forecast-hero .hero-line b { font-size:15px; }
+.forecast-hero .hero-range { margin:0; font-size:13px; }
+.forecast-hero .hero-base { font-size:11px; color:var(--muted); }
+.reference-note { margin:0; font-size:12px; color:var(--muted); word-break:keep-all; }
+.info-mark { border-bottom:1px dotted var(--muted); cursor:help; font-weight:700; }
+.forecast-drawer { font-size:13px; }
+.forecast-drawer > summary { min-height:40px; padding:8px 0; color:var(--accent); font-weight:700; cursor:pointer; }
+.forecast-drawer .drawer-section { margin:10px 0 14px; }
+.forecast-drawer .drawer-section h4 { margin:0 0 4px; font-size:13px; }
+.forecast-drawer .forecast-meta { margin-top:10px; }
+
+.jp-conclusion { margin:0 0 14px; padding:14px 18px; border-radius:14px; font-size:16px; font-weight:700; line-height:1.55; background:#edf4ff; color:#22509c; }
+.jp-conclusion[data-tone=higher] { background:#ffefdf; color:#904013; }
+.jp-conclusion[data-tone=lower] { background:#e3f7eb; color:#086644; }
+.jp-personal .jp-diff { color:var(--accent); }
+.jp-personal .jp-amount { display:block; margin-top:6px; min-height:20px; color:var(--accent); font-size:14px; font-weight:800; }
+
+.complex-list li.home-row { display:flex; align-items:stretch; gap:6px; margin-top:8px; }
+.complex-list li.home-row .home { flex:1 1 auto; min-width:0; margin-top:0; }
+.home-side { flex:none; display:flex; flex-direction:column; gap:6px; }
+.home-side button { min-height:36px; padding:4px 10px; font-size:12px; font-weight:700; white-space:nowrap; }
+.home-side .compare-toggle[aria-pressed=true] { color:var(--accent); background:var(--accent-soft); border-color:var(--accent); }
+.home-side .favorite-toggle { padding:4px 0; font-size:15px; }
+.home-side .favorite-toggle[aria-pressed=true] { color:#c0392b; }
+@media(pointer:coarse) { .home-side button { min-height:44px; } }
+
+.tray-summary { margin:6px 0 8px; font-size:12px; }
+.tray-summary .tray-conclusion { margin:0 0 6px; font-weight:700; font-size:13px; word-break:keep-all; }
+.tray-summary table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.tray-summary th, .tray-summary td { padding:3px 6px; text-align:left; border-top:1px solid var(--line); }
+.tray-summary thead th { border-top:0; font-size:12px; }
+.tray-summary tbody th { color:var(--muted); font-weight:600; white-space:nowrap; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+.quick-chips { position:absolute; top:calc(100% + 8px); left:0; right:0; display:flex; flex-wrap:wrap; gap:6px; }
+.quick-chips .chip { background:var(--paper); box-shadow:0 1px 4px #1b2f2826; }
+.quick-chips .chip[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
+.quick-popup { top:92px; width:340px; padding:12px 14px; }
+.quick-popup .filter-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+@media(max-width:650px) { .quick-popup { width:100%; } }

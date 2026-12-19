@@ -63,3 +63,11 @@ test("activity requires enabled config with a valid reference month", () => {
   assert.equal(activeMonth({enabled:true,origin_month:"2027-01"}),"2027-01");
   assert.match(render(Results,{query,data,rows,origin:"2027-02"}),/2026-12까지의 12개월/);
 });
+
+test("renewal shows conclusion first, then assumption, market and change cards in order", () => {
+  const html = render(Results,{query:{deposit:40000},data:{current:{...item,median:80000,previous:70000},scenario:89250,items:[]},
+    rows:[],origin:null});
+  assert.match(html,/data-testid="renewal-conclusion"[^>]*>5% 인상 시\(8억 9,250만원\)/);
+  const order = ["renewal-conclusion","① 내 재계약 가정액","② 현재 신규 시세","③ 2년 전 시세"].map(label => html.indexOf(label));
+  assert.ok(order.every((at,i) => at > -1 && (!i || at > order[i-1])), String(order));
+});
