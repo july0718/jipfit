@@ -22,12 +22,15 @@ export function median(values) {
 }
 
 // Same rule as the chart's monthly median: cancelled and non-positive trades never count.
+// index is the row's position in the input, so the paged table can place a one-trade badge.
 function validTrades(rows) {
   const trades = [];
+  let index = 0;
   for (const row of rows || []) {
+    const position = index++;
     const price = Number(row?.price_manwon);
     if (row?.is_cancelled || !(price > 0) || typeof row?.contract_date !== "string") continue;
-    trades.push({date: row.contract_date.slice(0, 10), price});
+    trades.push({date: row.contract_date.slice(0, 10), price, index: position});
   }
   return trades;
 }
@@ -73,4 +76,23 @@ export function tradeSummary(rows, today = new Date()) {
     count1y: trades.filter(t => t.date >= yearStart).length,
     count3y: trades.filter(t => t.date >= threeYearStart).length
   };
+}
+
+// Highest and lowest single trades in the rows given (the detail view passes the selected period).
+// Cancelled and non-positive trades never count. A price that repeats is marked only on its most
+// recent trade; on the same contract date the first row wins, because /api/trades lists newer trade
+// ids first. Returns null when fewer than two valid trades remain or the highest and lowest prices
+// are equal, so callers can hide both the summary and the badges.
+// → { high: {price, date, index}, low: {price, date, index} } | null
+export function tradeExtremes(rows) {
+  const trades = validTrades(rows);
+  if (trades.length < 2) return null;
+  let high = trades[0], low = trades[0];
+  for (let i = 1; i < trades.length; i++) {
+    const trade = trades[i];
+    if (trade.price > high.price || (trade.price === high.price && trade.date > high.date)) high = trade;
+    if (trade.price < low.price || (trade.price === low.price && trade.date > low.date)) low = trade;
+  }
+  if (high.price === low.price) return null;
+  return {high: {...high}, low: {...low}};
 }

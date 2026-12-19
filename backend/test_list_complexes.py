@@ -140,6 +140,18 @@ class ListComplexesTests(unittest.TestCase):
             self.assertEqual(answers, [old])
             self.assertNotEqual(main.list_complexes(include_sort=True, district="광진구"), old)
 
+    def test_forecast_averages_wait_for_every_list_and_an_approved_model(self):
+        rows = [{"complex_id": "x", "predictable": True, "returns": {"12": 8.0}}]
+        with self.database(rows) as (loader, _), patch.object(main, "approved_bytes") as approved:
+            main.list_complexes(include_sort=True, district="광진구")
+            self.assertEqual(main.forecast_averages(), {})
+            main.keep_lists_ready(self.stopping())
+            calls = loader.call_count
+            self.assertEqual(main.forecast_averages(), dict.fromkeys(main.DISTRICTS.values(), 8.0))
+            self.assertEqual(loader.call_count, calls)
+            approved.side_effect = main.ModelApprovalError("x")
+            self.assertEqual(main.forecast_averages(), {})
+
     def test_a_failed_district_keeps_the_old_list_and_the_others_go_on(self):
         with self.database() as (loader, _):
             main.list_complexes(include_sort=True, district="광진구")

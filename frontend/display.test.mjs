@@ -4,7 +4,8 @@ import { EXCLUSIVE_BANDS, MEDIUM_CONFIDENCE_BADGE, MEDIUM_CONFIDENCE_NOTE, ONE_Y
   PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok, formatWon, groupPyeongLabel,
   forecastPeriodLabel, hasOneYearForecast, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
   isMediumConfidence, isOneYearHorizon, markerGroup, markerPyeongLabel, oneYearCautionFor, perPyeong, pickReturn, pyeongBasis,
-  schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel, unitTypeLines } from "./display.mjs";
+  schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel, unitTypeLines,
+  TRADE_LABEL, BASE_LABEL, RANGE24_LABEL, forecastLabel, recentTradesLabel, rangeCoverageLabel, unitAreaLabel } from "./display.mjs";
 
 const confirmed = (low, high = low) => ({pyeong_min: low, pyeong_max: high});
 
@@ -216,4 +217,26 @@ test("a missing selected horizon falls back to the longest available period for 
   assert.equal(pickReturn({}, 6), null);
   assert.equal(pickReturn(null, 6), null);
   assert.equal(pickReturn({3: null, 6: "x"}, 6), null);
+});
+
+test("shared UI labels name the basis of each price and keep the old horizon labels", () => {
+  assert.deepEqual([TRADE_LABEL, BASE_LABEL, RANGE24_LABEL], ["최근 실거래", "예측 기준가", "24개월 참고 범위"]);
+  assert.equal(forecastLabel(6), "6개월 예측");
+  assert.equal(forecastLabel(24), "24개월 예측");
+  assert.equal(recentTradesLabel(88), "최근 1년 거래 88건");
+  assert.equal(recentTradesLabel(1234), "최근 1년 거래 1,234건");
+  assert.equal(recentTradesLabel(0), "최근 1년 거래 0건");
+  assert.equal(recentTradesLabel(null), "최근 1년 거래 0건");
+  assert.equal(rangeCoverageLabel({coverage_pct: 63.8}), "과거 검증 포함률 약 64%");
+  assert.equal(rangeCoverageLabel({coverage_pct: 70}), "과거 검증 포함률 약 70%");
+  assert.equal(horizonLabel(12), "1년");
+  assert.equal(horizonLabel(6), "6개월");
+});
+
+test("unitAreaLabel switches between supply pyeong and exclusive square metres", () => {
+  const group = {pyeong_min: 33, pyeong_max: 33, representative_area: 84.32};
+  assert.equal(unitAreaLabel(group, "pyeong"), groupPyeongLabel(group));
+  assert.equal(unitAreaLabel(group, "m2"), "전용 84.32㎡");
+  assert.equal(unitAreaLabel(group), groupPyeongLabel(group));
+  assert.equal(unitAreaLabel({}, "m2"), "전용 —");
 });

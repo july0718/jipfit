@@ -23,8 +23,8 @@ const summary = [];
 async function verify(page, report) {
   const list = page.locator("section.complex-list");
   // 변화율·전세 토글은 지도 우측 도구 모음에 있다.
-  const sale = page.getByRole("checkbox", {name: /변화율 표시/});
-  const toggle = page.getByRole("checkbox", {name: /전세 AI 거래 전망 표시/});
+  const sale = page.getByRole("checkbox", {name: /매매가 예측 표시/});
+  const toggle = page.getByRole("checkbox", {name: /전세 거래 예측 표시/});
   const grades = list.locator(".jeonse-grades");
   const selects = list.locator(".list-controls select");
   const ready = () => page.locator('section.complex-list[aria-busy="false"]').waitFor({timeout: 180000});
@@ -286,7 +286,7 @@ async function verify(page, report) {
   const price = value => (value / 10000).toFixed(1) + "억";
   assert.equal(await card.locator("strong").innerText(),
     price(range.low_price_manwon) + " ~ " + price(range.high_price_manwon));
-  await card.getByText("실측 포함률 약 " + Math.round(range.coverage_pct) + "%").waitFor();
+  await card.getByText("과거 검증 포함률 약 " + Math.round(range.coverage_pct) + "%").waitFor();
   await page.getByRole("img", {name: /24개월 후 매매가 범위/}).waitFor();
   await overflowCheck(detailPane);
   await card.scrollIntoViewIfNeeded();

@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useMemo, useState} from "react";
 import {indicatorPercent, dashboardIndicators as jeonseIndicators, koreanAmount, renewalConclusion, rentalValue, smallSampleLabel} from "./rentals.mjs";
 
 async function api(path, signal, data) {
@@ -62,6 +62,11 @@ export function activities(items, rows) {
   });
 }
 
+// Which homes get a grade: the list, and in a renewal the current home before it.
+export function ratedItems(data) {
+  return !data ? undefined : data.current ? [data.current, ...data.items] : data.items;
+}
+
 function useActivities(items, origin) {
   const [result, setResult] = useState(null);
   useEffect(() => {
@@ -79,7 +84,7 @@ function useActivities(items, origin) {
   return origin && items && result?.origin === origin && result.items === items ? result.rows : null;
 }
 
-function Card({item, activity, showActivity, budget, origin}) {
+function Card({item, activity, showActivity, loading, budget, origin}) {
   const {complex_id,name,address,area,n,median,ratio,change,previous,previous_n,sale_n,distance_m} = item;
   const difference = median - previous;
   const stats = jeonseIndicators({
@@ -94,7 +99,7 @@ function Card({item, activity, showActivity, budget, origin}) {
   return <article data-testid="personal-card">
     <div className="jp-tags">
       {budget != null && <span data-band={band}>{band}</span>}
-      {showActivity && <span data-testid="activity-badge" data-grade={activity?.grade}>거래 전망 · {activity?.grade || "자료 부족"}</span>}
+      {showActivity && <span data-testid="activity-badge" data-grade={activity?.grade}>전세 거래 예측 · {activity?.grade || (loading ? "조회 중" : "자료 부족")}</span>}
     </div>
     <h3>{name} · {area}㎡</h3>
     <small>{address}{Number.isFinite(distance_m) && " · " + rentalValue(Math.round(distance_m),"m")}</small>
@@ -123,11 +128,9 @@ export function Results({data, query, origin, rows, onPage}) {
       change_pct:current.change, difference_manwon:current.median - current.previous,
       absolute_difference_manwon:Math.abs(current.median - current.previous), label:null}
   }).changeText : "";
-  const cards = activeOnly => items.map((item,i) => {
-    if (activeOnly && rows?.[i]?.grade !== "활발") return null;
-    return <Card key={JSON.stringify([item.complex_id,item.area])} item={item}
-      origin={origin} budget={query.budget} showActivity={enabled && (!renewal || activeOnly)} activity={rows?.[i]}/>;
-  });
+  // `rows` follows ratedItems(): the current home first in a renewal, then the list in its own order.
+  const card = (item, i) => <Card key={JSON.stringify([item.complex_id,item.area])} item={item}
+    origin={origin} budget={query.budget} showActivity={enabled} loading={enabled && !rows} activity={rows?.[i]}/>;
   return <section data-testid="personal-results">
     {renewal && <div data-testid="renewal-comparison">
       <h2>만기 보증금 비교</h2>
@@ -144,19 +147,14 @@ export function Results({data, query, origin, rows, onPage}) {
           <small>{changeText}</small></article>
       </div>
       <h2>현재 단지 지표</h2>
-      <div className="jp-grid"><Card item={current}/></div>
+      <div className="jp-grid">{card(current, 0)}</div>
       <h2>예산 내 주변 단지</h2>
       <p>가정액 {rentalValue(scenario)} 이하 · 반경 3km 이내 · 전용면적 ±5㎡ · 가까운 순</p>
     </div>}
     {!renewal && <h2>{query.district} · {total}개 면적</h2>}
-    {enabled && <p>향후 3개월 신규 전세 거래 전망은 서울 내 상대평가입니다. 가격이나 매물 수를 예측하지 않습니다.</p>}
+    {enabled && <p className="jp-activity-note">전세 거래 예측은 앞으로 3개월 안에 신규 전세 계약이 나올 가능성을 서울 안에서 비교한 등급입니다. 거래 건수·가격·매물 수를 예측하지 않습니다.</p>}
     {!items.length && <p>조건에 맞는 단지가 없습니다.</p>}
-    <div className="jp-grid">{cards(false)}</div>
-    {renewal && enabled && <section data-testid="activity-nearby">
-      <h2>예산 내 주변 활발 단지</h2>
-      {rows?.some(row => row?.grade === "활발") ? <div className="jp-grid">{cards(true)}</div>
-        : <p>{items.length && !rows ? "조회 중…" : items.length && !rows.some(Boolean) ? "자료 부족" : "활발로 확인된 단지가 없습니다."}</p>}
-    </section>}
+    <div className="jp-grid">{items.map((item,i) => card(item, renewal ? i + 1 : i))}</div>
     {!renewal && total > 12 && <div className="jp-pages">
       <button data-testid="personal-prev" disabled={!page} onClick={() => onPage(page-1)}>이전</button>
       {page+1} / {Math.ceil(total/12)}
@@ -177,7 +175,7 @@ export default function Personal({embedded = false}) {
   const selected = homes.data?.find(home => home.complex_id === id);
   const result = useRequest(query && (renewal ? "renewal" : "search"), query);
   const origin = useOrigin();
-  const rows = useActivities(result.data?.items, origin);
+  const rows = useActivities(useMemo(() => ratedItems(result.data), [result.data]), origin);
   function clear() { setQuery(null); setInvalid(false); }
   function submit(event) {
     event.preventDefault();
@@ -193,7 +191,7 @@ export default function Personal({embedded = false}) {
     <div className="jp-modes">
       {["신규 탐색","만기 예정"].map((label,i) => <button key={label}
         data-testid={i ? "mode-b" : "mode-a"} aria-pressed={renewal === !!i}
-        onClick={() => { if (renewal !== !!i) { clear(); setRenewal(!!i); } }}>{label}</button>)}
+        onClick={() => { if (renewal !== !!i) { clear(); setId(""); setDeposit(""); setRenewal(!!i); } }}>{label}</button>)}
     </div>
     <form onChange={clear} onSubmit={submit}>
       <label>서울 자치구<select required name="district" value={district}
@@ -201,7 +199,8 @@ export default function Personal({embedded = false}) {
         <option value="">자치구 선택</option>
         {districts.data?.map(value => <option key={value}>{value}</option>)}
       </select></label>
-      {renewal ? <>
+      {/* Keys: without them React reuses the inputs of the other mode, values included. */}
+      {renewal ? <React.Fragment key="renewal">
         <label>현재 단지<select required name="complex_id" value={id} onChange={event => setId(event.target.value)}>
           <option value="">{homes.loading ? "조회 중…" : "단지 선택"}</option>
           {homes.data?.map(home => <option key={home.complex_id} value={home.complex_id}>{home.name} · {home.address}</option>)}
@@ -213,11 +212,11 @@ export default function Personal({embedded = false}) {
         <label>현재 보증금 (만원)<input required type="number" min="1" name="deposit" placeholder="예) 45000"
           value={deposit} onChange={event => setDeposit(event.target.value)}/>
           <output className="jp-amount" data-testid="deposit-preview">{koreanAmount(deposit) || "\u00a0"}</output></label>
-      </> : <>
+      </React.Fragment> : <React.Fragment key="search">
         <label>전세 예산 (만원)<input required type="number" min="1" name="budget" placeholder="예) 50000"/></label>
         <label>전용면적 이상 (㎡)<input required type="number" min="0" step="any" name="low" defaultValue="59"/></label>
         <label>전용면적 미만 (㎡)<input required type="number" min="0" step="any" name="high" defaultValue="85"/></label>
-      </>}
+      </React.Fragment>}
       <button data-testid="personal-submit" disabled={result.loading}>{renewal ? "보증금 비교" : "단지 찾기"}</button>
     </form>
     <aside>

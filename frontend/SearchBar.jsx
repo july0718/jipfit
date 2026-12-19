@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { inBatches } from "./staticData";
 import { groupDongs, isDemolitionConfirmed, positionedComplexes } from "./mapData";
-import { EMPTY_FILTERS, SCHOOL_LEVELS, activeFilters, searchComplexes, searchRegions } from "./housingAnalysis.mjs";
-import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, dongOf, formatEok, markerGroup, markerPyeongLabel }
+import { searchComplexes, searchRegions } from "./housingAnalysis.mjs";
+import { dongOf, formatEok, markerGroup, markerPyeongLabel }
   from "./display.mjs";
 import { SEOUL_ALL } from "./regionBounds.mjs";
 
@@ -12,15 +12,6 @@ const SEARCH_DELAY_MS = 150;
 const COMPLEX_LIMIT = 20;
 // Fewer name matches than this among the loaded districts starts a search of the whole city.
 const ENOUGH_RESULTS = 5;
-
-function Chips({ label, bands, selected, toggle }) {
-  return <div className="chip-line" role="group" aria-label={label}>
-    <span>{label}</span>
-    {bands.map(band => <button key={band.key} type="button" className="chip" aria-pressed={selected.includes(band.key)}
-      onClick={() => toggle(selected.includes(band.key) ? selected.filter(k => k !== band.key) : [...selected, band.key])}>
-      {band.label}</button>)}
-  </div>;
-}
 
 // District column, then the dongs of the district being looked at.
 function RegionPicker({ districts, region, complexesOf, load, onPickDistrict, onPickDong }) {
@@ -87,90 +78,11 @@ function RegionPicker({ districts, region, complexesOf, load, onPickDistrict, on
   </div>;
 }
 
-function FilterMenu({ filters, setFilters }) {
-  const panel = useRef(null);
-  // Opened from the keyboard, the focus moves in; Tab then walks the options without closing the menu.
-  useEffect(() => { panel.current?.querySelector("button, input, select")?.focus(); }, []);
-  const set = (key, value) => setFilters(previous => ({...previous, [key]: value}));
-  const number = (key, label, step = "1") => <label key={key}>{label}
-    <input type="number" min="0" step={step} inputMode="decimal" placeholder="제한 없음" value={filters[key]}
-      onChange={e => set(key, e.target.value)}/></label>;
-  return <div ref={panel} className="popup filter-popup" role="dialog" aria-label="조건">
-    <section><h3>전용면적</h3>
-      <Chips label="전용면적" bands={EXCLUSIVE_BANDS} selected={filters.exclusiveBands} toggle={v => set("exclusiveBands", v)}/>
-    </section>
-    <section><h3>단지</h3>
-      <Chips label="가격대" bands={PRICE_BANDS} selected={filters.priceBands} toggle={v => set("priceBands", v)}/>
-      <div className="filter-grid">
-        {number("yearMin", "준공연도 최소")}{number("yearMax", "준공연도 최대")}
-        {number("households", "최소 세대수")}{number("parking", "최소 세대당 주차(대)", "0.01")}
-        {number("station", "역까지 최대 직선거리(m)")}{number("school", "학교까지 최대 직선거리(m)")}
-        <label>학교급<select value={filters.schoolLevel} onChange={e => set("schoolLevel", e.target.value)}>
-          {SCHOOL_LEVELS.map(level => <option key={level}>{level}</option>)}</select></label>
-        <label className="filter-check"><input type="checkbox" checked={filters.onlyReady}
-          onChange={e => set("onlyReady", e.target.checked)}/> 예측 가능한 평형만</label>
-      </div>
-    </section>
-    <section><h3>고급 옵션</h3>
-      <Chips label="공급 평형대" bands={PYEONG_BANDS} selected={filters.pyeongBands} toggle={v => set("pyeongBands", v)}/>
-      <p className="filter-note" role="note">공급면적이 확인된 단지만 해당됩니다(현재 면적군의 약 4%). 평형이 확인되지 않은 단지는 전용면적으로 찾아 주세요.</p>
-    </section>
-    <button type="button" onClick={() => setFilters(EMPTY_FILTERS)}>조건 초기화</button>
-  </div>;
-}
-
-const NEW_BUILD_YEARS = 10;
-const STATION_METERS = "500";
-const LARGE_HOUSEHOLDS = "1000";
-
-// 자주 쓰는 조건을 한 줄 칩으로 꺼낸다. 값은 상세 필터와 같은 필터 상태를 공유한다.
-function QuickChips({ filters, setFilters, menu, toggle, detailCount }) {
-  const set = patch => setFilters(previous => ({...previous, ...patch}));
-  const newYear = String(new Date().getFullYear() - NEW_BUILD_YEARS);
-  const flag = (label, active, patch, off) => <button type="button" className="chip" aria-pressed={active}
-    onClick={() => set(active ? off : patch)}>{label}</button>;
-  const budgetOn = filters.priceBands.length > 0 || filters.priceMin !== "" || filters.priceMax !== "";
-  const sizeOn = filters.exclusiveBands.length > 0;
-  return <div className="quick-chips" role="group" aria-label="자주 쓰는 조건">
-    <button type="button" className="chip" data-menu="budget" aria-haspopup="dialog" aria-expanded={menu === "budget"}
-      aria-pressed={budgetOn} onClick={() => toggle("budget")}>예산 ▾</button>
-    <button type="button" className="chip" data-menu="size" aria-haspopup="dialog" aria-expanded={menu === "size"}
-      aria-pressed={sizeOn} onClick={() => toggle("size")}>면적 ▾</button>
-    {flag("역세권 500m", filters.station === STATION_METERS, {station: STATION_METERS}, {station: ""})}
-    {flag("신축 " + NEW_BUILD_YEARS + "년 이내", filters.yearMin === newYear && filters.yearMax === "",
-      {yearMin: newYear, yearMax: ""}, {yearMin: "", yearMax: ""})}
-    {flag("1,000세대+", filters.households === LARGE_HOUSEHOLDS, {households: LARGE_HOUSEHOLDS}, {households: ""})}
-    <button type="button" className="chip" data-menu="filter" aria-haspopup="dialog" aria-expanded={menu === "filter"}
-      aria-pressed={detailCount > 0} onClick={() => toggle("filter")}>상세 필터{detailCount > 0 && " " + detailCount} ▾</button>
-  </div>;
-}
-
-function BudgetMenu({ filters, setFilters }) {
-  const set = (key, value) => setFilters(previous => ({...previous, [key]: value}));
-  return <div className="popup quick-popup" role="dialog" aria-label="예산">
-    <Chips label="가격대" bands={PRICE_BANDS} selected={filters.priceBands} toggle={v => set("priceBands", v)}/>
-    <div className="filter-grid">
-      <label>최소 (억 원)<input type="number" min="0" step="0.1" inputMode="decimal" placeholder="제한 없음"
-        value={filters.priceMin} onChange={e => set("priceMin", e.target.value)}/></label>
-      <label>최대 (억 원)<input type="number" min="0" step="0.1" inputMode="decimal" placeholder="제한 없음"
-        value={filters.priceMax} onChange={e => set("priceMax", e.target.value)}/></label>
-    </div>
-  </div>;
-}
-
-function SizeMenu({ filters, setFilters }) {
-  return <div className="popup quick-popup" role="dialog" aria-label="면적">
-    <Chips label="전용면적" bands={EXCLUSIVE_BANDS} selected={filters.exclusiveBands}
-      toggle={v => setFilters(previous => ({...previous, exclusiveBands: v}))}/>
-  </div>;
-}
-
-function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, setOpen, onFocusOpen, onPickRegion, onPickComplex }) {
+function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, setOpen, onFocusOpen, onPickRegion, onPickComplex, inputRef }) {
   const [term, setTerm] = useState("");
   const [active, setActive] = useState(0);
   const [citywide, setCitywide] = useState(false);
   const [failed, setFailed] = useState(false);
-  const input = useRef(null);
   useEffect(() => {
     const timer = setTimeout(() => { setTerm(query.trim()); setActive(0); }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
@@ -207,7 +119,7 @@ function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, se
   function pick(item) {
     if (!item) return;
     setOpen(false);
-    input.current.blur();
+    inputRef.current?.blur();
     if (item.complex) {
       setQuery(item.complex.name);
       onPickComplex(item.complex);
@@ -235,7 +147,7 @@ function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, se
 
   return <form className="search-field" role="search" onSubmit={submit}>
     <span className="search-kind">단지</span>
-    <input ref={input} type="search" value={query} placeholder="단지명을 입력하세요" aria-label="단지명 검색"
+    <input ref={inputRef} type="search" value={query} placeholder="단지명을 입력하세요" aria-label="단지명 검색"
       role="combobox" aria-expanded={shown} aria-controls="search-suggestions" aria-activedescendant={activeId}
       autoComplete="off" onChange={e => { setQuery(e.target.value); setOpen(true); }} onFocus={onFocusOpen}
       onKeyDown={onKeyDown}/>
@@ -262,12 +174,19 @@ function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, se
   </form>;
 }
 
-export default function SearchBar({ districts, region, complexesOf, load, filters, setFilters, onPickDistrict,
-  onPickDong, onPickComplex }) {
+const SearchBar = forwardRef(function SearchBar({ districts, region, complexesOf, load, onPickDistrict,
+  onPickDong, onPickComplex }, ref) {
   const [menu, setMenu] = useState("");
   const [query, setQuery] = useState("");
   const root = useRef(null);
-  const chips = activeFilters(filters);
+  const inputRef = useRef(null);
+  useImperativeHandle(ref, () => ({
+    focusSearch() {
+      setMenu("search");
+      requestAnimationFrame(() => inputRef.current?.focus());
+    },
+    openRegion() { setMenu("region"); }
+  }), []);
   useEffect(() => {
     if (!menu) return;
     const outside = event => { if (!root.current.contains(event.target)) setMenu(""); };
@@ -277,7 +196,7 @@ export default function SearchBar({ districts, region, complexesOf, load, filter
   function onKeyDown(event) {
     if (event.key !== "Escape" || !menu) return;
     event.preventDefault();
-    root.current.querySelector('[data-menu="' + menu + '"]')?.focus();
+    (root.current.querySelector('[data-menu="' + menu + '"]') || inputRef.current)?.focus();
     setMenu("");
   }
   const toggle = name => setMenu(current => current === name ? "" : name);
@@ -293,21 +212,14 @@ export default function SearchBar({ districts, region, complexesOf, load, filter
         <span className="wide">{region.district === SEOUL_ALL ? "" : CITY + " "}</span><span>{region.district}</span>
         {region.dong && <span className="wide"> {region.dong}</span>}<i aria-hidden="true">▾</i>
       </button>
-      <ComplexSearch districts={districts} complexesOf={complexesOf} load={load} query={query} setQuery={setQuery}
+      <ComplexSearch districts={districts} complexesOf={complexesOf} load={load} query={query} setQuery={setQuery} inputRef={inputRef}
         open={menu === "search"} setOpen={value => setMenu(current => value ? "search" : current === "search" ? "" : current)}
         onFocusOpen={() => setMenu(current => current || "search")}
         onPickRegion={pickRegion} onPickComplex={onPickComplex}/>
     </div>
     {menu === "region" && <RegionPicker districts={districts} region={region} complexesOf={complexesOf} load={load}
       onPickDistrict={onPickDistrict} onPickDong={(district, dong) => { setMenu(""); onPickDong(district, dong); }}/>}
-    <QuickChips filters={filters} setFilters={setFilters} menu={menu} toggle={toggle} detailCount={chips.length}/>
-    {menu === "budget" && <BudgetMenu filters={filters} setFilters={setFilters}/>}
-    {menu === "size" && <SizeMenu filters={filters} setFilters={setFilters}/>}
-    {menu === "filter" && <FilterMenu filters={filters} setFilters={setFilters}/>}
-    {chips.length > 0 && !menu && <div className="applied-chips" aria-label="켠 조건">
-      {chips.map(chip => <button key={chip.key} type="button" className="chip" aria-label={chip.label + " 조건 해제"}
-        onClick={() => setFilters(chip.clear)}>{chip.label} <span aria-hidden="true">×</span></button>)}
-      <button type="button" className="chip reset" onClick={() => setFilters(EMPTY_FILTERS)}>초기화</button>
-    </div>}
   </div>;
-}
+});
+
+export default SearchBar;

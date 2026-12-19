@@ -103,7 +103,7 @@ function DepositCheck({type, report, sale = {}, scenario = {}, setScenario}) {
         {" "}{forecast ? "예측은 1년까지만" : "보증금과 하락 가정만"} 표시합니다.</li>}
       <li>하락 가정은 AI 예측이 아니라 직접 고른 계산입니다. 전용 {area}의 최근 {report.months}개월 매매 중앙값 {koreanAmount(result.sale)}({type.sale.n}건)에서 시작합니다.</li>
       {shared && <li>그래프의 실거래와 예측은 {groupLabel || "같은 평형"} 묶음 기준이라 전용 {area}만의 매매 중앙값과 다를 수 있습니다.</li>}
-      {range && <li>24개월 범위는 참고용이며 과거 실측 포함률은 약 {Math.round(range.coverage_pct)}%입니다.</li>}
+      {range && <li>24개월 참고 범위의 과거 검증 포함률은 약 {Math.round(range.coverage_pct)}%입니다.</li>}
       <li>등기부에 먼저 잡힌 대출과 경매 비용은 빠져 있어 실제 위험은 더 클 수 있습니다.</li>
     </ul>
   </div>;
@@ -143,13 +143,13 @@ export function Dashboard({report, type, select, results, retry, sale, scenario,
   const result = forecast(type, results);
   return <>
     <section data-testid="outlook">
-      <div className="jr-row"><h3>AI 전세 거래 전망</h3>
+      <div className="jr-row"><h3>전세 거래 예측</h3>
         <select aria-label="전용면적" value={area} onChange={e => select(e.target.value)}>
           {report.types.map(t => <option key={areaKey(t)} value={areaKey(t)}>{t.exclusive_m2 ?? t.area}㎡</option>)}
         </select>
       </div>
       <div className="jr-hero" aria-live="polite">
-        <h4>향후 3개월 신규 전세 거래 전망</h4>
+        <h4>앞으로 3개월 신규 전세 거래</h4>
         <Grade result={result} main/>
         {result?.status === "ok" && <p>{result.start} ~ {result.end} · 기준월 {result.origin} · 자료 기준월 {result.through}</p>}
         <small>서울 전체 상대평가 · 공시 시차 2개월</small>
@@ -166,8 +166,8 @@ export function Dashboard({report, type, select, results, retry, sale, scenario,
     <section>
       <h3>단지 전체 면적 비교</h3>
       <p>최근 {report.months}개월 신규 순수전세 중앙값 기준 · 면적을 선택하면 상세 내역이 바뀝니다.</p>
-      <div className="jr-scroll"><table data-testid="comparison" aria-label="전용면적별 실거래와 전망">
-        <thead><tr>{["전용면적","최근 신규 전세가","전세가율","최근 신규 건수","AI 거래 전망"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <div className="jr-scroll"><table data-testid="comparison" aria-label="전용면적별 실거래와 예측">
+        <thead><tr>{["전용면적","최근 신규 전세가","전세가율","최근 신규 건수","전세 거래 예측"].map(h => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{report.types.map(t => <tr key={areaKey(t)} data-selected={area === areaKey(t)} onClick={() => select(areaKey(t))}>
           <th scope="row"><button type="button" aria-pressed={area === areaKey(t)}>{t.exclusive_m2 ?? t.area}㎡</button></th>
           <td>{rentalValue(t.jeonse.median)}</td><td>{indicatorPercent(jeonseIndicators(t).ratio)}</td>

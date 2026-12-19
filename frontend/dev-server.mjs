@@ -69,6 +69,8 @@ async function proxy(request, response, url) {
     {"/api/predict": mockForecast, "/api/complexes": mockRows}[url.pathname];
   if (rewrite) body = Buffer.from(JSON.stringify(rewrite(JSON.parse(body))));
   const out = {"Content-Type": answer.headers.get("content-type") || "application/json", "Cache-Control": "no-store"};
+  const edition = answer.headers.get("x-jipfit-edition"); // the jeonse map checks it on every answer
+  if (edition) out["X-Jipfit-Edition"] = edition;
   const cookies = answer.headers.getSetCookie();
   if (cookies.length) out["Set-Cookie"] = cookies;
   response.writeHead(answer.status, out);

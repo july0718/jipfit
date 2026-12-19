@@ -216,7 +216,7 @@ test("the two-year check reports results without borrowing another group's forec
   assert.doesNotMatch(first, /재계약 비교/);
   assert.match(html(riskType(), {text: "80000"}), /5% 인상 시\(8억 4,000만원\)/);
   assert.match(first, /range-funnel/);
-  assert.match(first, /실측 포함률은 약 63%/);
+  assert.match(first, /24개월 참고 범위의 과거 검증 포함률은 약 63%입니다\./);
   assert.equal(first.match(/class="forecast-caution"/g).length, 1);
   assert.doesNotMatch(first, /안전|최악/);
   assert.match(html(riskType(), {drop: 10}), /1억원 남음/);
@@ -236,9 +236,9 @@ test("the two-year check reports results without borrowing another group's forec
     const other = html(riskType({area_group}));
     assert.match(other, /위에서 해당 평형을 선택하면 예측과 함께 볼 수 있습니다/);
     assert.match(other, /<dl>/);
-    assert.doesNotMatch(other, /<svg|실측 포함률/);
+    assert.doesNotMatch(other, /<svg|검증 포함률/);
   }
   const noRange = html(riskType(), undefined, {...forecast, range_24: null});
   assert.match(noRange, /24개월 참고 범위가 없어/);
-  assert.doesNotMatch(noRange, /range-funnel|실측 포함률/);
+  assert.doesNotMatch(noRange, /range-funnel|검증 포함률/);
 });

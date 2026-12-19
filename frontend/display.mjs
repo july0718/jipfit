@@ -240,3 +240,14 @@ export function horizonExplanation(explanation, months) {
     .sort((a, b) => Math.abs(b.percent_points) - Math.abs(a.percent_points));
   return {...horizon, factors, correction: horizon.factors.find(f => f.key === "correction")};
 }
+
+// Shared labels for the UI work (list, pin, detail and comparison use the same words).
+export const TRADE_LABEL = "최근 실거래";
+export const BASE_LABEL = "예측 기준가";
+export const RANGE24_LABEL = "24개월 참고 범위";
+export const forecastLabel = months => months + "개월 예측";
+export const recentTradesLabel = count => "최근 1년 거래 " + Number(count || 0).toLocaleString("ko-KR") + "건";
+export const rangeCoverageLabel = range => "과거 검증 포함률 약 " + Math.round(range.coverage_pct) + "%";
+// unit: "pyeong" | "m2"
+export const unitAreaLabel = (group, unit) => unit === "m2"
+  ? "전용 " + formatArea(group?.representative_area) : groupPyeongLabel(group);

@@ -108,11 +108,16 @@ test("Pages forwards the district endpoint to the existing API origin", async t 
   assert.deepEqual(await response.json(), districts);
 });
 
-test("viewport and zoom cluster behavior stay the same", () => {
+test("zoom steps decide between circles, representative pins and every pin (session I)", () => {
+  // Changed from the old rule (90px cells below zoom 15, nothing grouped from 15): 12-13 circles only,
+  // 14-16 representative pins + circles, 17 and up every pin. The selected complex is always a pin.
   const points = [0, 1, 2].map(i => ({complex_id: String(i), latitude: 37.55, longitude: 127.1}));
-  assert.deepEqual(clusterMarkers(points, 11, "0").map(p => p.count || 1), [1, 2]);
-  assert.deepEqual(clusterMarkers(points, 15), points);
-  assert.deepEqual(clusterMarkers(points, 11, "0")[1].ids, ["1", "2"]);
+  const at12 = clusterMarkers(points, 12, "0");
+  assert.deepEqual(at12.map(p => p.count || 1), [1, 2]);
+  assert.equal(at12[0].complex_id, "0");
+  assert.deepEqual(at12[1].ids, ["1", "2"]);
+  assert.deepEqual(clusterMarkers(points, 17), points);
+  assert.deepEqual(clusterMarkers(points, 18), points);
   assert.deepEqual(districtNames(districts, [37.52, 127.06, 37.56, 127.09]), ["광진구"]);
 });
 
@@ -339,7 +344,7 @@ test("from afar the map shows districts by name instead of complexes", () => {
   const far = mapPins(points, [...districts, {name: "좌표 없음"}], 11);
   assert.deepEqual(far.map(p => p.district.name), ["광진구", "강서구"]);
   assert.ok(Math.abs(far[0].latitude - 37.55) < 1e-9 && Math.abs(far[0].longitude - 127.09) < 1e-9);
-  assert.deepEqual(mapPins(points, districts, 12), points);
+  assert.deepEqual(mapPins(points, districts, 17), points);
 });
 
 test("highlighted complexes stay out of clusters and are drawn as their own pins on top", () => {
