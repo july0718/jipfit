@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { EMPTY_FILTERS, SCHOOL_LEVELS, activeFilters } from "./housingAnalysis.mjs";
 import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS } from "./display.mjs";
@@ -77,28 +77,134 @@ function BandChips({ label, bands, selected, onToggle }) {
   </div>;
 }
 
-// Props: {filters, setFilters, onOpen} — 목록 위 한 줄 칩. 예산·면적·상세 필터는 필터 화면을 열고,
-// 역세권·신축·세대수는 여기서 바로 켜고 끈다. 켜진 조건은 아래 칩으로 지울 수 있다.
-export function FilterBar({ filters, setFilters, onOpen }) {
+// 가격·면적 칩 글자. 고른 값이 하나면 그 값, 둘 이상이면 개수로 쓴다.
+const rangeText = (min, max) => filled(min) && filled(max) ? min + "~" + max + "억" : filled(min) ? min + "억 이상" : max + "억 이하";
+export function priceChipLabel(filters) {
+  const f = {...EMPTY_FILTERS, ...filters};
+  const bands = f.priceBands || [];
+  const custom = filled(f.priceMin) || filled(f.priceMax);
+  const count = bands.length + (custom ? 1 : 0);
+  if (count === 0) return "가격";
+  if (count > 1) return "가격 " + count + "개";
+  return "가격 " + (bands.length ? PRICE_BANDS.find(band => band.key === bands[0])?.label || "" : rangeText(f.priceMin, f.priceMax));
+}
+
+export function sizeChipLabel(filters) {
+  const bands = {...EMPTY_FILTERS, ...filters}.exclusiveBands || [];
+  if (bands.length === 0) return "면적";
+  if (bands.length > 1) return "면적 " + bands.length + "개";
+  return "면적 " + (EXCLUSIVE_BANDS.find(band => band.key === bands[0])?.label || "");
+}
+
+// Props: {filters, setFilters, onOpen, compact} — 지도 위 한 줄 칩. 가격·면적은 칩 아래 작은 창에서 바로 고르고,
+// 역세권·신축·세대수는 칩 자체가 켜고 끄는 스위치다. compact(960px 미만)에서는 가격·면적도 전체 화면 필터를 연다.
+// 켠 조건 줄은 AppliedFilters가 목록 맨 위에 그린다.
+export function FilterBar({ filters, setFilters, onOpen, compact = false }) {
   const f = {...EMPTY_FILTERS, ...filters};
   const year = new Date().getFullYear();
   const chips = activeFilters(f);
+  const [openKey, setOpenKey] = useState(null);
+  const [popLeft, setPopLeft] = useState(0);
+  const [edge, setEdge] = useState({left: false, right: false});
+  const root = useRef(null);
+  const scroller = useRef(null);
+  const chipRefs = useRef({});
   const open = () => { if (onOpen) onOpen(); };
   const toggleQuick = key => setFilters(previous => ({...previous, ...quickChipPatch(previous, key, year)}));
-  return <div className="filter-bar">
-    <div className="filter-bar-chips" role="group" aria-label="빠른 조건">
+  const error = priceError(f);
+  const measure = () => {
+    const node = scroller.current;
+    if (!node) return;
+    setEdge(previous => {
+      const next = {left: node.scrollLeft > 1, right: node.scrollLeft + node.clientWidth < node.scrollWidth - 1};
+      return previous.left === next.left && previous.right === next.right ? previous : next;
+    });
+  };
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    measure();
+    const onScroll = () => { setOpenKey(null); measure(); };
+    node.addEventListener("scroll", onScroll, {passive: true});
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(node);
+    window.addEventListener("resize", measure);
+    return () => { node.removeEventListener("scroll", onScroll); observer?.disconnect(); window.removeEventListener("resize", measure); };
+  });
+  useEffect(() => {
+    if (!openKey) return;
+    const outside = event => { if (!root.current?.contains(event.target)) setOpenKey(null); };
+    const escape = event => {
+      if (event.key !== "Escape") return;
+      chipRefs.current[openKey]?.focus();
+      setOpenKey(null);
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("touchstart", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("touchstart", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [openKey]);
+  const togglePopover = key => {
+    if (compact) return open();
+    if (openKey === key) return setOpenKey(null);
+    const chip = chipRefs.current[key], box = root.current;
+    if (chip && box) {
+      const left = chip.getBoundingClientRect().left - box.getBoundingClientRect().left;
+      setPopLeft(Math.max(0, Math.min(left, box.clientWidth - 304)));
+    }
+    setOpenKey(key);
+  };
+  const toggle = (line, key) => setFilters(previous => toggleBand(previous, line, key));
+  const reset = section => setFilters(previous => resetSection(previous, section));
+  const set = (key, value) => setFilters(previous => ({...previous, [key]: value}));
+  const popChip = (key, label, active) => <button type="button" className="chip" data-active={active}
+    ref={node => { chipRefs.current[key] = node; }} aria-haspopup={compact ? undefined : "dialog"}
+    aria-expanded={compact ? undefined : openKey === key} onClick={() => togglePopover(key)}>{label}</button>;
+  const scrollBy = amount => scroller.current?.scrollBy({left: amount, behavior: "smooth"});
+  return <div className="map-filters" ref={root}>
+    <button type="button" className="map-filter-arrow" aria-label="조건 줄 왼쪽으로 넘기기" hidden={!edge.left}
+      onClick={() => scrollBy(-240)}><span aria-hidden="true">‹</span></button>
+    <div className="map-filter-chips" role="group" aria-label="빠른 조건" ref={scroller}>
       <button type="button" className="chip" data-active={chips.length > 0} onClick={open}>상세 필터 {chips.length}</button>
-      <button type="button" className="chip" data-active={hasBudget(f)} onClick={open}>예산</button>
-      <button type="button" className="chip" data-active={hasSize(f)} onClick={open}>면적</button>
+      {popChip("price", priceChipLabel(f), hasBudget(f))}
+      {popChip("size", sizeChipLabel(f), hasSize(f))}
       {QUICK_CHIPS.map(chip => <button key={chip.key} type="button" className="chip"
         aria-pressed={quickChipState(f, chip.key, year)} onClick={() => toggleQuick(chip.key)}>{chip.label}</button>)}
     </div>
-    {chips.length > 0 && <div className="filter-bar-applied" role="group" aria-label="켠 조건">
-      {chips.map(chip => <button key={chip.key} type="button" className="chip" aria-label={chip.label + " 조건 해제"}
-        onClick={() => setFilters(chip.clear)}>{chip.label} <span aria-hidden="true">×</span></button>)}
-      <button type="button" className="chip reset" onClick={() => setFilters(EMPTY_FILTERS)}>초기화</button>
+    <button type="button" className="map-filter-arrow" aria-label="조건 줄 오른쪽으로 넘기기" hidden={!edge.right}
+      onClick={() => scrollBy(240)}><span aria-hidden="true">›</span></button>
+    {openKey === "price" && <div className="filter-popover" role="dialog" aria-label="가격" style={{left: popLeft}}>
+      <div className="filter-section-head"><h3>가격</h3>
+        <button type="button" className="filter-section-reset" aria-label="가격 초기화" onClick={() => reset("price")}>초기화</button></div>
+      <BandChips label="가격대" bands={PRICE_BANDS} selected={f.priceBands || []} onToggle={key => toggle("priceBands", key)}/>
+      <div className="filter-grid">
+        <NumberField label="최소 (억 원)" field="priceMin" filters={f} step="0.1" onChange={set} invalid={Boolean(error)}/>
+        <NumberField label="최대 (억 원)" field="priceMax" filters={f} step="0.1" onChange={set} invalid={Boolean(error)}/>
+      </div>
+      {error && <p className="filter-error" id="filter-price-error" role="alert">{error}</p>}
+    </div>}
+    {openKey === "size" && <div className="filter-popover" role="dialog" aria-label="면적" style={{left: popLeft}}>
+      <div className="filter-section-head"><h3>전용면적</h3>
+        <button type="button" className="filter-section-reset" aria-label="전용면적 초기화" onClick={() => reset("exclusive")}>초기화</button></div>
+      <BandChips label="전용면적" bands={EXCLUSIVE_BANDS} selected={f.exclusiveBands || []}
+        onToggle={key => toggle("exclusiveBands", key)}/>
     </div>}
   </div>;
+}
+
+// 켠 조건 줄: 목록 맨 위에 둔다. 켠 조건이 없으면 아무것도 그리지 않는다.
+export function AppliedFilters({ filters, setFilters }) {
+  const chips = activeFilters({...EMPTY_FILTERS, ...filters});
+  if (!chips.length) return null;
+  return <div className="filter-bar"><div className="filter-bar-applied" role="group" aria-label="켠 조건">
+    {chips.map(chip => <button key={chip.key} type="button" className="chip" aria-label={chip.label + " 조건 해제"}
+      onClick={() => setFilters(chip.clear)}>{chip.label} <span aria-hidden="true">×</span></button>)}
+    <button type="button" className="chip reset" onClick={() => setFilters(EMPTY_FILTERS)}>초기화</button>
+  </div></div>;
 }
 
 function NumberField({ label, field, filters, onChange, step = "1", invalid = false }) {

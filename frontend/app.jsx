@@ -18,8 +18,9 @@ import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
 import { Brand, Entry, AccountActions, CompareTray, preferenceFilters } from "./Experience";
-import FilterPanel, { FilterBar } from "./FilterPanel";
-import MapLayers from "./MapLayers";
+import FilterPanel, { AppliedFilters, FilterBar } from "./FilterPanel";
+import MapLayers, { DongSwitch } from "./MapLayers";
+import { inDong, nearestDong } from "./dongScope.mjs";
 import SideRail, { railCurrent } from "./SideRail";
 import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
@@ -140,6 +141,8 @@ function App() {
   // The only district that loads until the user moves the map (first view, picked district or dong).
   const [pinned, setPinned] = useState(initialGu || "광진구");
   const [selection, setSelection] = useState(null);
+  // 동 고정: 누른 순간의 구·동 한 쌍. 주소에는 넣지 않는다.
+  const [dongLock, setDongLock] = useState(null);
   const [narrow, setNarrow] = useState(isNarrowNow);
   const [roomy, setRoomy] = useState(isRoomyNow);
   // 왼쪽 메뉴: 960px 이상은 접힘(72px) ↔ 펼침(168px), 미만은 서랍. 펼침 여부는 저장하지 않는다.
@@ -309,6 +312,7 @@ function App() {
     map.current?.fitBounds(bounds, DISTRICT_ZOOM + 1, maxZoom);
   }
   const pickDistrict = name => {
+    setDongLock(null);
     if (name === SEOUL_ALL) {
       const bounds = unionBounds(districts);
       if (!bounds) return;
@@ -326,6 +330,7 @@ function App() {
     if (bounds) moveTo(name, "", bounds);
   };
   async function pickDong(district, dong) {
+    setDongLock(null);
     setConditionScope(null);
     try {
       const complexes = positionedComplexes(groupComplexes(await load(district)))
@@ -338,8 +343,9 @@ function App() {
   }
 
   const zoomedOut = conditionScope === null && Boolean(mapView) && mapView.zoom <= DISTRICT_ZOOM;
+  // A locked dong keeps its district's data however far the map moves.
   const scope = conditionScope !== null ? (conditionScope ? [conditionScope] : districts.map(d => d.name))
-    : zoomedOut ? [] : loadScope(districts, mapView?.bounds, pinned);
+    : zoomedOut ? [] : dongLock ? [dongLock.district] : loadScope(districts, mapView?.bounds, pinned);
   const scopeKey = scope.join("|");
   const selectedDistrict = selection ? districtOf(selection.complexId) : "";
   // The district whose market summary sits above the list: the condition search's district, else the map's.
@@ -377,19 +383,26 @@ function App() {
   // Showing change badges only makes sense for groups that have a forecast, so the map and the list agree.
   const effectiveFilters = useMemo(
     () => showBadges ? {...filters, onlyReady: true} : filters, [filters, showBadges]);
-  const mapped = useMemo(() => positionedComplexes(scope.flatMap(name => complexesOf(name) || []))
+  const positioned = useMemo(() => positionedComplexes(scope.flatMap(name => complexesOf(name) || [])),
+    [scopeKey, complexesOf]);
+  const mapped = useMemo(() => positioned.filter(complex => inDong(complex.complex_id, dongLock))
     .map(complex => matchingComplex(complex, effectiveFilters))
     .map(complex => complex && {...complex, marker: markerGroup(complex.groups)})
-    .filter(complex => complex?.marker), [scopeKey, complexesOf, effectiveFilters]);
+    .filter(complex => complex?.marker), [positioned, dongLock, effectiveFilters]);
+  // The dong name uses the complexes before any condition filter, so a price chip never renames it.
+  const centerDong = useMemo(() => region.dong ? {district: region.district, dong: region.dong}
+    : nearestDong(positioned, mapView?.center), [positioned, mapView?.center, region]);
+  const dongShown = dongLock || (conditionScope === null && !zoomedOut && !listLoading ? centerDong : null);
+  useEffect(() => { if (dongLock && zoomedOut) setDongLock(null); }, [dongLock, zoomedOut]);
   const listOrder = useRef({key: "", ids: []});
   const listed = useMemo(() => {
-    const inView = mapView && conditionScope === null ? mapped.filter(c => insideBounds(c, mapView.bounds)) : mapped;
+    const inView = mapView && conditionScope === null && !dongLock ? mapped.filter(c => insideBounds(c, mapView.bounds)) : mapped;
     const key = JSON.stringify([sort, horizon, effectiveFilters]);
     const prevIds = listOrder.current.key === key ? listOrder.current.ids : [];
     const next = stabilizeList(inView, prevIds, list => sortComplexes(list, sort, horizon), listLoading);
     listOrder.current = {key, ids: next.map(c => c.complex_id)};
     return next;
-  }, [mapped, mapView, conditionScope, sort, horizon, effectiveFilters, listLoading]);
+  }, [mapped, mapView, conditionScope, dongLock, sort, horizon, effectiveFilters, listLoading]);
   const horizons = useMemo(() => [...new Set(mapped.flatMap(c => c.groups.flatMap(g =>
     Object.keys(g.returns || {}).map(Number).filter(isPublicMonth))))].sort((a, b) => a - b), [mapped]);
   useEffect(() => {
@@ -463,6 +476,7 @@ function App() {
     try {
       const complex = await findComplex(complexId);
       if (turn !== request.current) return;
+      setDongLock(lock => lock && inDong(complexId, lock) ? lock : null);
       const passing = matchingComplex(complex, filters);
       select(complexId, areaGroup ?? (markerGroup(passing?.groups) || markerGroup(complex.groups) ||
         complex.groups[0]).area_group, initialArea, Boolean(initialArea));
@@ -545,6 +559,7 @@ function App() {
     requestAnimationFrame(() => searchRef.current?.openRegion());
   }, []);
   const resetConditions = useCallback(() => {
+    setDongLock(null);
     setFilters(EMPTY_FILTERS);
     setConditionScope(null);
     setShowBadges(false);
@@ -602,9 +617,9 @@ function App() {
   }
 
   const allRows = useMemo(() => Object.values(rows).flat(), [rows]);
-  const highlights = useMemo(
-    () => withJeonse(highlightPins(allRows, account.profile.favorites, compared), visibleMatches),
-    [allRows, account.profile.favorites, compared, visibleMatches]);
+  const highlights = useMemo(() => withJeonse(highlightPins(allRows, account.profile.favorites, compared), visibleMatches)
+    .filter(pin => inDong(pin.complex_id, dongLock) || pin.complex_id === selection?.complexId),
+  [allRows, account.profile.favorites, compared, visibleMatches, dongLock, selection?.complexId]);
   const districtCounts = useMemo(() => Object.fromEntries(
     Object.keys(rows).map(name => [name, positionedComplexes(complexesOf(name) || []).length])
   ), [rows, complexesOf]);
@@ -638,6 +653,7 @@ function App() {
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
   function applyConditionScope(next) {
+    setDongLock(null);
     if (next === null) { setConditionScope(null); return; }
     if (next === "") { setConditionScope(""); fitSeoulConditions(); return; }
     setConditionScope(next);
@@ -649,6 +665,7 @@ function App() {
     openedEntry.current = true;
     pendingAccountAction.current = null;
     setEntryScreen(true);
+    setDongLock(null);
     setMode("sale");
     setJeonseEnabled(false);
     setSearchOpen(false);
@@ -676,6 +693,7 @@ function App() {
   function explore(preferences) {
     const entering = entryScreen;
     if (entering) leaveEntry();
+    setDongLock(null);
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
     setConditionScope(preferences ? preferences.district : null);
     setPanel(previous => ({...previous, view: "list", open: entering ? !narrow : true}));
@@ -729,7 +747,7 @@ function App() {
         </button>
       </div>
     </header>
-    <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={compared.length > 0 ? "true" : "false"} data-rail={railOpen ? "open" : "closed"}>
+    <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={compared.length > 0 ? "true" : "false"} data-rail={railOpen ? "open" : "closed"} data-dong={dongShown ? "on" : "off"}>
     <SideRail expanded={railOpen} overlay={narrow || !roomy} current={railCurrent({mode, performanceOpen, view: panel.view})}
       onSelect={railSelect} onClose={closeRail}/>
     {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
@@ -752,7 +770,7 @@ function App() {
             {conditionScope !== null && <p className="list-note" role="status">{conditionScope || "서울 전체"} 조건 검색 결과
               <button type="button" onClick={() => setConditionScope(null)}>지도 범위로 보기</button></p>}
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
-            <FilterBar filters={filters} setFilters={setFilters} onOpen={openFilters}/>
+            <AppliedFilters filters={filters} setFilters={setFilters}/>
             <DistrictSummary district={summaryDistrict}/>
             {showBadges && !filters.onlyReady && <p className="list-note" role="status">
               변화율 표시 중 · 예측 가능한 단지만 보여요</p>}
@@ -805,6 +823,9 @@ function App() {
         explanation={showFacilities && panel.view === "detail" ? forecastState.data?.explanation : undefined}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
         onSelect={selectFromPin} onViewport={onViewport} onReady={onMapReady}/>
+      <FilterBar filters={filters} setFilters={setFilters} onOpen={openFilters} compact={narrow}/>
+      <DongSwitch dong={dongShown?.dong} locked={Boolean(dongLock)} onAll={() => setDongLock(null)}
+        onDong={() => setDongLock(dongShown)}/>
       <MapLayers count={visibleList.length} zoomedOut={zoomedOut} loading={listLoading}
         showBadges={showBadges} setShowBadges={setShowBadges} jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
         facilitiesAvailable={Boolean(panel.view === "detail" && selectedComplex &&

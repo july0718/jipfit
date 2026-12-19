@@ -102,8 +102,12 @@ test("filters live in the side panel: the search bar keeps only region and compl
   for (const legacy of ["QuickChips", "FilterMenu", "BudgetMenu", "SizeMenu", "quick-chips", "applied-chips"])
     assert.doesNotMatch(search, new RegExp(legacy));
   assert.match(search, /onPickDistrict/);
-  assert.match(app, /import FilterPanel, \{ FilterBar \} from "\.\/FilterPanel"/);
-  assert.match(app, /<FilterBar filters=\{filters\} setFilters=\{setFilters\} onOpen=\{openFilters\}\/>/);
+  assert.match(app, /import FilterPanel, \{ AppliedFilters, FilterBar \} from "\.\/FilterPanel"/);
+  // F-4: the chip row sits on the map (inside <main>), the applied conditions on top of the list; never two copies.
+  assert.match(app, /<FilterBar filters=\{filters\} setFilters=\{setFilters\} onOpen=\{openFilters\} compact=\{narrow\}\/>/);
+  assert.match(app, /<AppliedFilters filters=\{filters\} setFilters=\{setFilters\}\/>/);
+  assert.equal((app.match(/<FilterBar /g) || []).length, 1);
+  assert.ok(app.indexOf("<FilterBar ") > app.indexOf('<main className="map-area">'));
   assert.doesNotMatch(app, /conditionsOpen|ConditionsDialog|filtersToPreferences/);
   assert.match(panel, /export function FilterBar\(/);
   assert.match(panel, /export default function FilterPanel\(/);

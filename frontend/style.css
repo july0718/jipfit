@@ -867,7 +867,6 @@ thead th { color:var(--muted); font-size:12px; }
 
 /* A-3: filter bar above the list and the filter screen inside the same panel */
 .filter-bar { display:grid; gap:6px; margin:0 0 10px; min-width:0; }
-.filter-bar-chips { display:flex; flex-wrap:nowrap; gap:6px; overflow-x:auto; overscroll-behavior-x:contain; padding:2px; margin:-2px; scrollbar-width:thin; }
 .filter-bar-applied { display:flex; flex-wrap:wrap; gap:6px; }
 .filter-bar .chip { flex:none; background:var(--paper); box-shadow:0 1px 4px #1b2f2826; white-space:nowrap; }
 .filter-bar .chip[aria-pressed=true], .filter-bar .chip[data-active=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
@@ -1146,20 +1145,15 @@ thead th { color:var(--muted); font-size:12px; }
 .outlook-price-path .outlook-future dd { font-size:15px; white-space:nowrap; word-break:keep-all; }
 .outlook-price-path .outlook-future dd small { white-space:normal; }
 
-/* E-4: the quick chips wrap on desktop and scroll sideways without a scrollbar on narrow screens */
-.filter-bar-chips { scrollbar-width:none; }
-.filter-bar-chips::-webkit-scrollbar { display:none; }
-@media (min-width:960px) {
-  .filter-bar-chips { flex-wrap:wrap; overflow:visible; }
-}
-
 /* E-5: the full mobile sheet reaches the top bar; tray, map tools and the detail menu row step aside */
 @media (max-width:959px) {
   .app[data-sheet="full"] { --sheet-bottom:0px; }
   .app[data-sheet="full"] .side-panel:not(.closed) { top:8px; bottom:0; height:auto; }
   .app[data-sheet="full"] .compare-tray,
   .app[data-sheet="full"] .map-zoom,
-  .app[data-sheet="full"] .map-layers { display:none; }
+  .app[data-sheet="full"] .map-layers,
+  .app[data-sheet="full"] .map-filters,
+  .app[data-sheet="full"] .dong-switch { display:none; }
   .app[data-sheet="full"] .toast { bottom:calc(var(--sheet-safe) + 16px); z-index:1300; }
 }
 
@@ -1200,4 +1194,39 @@ thead th { color:var(--muted); font-size:12px; }
   .side-rail-list { padding-top:16px; }
   .rail-item { min-height:48px; font-size:15px; }
   .rail-backdrop { display:block; position:fixed; inset:0; z-index:2150; background:#172f2b66; }
+}
+
+/* F-4: the condition row sits on top of the map; its empty parts still pass drags to the map */
+.map-area { container-type:inline-size; --switch-h:36px; }
+.map-filters { position:absolute; top:12px; left:12px; right:12px; z-index:1010; display:flex; align-items:center; gap:6px; min-width:0; pointer-events:none; }
+.map-filter-chips { display:flex; flex:0 1 auto; min-width:0; gap:6px; overflow-x:auto; overscroll-behavior-x:contain; padding:3px; margin:-3px; scrollbar-width:none; pointer-events:none; }
+.map-filter-chips::-webkit-scrollbar { display:none; }
+.map-filters .chip { flex:none; min-height:36px; padding:0 14px; border-radius:18px; background:var(--paper); box-shadow:0 1px 5px #1b2f2833; white-space:nowrap; pointer-events:auto; }
+.map-filters .chip[aria-pressed=true], .map-filters .chip[data-active=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
+.map-filter-arrow { flex:none; width:32px; height:32px; padding:0; border-radius:50%; background:var(--paper); box-shadow:0 1px 5px #1b2f2833; font-size:20px; line-height:1; pointer-events:auto; }
+.filter-popover { position:absolute; top:calc(100% + 6px); width:304px; max-width:calc(100% - 4px); padding:12px 14px 14px; border:1px solid var(--line); border-radius:12px; background:var(--paper); box-shadow:0 6px 20px #172f2b33; pointer-events:auto; }
+.filter-popover .filter-section-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.filter-popover h3 { margin:0; }
+.filter-popover .filter-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+.filter-popover label { display:grid; gap:3px; font-size:12px; color:var(--muted); }
+.filter-popover input { width:100%; min-width:0; }
+.map-layers { top:60px; }
+.filter-bar-applied .chip { min-height:28px; }
+
+/* F-5: 전체 지도 | ○○동 under the condition row */
+.dong-switch { position:absolute; top:60px; left:50%; transform:translateX(-50%); z-index:1005; display:flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; background:var(--paper); box-shadow:0 2px 8px #1b2f2833; }
+.dong-switch button { min-height:var(--switch-h); padding:0 16px; border:0; border-radius:0; background:var(--paper); font-size:13px; font-weight:700; white-space:nowrap; }
+.dong-switch button[aria-pressed=true] { background:var(--accent); color:#fff; }
+@container (max-width:719px) {
+  .app[data-dong="on"] .map-layers { top:calc(60px + var(--switch-h) + 8px); }
+}
+
+/* F-6: below 960px the row scrolls on one line, then the switch, then the map tools; 44px touch targets */
+@media (max-width:959px) {
+  .map-area { --switch-h:44px; }
+  .map-filters { top:8px; left:8px; right:8px; }
+  .map-filters .chip { min-height:44px; }
+  .map-filter-arrow { width:44px; height:44px; }
+  .dong-switch { top:60px; }
+  .map-layers { top:60px; }
 }

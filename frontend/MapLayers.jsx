@@ -15,3 +15,12 @@ export default function MapLayers({ count, zoomedOut, loading, showBadges, setSh
       disabled: !facilitiesAvailable, title: facilitiesAvailable ? undefined : "단지를 선택하면 주변 역·학교를 지도에 표시할 수 있어요."})}
   </div>;
 }
+
+// F-5: 전체 지도 | ○○동. The dong is chosen by app.jsx; this only draws the two-cell switch.
+export function DongSwitch({ dong, locked, onAll, onDong }) {
+  if (!dong) return null;
+  return <div className="dong-switch" role="group" aria-label="지도에 표시할 범위">
+    <button type="button" aria-pressed={!locked} onClick={onAll}>전체 지도</button>
+    <button type="button" aria-pressed={Boolean(locked)} onClick={onDong}>{dong}</button>
+  </div>;
+}

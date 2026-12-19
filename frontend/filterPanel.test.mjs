@@ -17,24 +17,25 @@ const render = (view, props) => renderToStaticMarkup(React.createElement(view, p
 const noop = () => {};
 const panelModule = load("FilterPanel.jsx");
 const FilterPanel = panelModule.default;
-const {FilterBar, quickChipPatch, quickChipState, toggleBand, resetSection, priceError} = panelModule;
+const {FilterBar, AppliedFilters, priceChipLabel, sizeChipLabel, quickChipPatch, quickChipState, toggleBand, resetSection, priceError} = panelModule;
 
 const districts = [{name: "광진구"}, {name: "송파구"}];
 const panelProps = {filters: EMPTY_FILTERS, setFilters: noop, districts, scope: null, onScope: noop,
   count: 12, loading: false, onClose: noop};
 const panel = (extra = {}) => render(FilterPanel, {...panelProps, ...extra});
 const bar = (extra = {}) => render(FilterBar, {filters: EMPTY_FILTERS, setFilters: noop, onOpen: noop, ...extra});
+const applied = (extra = {}) => render(AppliedFilters, {filters: EMPTY_FILTERS, setFilters: noop, ...extra});
 const tagWith = (html, pattern) => (html.match(pattern) || [""])[0];
 
 test("filter bar shows the quick chips and the active-condition count", () => {
   const html = bar();
-  for (const label of ["예산", "면적", "역세권 500m", "신축 10년 이내", "1,000세대+", "상세 필터 0"])
+  for (const label of ["가격", "면적", "역세권 500m", "신축 10년 이내", "1,000세대+", "상세 필터 0"])
     assert.ok(html.includes(">" + label + "</button>"), label);
   assert.match(html, /role="group" aria-label="빠른 조건"/);
-  assert.ok(tagWith(html, /<button[^>]*>예산<\/button>/).includes('data-active="false"'));
+  assert.ok(tagWith(html, /<button[^>]*>가격<\/button>/).includes('data-active="false"'));
   assert.ok(tagWith(html, /<button[^>]*>면적<\/button>/).includes('data-active="false"'));
-  assert.doesNotMatch(html, /aria-label="켠 조건"/);
-  assert.doesNotMatch(html, />초기화<\/button>/);
+  assert.equal(applied(), "");
+  assert.doesNotMatch(html, /aria-label="켠 조건"|>초기화<\/button>/);
 });
 
 test("filter bar budget/size chips reflect their conditions and 상세 필터 counts every active condition", () => {
@@ -43,8 +44,8 @@ test("filter bar budget/size chips reflect their conditions and 상세 필터 co
     station: "500", households: "1000", yearMin: String(year - 10), yearMax: ""};
   const html = bar({filters});
   // 예산(가격대+예산)·면적(전용면적)·세대수·역·준공 조건이 모두 켜져 있다.
-  assert.ok(tagWith(html, /<button[^>]*>예산<\/button>/).includes('data-active="true"'));
-  assert.ok(tagWith(html, /<button[^>]*>면적<\/button>/).includes('data-active="true"'));
+  assert.ok(tagWith(html, /<button[^>]*>가격 5~10억<\/button>/).includes('data-active="true"'));
+  assert.ok(tagWith(html, /<button[^>]*>면적 60~85㎡<\/button>/).includes('data-active="true"'));
   assert.ok(html.includes(">상세 필터 5</button>"));
   for (const label of ["역세권 500m", "신축 10년 이내", "1,000세대+"])
     assert.ok(html.includes('aria-pressed="true">' + label + "</button>"), label);
@@ -54,13 +55,13 @@ test("filter bar budget/size chips reflect their conditions and 상세 필터 co
 });
 
 test("active conditions appear as removable chips with a reset, using activeFilters", () => {
-  const html = bar({filters: {...EMPTY_FILTERS, priceBands: ["from5"], station: "500"}});
+  const html = applied({filters: {...EMPTY_FILTERS, priceBands: ["from5"], station: "500"}});
   assert.match(html, /role="group" aria-label="켠 조건"/);
   assert.match(html, /aria-label="5~10억 조건 해제"/);
   assert.match(html, /aria-label="역 500m 이내 조건 해제"/);
   assert.match(html, /aria-label="역 500m 이내 조건 해제"[^>]*>역 500m 이내 <span aria-hidden="true">×<\/span>/);
   assert.match(html, /class="chip reset"[^>]*>초기화<\/button>/);
-  assert.ok(html.includes(">상세 필터 2</button>"));
+  assert.ok(bar({filters: {...EMPTY_FILTERS, priceBands: ["from5"], station: "500"}}).includes(">상세 필터 2</button>"));
 });
 
 test("quick chips toggle their presets immediately and leave other filters alone", () => {
@@ -256,6 +257,33 @@ test("the 상세 필터 chip leads the quick chip row", () => {
   const html = bar();
   const at = label => html.indexOf(">" + label + "</button>");
   assert.ok(at("상세 필터 0") > 0);
-  for (const label of ["예산", "면적", "역세권 500m", "신축 10년 이내", "1,000세대+"])
+  for (const label of ["가격", "면적", "역세권 500m", "신축 10년 이내", "1,000세대+"])
     assert.ok(at("상세 필터 0") < at(label), label);
+});
+
+test("F-4 the price and area chips show the chosen values and count when there are several", () => {
+  assert.equal(priceChipLabel(EMPTY_FILTERS), "가격");
+  assert.equal(priceChipLabel({...EMPTY_FILTERS, priceBands: ["from10"]}), "가격 10~15억");
+  assert.equal(priceChipLabel({...EMPTY_FILTERS, priceBands: ["from10", "from15"]}), "가격 2개");
+  assert.equal(priceChipLabel({...EMPTY_FILTERS, priceMin: "8", priceMax: "12"}), "가격 8~12억");
+  assert.equal(priceChipLabel({...EMPTY_FILTERS, priceMin: "8"}), "가격 8억 이상");
+  assert.equal(priceChipLabel({...EMPTY_FILTERS, priceBands: ["from10"], priceMax: "20"}), "가격 2개");
+  assert.equal(sizeChipLabel(EMPTY_FILTERS), "면적");
+  assert.equal(sizeChipLabel({...EMPTY_FILTERS, exclusiveBands: ["e85"]}), "면적 60~85㎡");
+  assert.equal(sizeChipLabel({...EMPTY_FILTERS, exclusiveBands: ["e60", "e85"]}), "면적 2개");
+  const html = bar({filters: {...EMPTY_FILTERS, priceBands: ["from10"]}});
+  assert.ok(html.includes(">가격 10~15억</button>"));
+  // The small windows are closed until a chip is pressed; below 960px the chips open the full filter instead.
+  assert.doesNotMatch(html, /filter-popover/);
+  assert.ok(tagWith(bar({compact: true}), /<button[^>]*>가격<\/button>/) !== "");
+  assert.doesNotMatch(tagWith(bar({compact: true}), /<button[^>]*>가격<\/button>/), /aria-haspopup/);
+  assert.match(tagWith(bar(), /<button[^>]*>가격<\/button>/), /aria-haspopup="dialog"/);
+});
+
+test("F-4 the arrows are hidden until the row overflows and the row keeps its group name", () => {
+  const html = bar();
+  assert.equal((html.match(/class="map-filter-arrow"[^>]*hidden=""/g) || []).length, 2);
+  assert.match(html, /aria-label="조건 줄 왼쪽으로 넘기기"/);
+  assert.match(html, /aria-label="조건 줄 오른쪽으로 넘기기"/);
+  assert.match(html, /role="group" aria-label="빠른 조건"/);
 });
