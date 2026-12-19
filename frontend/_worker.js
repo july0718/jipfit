@@ -1,6 +1,5 @@
 // /api/health is left out on purpose: only the Docker healthchecks on the operating PC use it.
 const methods = {
-  "/api/market/outlook-24m": "GET",
   "/api/rentals": "GET",
   "/api/rentals/activity": "GET", "/api/rentals/activity/batch": "GET",
   "/api/personal/config": "GET", "/api/personal/districts": "GET", "/api/personal/homes": "GET",
