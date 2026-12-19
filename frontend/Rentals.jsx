@@ -143,13 +143,13 @@ export function Dashboard({report, type, select, results, retry, sale, scenario,
   const result = forecast(type, results);
   return <>
     <section data-testid="outlook">
-      <div className="jr-row"><h3>AI 전세 거래 전망</h3>
+      <div className="jr-row"><h3>전세 거래 활발도 예측</h3>
         <select aria-label="전용면적" value={area} onChange={e => select(e.target.value)}>
           {report.types.map(t => <option key={areaKey(t)} value={areaKey(t)}>{t.exclusive_m2 ?? t.area}㎡</option>)}
         </select>
       </div>
       <div className="jr-hero" aria-live="polite">
-        <h4>향후 3개월 신규 전세 거래 전망</h4>
+        <h4>앞으로 3개월 신규 전세 거래</h4>
         <Grade result={result} main/>
         {result?.status === "ok" && <p>{result.start} ~ {result.end} · 기준월 {result.origin} · 자료 기준월 {result.through}</p>}
         <small>서울 전체 상대평가 · 공시 시차 2개월</small>
@@ -166,8 +166,8 @@ export function Dashboard({report, type, select, results, retry, sale, scenario,
     <section>
       <h3>단지 전체 면적 비교</h3>
       <p>최근 {report.months}개월 신규 순수전세 중앙값 기준 · 면적을 선택하면 상세 내역이 바뀝니다.</p>
-      <div className="jr-scroll"><table data-testid="comparison" aria-label="전용면적별 실거래와 전망">
-        <thead><tr>{["전용면적","최근 신규 전세가","전세가율","최근 신규 건수","AI 거래 전망"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <div className="jr-scroll"><table data-testid="comparison" aria-label="전용면적별 실거래와 예측">
+        <thead><tr>{["전용면적","최근 신규 전세가","전세가율","최근 신규 건수","거래 활발도 예측"].map(h => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{report.types.map(t => <tr key={areaKey(t)} data-selected={area === areaKey(t)} onClick={() => select(areaKey(t))}>
           <th scope="row"><button type="button" aria-pressed={area === areaKey(t)}>{t.exclusive_m2 ?? t.area}㎡</button></th>
           <td>{rentalValue(t.jeonse.median)}</td><td>{indicatorPercent(jeonseIndicators(t).ratio)}</td>

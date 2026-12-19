@@ -9,8 +9,8 @@ export default function MapLayers({ count, zoomedOut, loading, showBadges, setSh
   </label>;
   return <div className="map-layers" role="group" aria-label="지도 표시">
     <p className="layer-count" role="status">{zoomedOut ? "확대하면 단지 표시" : loading ? "단지 불러오는 중…" : "단지 " + count.toLocaleString("ko-KR") + "개"}</p>
-    {toggle("변화율 표시", Boolean(showBadges), setShowBadges)}
-    {toggle("전세 AI 거래 전망 표시", jeonseEnabled, setJeonseEnabled)}
+    {toggle("매매가 예측 표시", Boolean(showBadges), setShowBadges)}
+    {toggle("전세 거래 활발도 예측 표시", jeonseEnabled, setJeonseEnabled)}
     {toggle("생활시설(지하철·학교)", Boolean(showFacilities) && facilitiesAvailable, setShowFacilities, {
       disabled: !facilitiesAvailable, title: facilitiesAvailable ? undefined : "단지를 선택하면 주변 역·학교를 지도에 표시할 수 있어요."})}
   </div>;

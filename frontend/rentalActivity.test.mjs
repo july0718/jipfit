@@ -122,5 +122,5 @@ test("three blocks show only approved fields and selected warning", () => {
   const old = render(Dashboard,{report:{...report,types:[legacy]}, type:legacy,results:{"60.001":active}});
   assert.match(old,/— 자료 부족/);
   assert.match(old,/66.67%/);
-  assert.doesNotMatch(old,/활발|주의문/);
+  assert.doesNotMatch(old,/활발(?!도)|주의문/);
 });

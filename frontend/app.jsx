@@ -115,7 +115,7 @@ function useJeonseMap(listed, enabled, grades, refresh, loading) {
         });
         if (active()) setResult({query, data});
       } catch {
-        if (active()) setResult({query, error: "전세 AI 거래 전망을 불러오지 못했습니다."});
+        if (active()) setResult({query, error: "전세 거래 활발도 예측을 불러오지 못했습니다."});
       }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -783,7 +783,7 @@ function App() {
             <DistrictSummary district={summaryDistrict} districts={districts} narrow={narrow}
               active={!entryScreen && (panel.open || !narrow)}/>
             {showBadges && !filters.onlyReady && <p className="list-note" role="status">
-              변화율 표시 중 · 예측 가능한 단지만 보여요</p>}
+              매매가 예측 표시 중 · 예측 가능한 단지만 보여요</p>}
             <ComplexList dongName={dongLock?.dong} items={visibleList} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
               jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
               jeonseGrades={jeonseGrades} setJeonseGrades={setJeonseGrades}

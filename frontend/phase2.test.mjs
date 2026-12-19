@@ -50,7 +50,7 @@ test("map layer bar shows the in-view count and disables facilities without a se
     jeonseEnabled: false, setJeonseEnabled: noop, facilitiesAvailable: false, showFacilities: false, setShowFacilities: noop};
   const html = render(MapLayers, props);
   assert.match(html, /단지 1,234개/);
-  for (const label of ["변화율 표시", "전세 AI 거래 전망 표시", "생활시설"]) assert.ok(html.includes(label), label);
+  for (const label of ["매매가 예측 표시", "전세 거래 활발도 예측 표시", "생활시설"]) assert.ok(html.includes(label), label);
   assert.match(html, /disabled/);
   assert.match(render(MapLayers, {...props, zoomedOut: true}), /확대하면 단지 표시/);
   assert.doesNotMatch(render(MapLayers, {...props, facilitiesAvailable: true}), /disabled/);

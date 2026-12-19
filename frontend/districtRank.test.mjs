@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -137,4 +138,10 @@ test("with one district only values show, no rank or bar; no summary renders not
 test("a falling district keeps the negative class", () => {
   const html = render({district: seoul[1], districts: seoul, narrow: false});
   assert.match(html, /<small class="negative">3개월 -1\.20%<\/small>/);
+});
+
+test("the rank badge never forces itself visible over a hidden pane", () => {
+  const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
+  assert.doesNotMatch(css, /\.district-rank[^{}]*\{[^}]*visibility:visible/);
+  assert.match(css, /\.district-rank:not\(\.shown\) \{ visibility:hidden; \}/);
 });

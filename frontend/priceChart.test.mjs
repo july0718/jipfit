@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -162,7 +163,7 @@ test("monthly-median extremes, the forecast label and the historical gap rule ar
   assert.match(historyOnly, />월 중앙값 최저 10억<\/text>/);
   assert.equal(count(historyOnly, /stroke="#5B6673" stroke-width="1.6"/g), 1);
   const withForecast = render(ForecastTimeline, {rows, forecast: data, months: 6});
-  assert.match(withForecast, /class="forecast-end-label"[^>]*>예측<\/text>/);
+  assert.match(withForecast, /class="forecast-end-label draw-label"[^>]*>예측<\/text>/);
   assert.match(withForecast, /stroke="#047857" stroke-width="2.2" stroke-dasharray="5 4"/);
   assert.match(withForecast, /class="chart-basis">실거래: 국토교통부 실거래가 월 중앙값 · 예측 기준 2024-12<\/p>/);
 });
@@ -201,7 +202,7 @@ test("the comparison chart can index every series to the first common traded mon
   assert.match(price, />공통 시작월=100<\/button>/);
   assert.doesNotMatch(price, /<button[^>]*disabled=""[^>]*>공통 시작월=100/);
   assert.equal(count(price, /class="comparison-legend-number"/g), 2);
-  assert.equal(count(price, /class="comparison-end-number"/g), 2);
+  assert.equal(count(price, /class="comparison-end-number draw-label"/g), 2);
   assert.match(price, /<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+" rx="[^"]+" fill="#994b19"/);
   const indexed = render(ComparisonChart, {columns: compareColumns(), initialMode: "index"});
   assert.match(indexed, /aria-pressed="true">공통 시작월=100<\/button>/);
@@ -240,7 +241,7 @@ test("a four-complex comparison keeps every path coordinate inside the chart in 
       assert.ok(x >= 0 && x <= 594, initialMode + " x in 0..594: " + d);
       assert.ok(y >= 0 && y <= 180, initialMode + " y in 0..180: " + d);
     }
-    assert.equal(count(html, /class="comparison-end-number"/g), 4);
+    assert.equal(count(html, /class="comparison-end-number draw-label"/g), 4);
     assert.doesNotMatch(html, /NaN|Infinity/);
   }
 });
@@ -259,5 +260,12 @@ test("the comparison chart draws the one-year caution itself unless the screen d
   const hidden = render(ComparisonChart, {columns, hideCaution: true});
   assert.equal(count(own, /class="forecast-caution"/g), 1);
   assert.equal(count(hidden, /class="forecast-caution"/g), 0);
-  assert.equal(count(hidden, /class="comparison-end-number"/g), 1);
+  assert.equal(count(hidden, /class="comparison-end-number draw-label"/g), 1);
+});
+
+test("the chart draws trades, forecast and labels in turn, and stands still with reduced motion", () => {
+  const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
+  assert.match(css, /\.draw-history \{ animation:chart-draw 1s ease-out backwards; \}/);
+  assert.match(css, /\.draw-forecast \{ animation:chart-draw \.6s ease-out \.95s backwards; \}/);
+  assert.match(css, /prefers-reduced-motion:reduce\) \{ :is\(\.draw-history,\.draw-forecast,\.draw-label,\.volume-bars rect\) \{ animation:none; \}/);
 });
