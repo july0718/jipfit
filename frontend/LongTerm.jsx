@@ -36,9 +36,9 @@ export function Scenario() {
   </div>;
 }
 
-export const DETAIL_TABS = ["가격·예측", "실거래", "전월세", "입지·학군"];
+export const DETAIL_TABS = ["가격·예측", "기본정보", "실거래", "전월세", "입지·학군"];
 
-// 상세 패널 상단에 고정되는 4탭. 패널 본문은 호출하는 쪽에서 `hidden`으로 나눈다.
+// 상세 패널 상단에 고정되는 5탭. 패널 본문은 호출하는 쪽에서 `hidden`으로 나눈다.
 export function DetailTabs({ tab, onChange, id }) {
   const last = DETAIL_TABS.length - 1;
   function navigate(event) {

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { DEFAULT_SORT, HORIZONS, activeHorizons, districtRows, formatCount, formatPercent, formatPp,
   hasLiveResults, liveStatus, nextSort, PERFORMANCE_SUMMARY_NOTE, readReport, sortRows, summaryRows, trendChart,
   trendTable, intervalValues, priceRows } from "./performance.mjs";
+import { hint } from "./HoverHint";
 
 const COLORS = {3: "#047857", 6: "#994b19", 12: "#5952a4"};
 const METRICS = [
@@ -16,7 +17,7 @@ const SUMMARY = [...METRICS, ["coverage_pct", "채점 가능 비율", formatPerc
   ["interval80_n", "구간 N", formatCount], ["flat_mae_pp", "비교: 가격 그대로 MAE", formatPp]];
 
 function ModelVersion({ sha }) {
-  return typeof sha === "string" && sha ? <code title={sha}>{sha.slice(0, 12)}</code> : "자료 부족";
+  return typeof sha === "string" && sha ? <code {...hint(sha)}>{sha.slice(0, 12)}</code> : "자료 부족";
 }
 
 function PriceSummary({ source, official = false }) {
@@ -73,9 +74,8 @@ function Trend({ trend }) {
       {chart.series.map(({ horizon, points, segments }) => <g key={horizon} fill={COLORS[horizon]}>
         {segments.map(([from, to]) =>
           <line key={to.month} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={COLORS[horizon]} strokeWidth="2"/>)}
-        {points.map(point => <circle key={point.month} cx={point.x} cy={point.y} r="3">
-          <title>{point.month} · {horizon}개월 · MAE {formatPp(point.value)}</title>
-        </circle>)}
+        {points.map(point => <circle key={point.month} cx={point.x} cy={point.y} r="3" stroke="transparent" strokeWidth="8"
+          {...hint({title: point.month, rows: [[horizon + "개월 예측 MAE", formatPp(point.value)]]})}/>)}
       </g>)}
     </svg>
     <ul className="comparison-legend">{HORIZONS.map(h =>

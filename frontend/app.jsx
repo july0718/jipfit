@@ -29,6 +29,7 @@ import { comparisonRequest, supportsComparisonLists } from "./accountCompatibili
 import { EMPTY_FILTERS, activeFilters, matchingComplex } from "./housingAnalysis.mjs";
 import { TRADE_LABEL, dongOf, formatEok, groupPyeongLabel, markerGroup } from "./display.mjs";
 import { readReportOnce } from "./performance.mjs";
+import HoverHint from "./HoverHint";
 
 const entry = new URLSearchParams(window.location.search);
 const initialUrl = parseUrlState(window.location.search);
@@ -866,4 +867,4 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("root")).render(entry.get("personal") === "1" ? <Personal/> : <App/>);
+createRoot(document.getElementById("root")).render(<>{entry.get("personal") === "1" ? <Personal/> : <App/>}<HoverHint/></>);

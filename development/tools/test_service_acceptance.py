@@ -1,6 +1,7 @@
 """D5 synthetic PostgreSQL acceptance. Opt in only on the disposable d5_local cluster."""
 import os
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -27,12 +28,17 @@ class PublicBoundary(unittest.IsolatedAsyncioTestCase):
         front = BACKEND.parent / "frontend"
         dist = front / "dist"
         files = {p.relative_to(dist).as_posix() for p in dist.rglob("*") if p.is_file()}
-        self.assertIn("app.js", files)
-        self.assertLessEqual(files, {"app.js", "index.html", "style.css", "config.js", "_worker.js",
-                                    "jipfit-mark.png", "metadata/seoul-forecast-reference.json"})
+        page = (dist / "index.html").read_text(encoding="utf8")
+        app = re.search(r'src="/(app\.[0-9a-f]{16}\.js)"', page)
+        style = re.search(r'href="/(style\.[0-9a-f]{16}\.css)"', page)
+        self.assertIsNotNone(app)
+        self.assertIsNotNone(style)
+        required = {app[1], style[1], "index.html", "config.js", "jipfit-mark.png"}
+        self.assertLessEqual(required, files)
+        self.assertLessEqual(files, required | {"_worker.js", "metadata/seoul-forecast-reference.json"})
         ref = front / "public/metadata/seoul-forecast-reference.json"
         self.assertEqual([h["months"] for h in json.loads(ref.read_text(encoding="utf8"))["horizons"]], [3, 6, 12])
-        for path in (dist / "app.js", front / "index.html", front / "style.css", front / "_worker.js", ref):
+        for path in (dist / app[1], dist / "index.html", dist / style[1], front / "_worker.js", ref):
             content = path.read_text(encoding="utf8")
             for token in ("review_24", "24R5", "D_F_BOND", "SF+F_BOND", "demand50", "regional_stats",
                           "202611_월간", "internal.json", "0.11338", "sourceMappingURL"):
@@ -80,6 +86,7 @@ class ServiceAcceptance(unittest.IsolatedAsyncioTestCase):
                 yield db
 
         self.enterContext(patch.object(main, "connect", connect))
+        self.enterContext(patch.object(main, "LIST_CACHE_SECONDS", 0))
         self.enterContext(patch.object(rentals, "connect", connect))
         self.enterContext(patch.object(main, "model_fingerprint", return_value={"model_sha256": SHA}))
         # ASGITransport issues requests without running the production DB/model lifespan.

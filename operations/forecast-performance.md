@@ -103,7 +103,7 @@ docker compose run --rm --no-deps -v "${audit}:/audit" -v "${PWD}/frontend/publi
 docker compose run --rm --no-deps -v "${audit}:/audit" api python import_backtest.py --prefix /audit/holdout-2025-04-trend --model /audit/seoul-2025-04.joblib --role trend
 ```
 
-가져오기는 `-summary.csv`, `-district.csv`, `-month.csv`만 읽습니다. 같은 역할을 다시 가져오면 교체합니다. 끝나면 사이트의 **예측 성능**에서 확인합니다.
+가져오기는 `-summary.csv`, `-district.csv`, `-month.csv`만 읽습니다. 같은 역할을 다시 가져오면 교체합니다. 끝나면 사이트의 **예측 성능**에서 확인합니다. api가 집계를 5분 동안 캐시하므로, 가져온 직후에는 최대 5분 뒤에 바뀐 값이 보입니다.
 
 ### 공식 결과가 거부될 때
 

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { EMPTY_FILTERS } from "./housingAnalysis.mjs";
 import { groupPyeongLabel } from "./display.mjs";
+import { hint } from "./HoverHint";
 
 export function Brand({onClick}) {
   const content = <><img src="/jipfit-mark.png" alt="" width="40" height="40"/>집핏 <small>JipFit</small></>;
@@ -48,7 +49,7 @@ export function AccountActions({account, onAccount, onLogout, active = false}) {
   const {profile, busy} = account;
   return <div className="session-actions" aria-label="계정 메뉴">
     {profile.username ? <>
-      <span className="session-welcome"><strong title={profile.username}>{profile.username}</strong>님, 반가워요</span>
+      <span className="session-welcome"><strong {...hint(profile.username, {cut: true})}>{profile.username}</strong>님, 반가워요</span>
       <button type="button" aria-pressed={active} onClick={onAccount}>내 집핏</button>
       <button type="button" disabled={busy} onClick={onLogout}>로그아웃</button>
     </> : <button type="button" disabled={busy} onClick={onAccount}>{busy ? "계정 확인 중…" : "로그인 · 회원가입"}</button>}
@@ -118,7 +119,7 @@ export function CompareTray({items, remove, clear, open, months = 6, expanded = 
     {count === 0 ? <p className="compare-tray-hint">지도 가격표의 + 를 눌러 담아 보세요</p> : <div className="compare-tray-chips">
       {items.map((item, index) => <span className="compare-tray-chip" key={item.complex_id}>
         <span className="compare-tray-chip-number" aria-hidden="true">{index + 1}</span>
-        <span className="compare-tray-chip-name" title={item.name}>{item.name}</span>
+        <span className="compare-tray-chip-name" {...hint(item.name, {cut: true})}>{item.name}</span>
         <span className="compare-tray-chip-size">{groupPyeongLabel(item)}</span>
         <button type="button" className="compare-tray-chip-remove" onClick={() => remove(item)}
           aria-label={item.name + " 비교에서 빼기"}>×</button>

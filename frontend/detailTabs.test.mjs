@@ -15,10 +15,10 @@ function load(file) {
 const render = (view, props) => renderToStaticMarkup(React.createElement(view, props));
 const noop = () => {};
 
-test("detail tabs are the four fixed sections", () => {
+test("detail tabs are the five fixed sections", () => {
   const {DetailTabs, DETAIL_TABS} = load("LongTerm.jsx");
-  assert.deepEqual(DETAIL_TABS, ["가격·예측", "실거래", "전월세", "입지·학군"]);
-  const html = render(DetailTabs, {tab: 2, onChange: noop, id: "x"});
-  assert.equal((html.match(/role="tab"/g) || []).length, 4);
+  assert.deepEqual(DETAIL_TABS, ["가격·예측", "기본정보", "실거래", "전월세", "입지·학군"]);
+  const html = render(DetailTabs, {tab: 3, onChange: noop, id: "x"});
+  assert.equal((html.match(/role="tab"/g) || []).length, 5);
   assert.match(html, /aria-selected="true"[^>]*>전월세/);
 });

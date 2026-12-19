@@ -993,6 +993,8 @@ class ImportAndReportTests(DatabaseCase):
 
         import main
 
+        main.clear_list_cache()
+        self.addCleanup(main.clear_list_cache)
         connect = self.psycopg.connect
         with patch.object(main, "connect", lambda: connect(self.conninfo, row_factory=dict_row)), \
              patch.dict(os.environ, {FLAG: "1"}):

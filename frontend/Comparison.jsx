@@ -13,6 +13,7 @@ import {
   BASE_LABEL, MEDIUM_CONFIDENCE_BADGE, ONE_YEAR_FORECAST_CAUTION, TRADE_LABEL, changeClass, formatChange, formatEok, formatWon,
   groupPyeongLabel, hasOneYearForecast, horizonLabel, isMediumConfidence, isOneYearHorizon, tradePyeongLabel
 } from "./display.mjs";
+import { hint } from "./HoverHint";
 
 // The fixed summary may name one forecast basis only when every compared complex has a forecast.
 // While loading, after an error, or when a candidate has no forecast, the basis sentence is left out.
@@ -114,9 +115,9 @@ export function RadarChart({ columns, today = new Date(), focus = null, setFocus
           return <g key={column.item.complex_id} className="radar-shape" opacity={dim ? 0.2 : 1}>
             <polygon points={points.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ")} fill={color}
               fillOpacity={focus === i ? 0.22 : 0.1} stroke={color} strokeWidth={focus === i ? 3 : 2} strokeDasharray={RADAR_DASHES[i % 4]}/>
-            {scored.map(({row, axis}, j) => <g key={row.key}>
-              <ComparisonPoint index={i} x={points[j][0]} y={points[j][1]} r={3.6} color={color}/>
-              <title>{`${column.item.name} · ${RADAR_AXES[axis].label} ${row.text}`}</title></g>)}
+            {scored.map(({row, axis}, j) => <g key={row.key} {...hint({title: column.item.name, rows: [[RADAR_AXES[axis].label, row.text]]})}>
+              <circle cx={points[j][0]} cy={points[j][1]} r="8" fill="transparent"/>
+              <ComparisonPoint index={i} x={points[j][0]} y={points[j][1]} r={3.6} color={color}/></g>)}
           </g>;
         })}
       </svg>
@@ -294,7 +295,7 @@ export function ConditionsTab({ columns, months, onlyDifferent, setOnlyDifferent
           if (!item || data?.error) return <td key={i}>—</td>;
           if (!data) return <td key={i}>조회 중…</td>;
           const shown = value(data, prediction(data));
-          return <td key={i}>{best.includes(i) ? <span className="compare-best" title="비교 단지 중 더 새것이거나 크거나 가까운 값">{shown}</span> : shown}</td>;
+          return <td key={i}>{best.includes(i) ? <span className="compare-best" {...hint("비교 단지 중 더 새것이거나 크거나 가까운 값")}>{shown}</span> : shown}</td>;
         })}</tr>;
     })}</tbody></table></div>
   </>;
