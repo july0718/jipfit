@@ -765,7 +765,9 @@ thead th { color:var(--muted); font-size:12px; }
 .jp-personal form, .jp-personal article {
   padding:22px; background:white; border:1px solid var(--line); border-radius:12px;
 }
-.jp-personal form { align-items:end; grid-template-columns:1fr 1.5fr 1fr 1fr auto }
+/* Fields line up by their labels; the amount preview under the deposit field must not push it up. */
+.jp-personal form { align-items:start; grid-template-columns:1fr 1.5fr 1fr 1fr auto }
+.jp-personal form button { margin-top:27px }
 .jp-personal label { min-width:0; font-size:13px; font-weight:bold }
 .jp-personal :is(input,select) { width:100%; margin-top:7px; height:44px; font-size:16px; font-weight:normal }
 .jp-personal aside { padding:18px 4px; font-size:13px }
@@ -788,7 +790,7 @@ thead th { color:var(--muted); font-size:12px; }
 .jp-pages { justify-content:center; gap:18px; margin-top:20px }
 @media(max-width:920px) {
   .jp-personal form, .jp-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .jp-personal form button { grid-column:1/-1 }
+  .jp-personal form button { grid-column:1/-1; margin-top:0 }
 }
 @media(max-width:650px) {
   .jp-personal { padding-inline:14px }
