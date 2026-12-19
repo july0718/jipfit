@@ -44,12 +44,6 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
             <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
               {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
         </div>
-        <div className="list-controls-row">
-          <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
-            onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
-          <label className="badge-toggle"><input type="checkbox" checked={jeonseEnabled}
-            onChange={e => setJeonseEnabled(e.target.checked)}/> 전세 AI 거래 전망 표시</label>
-        </div>
         {jeonseEnabled && <div className="jeonse-grades" role="group" aria-label="전세 거래 전망 등급">
           <div className="list-controls-row">
             {JEONSE_GRADES.map(grade => <label key={grade} data-grade={grade}>

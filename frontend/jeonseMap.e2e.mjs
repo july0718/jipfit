@@ -22,8 +22,9 @@ const summary = [];
 
 async function verify(page, report) {
   const list = page.locator("section.complex-list");
-  const sale = list.getByRole("checkbox", {name: /변화율 표시/});
-  const toggle = list.getByRole("checkbox", {name: /전세 AI 거래 전망 표시/});
+  // 변화율·전세 토글은 지도 우측 도구 모음에 있다.
+  const sale = page.getByRole("checkbox", {name: /변화율 표시/});
+  const toggle = page.getByRole("checkbox", {name: /전세 AI 거래 전망 표시/});
   const grades = list.locator(".jeonse-grades");
   const selects = list.locator(".list-controls select");
   const ready = () => page.locator('section.complex-list[aria-busy="false"]').waitFor({timeout: 180000});
@@ -251,15 +252,15 @@ async function verify(page, report) {
   assert.equal(await outlook.getByTestId("grade").getAttribute("data-grade"), expected.grade);
   assert.equal(await outlook.getByTestId("warning").count(), expected.warning ? 1 : 0);
   await outlook.scrollIntoViewIfNeeded();
-  const tabs = page.getByRole("tablist", {name: "전망 구분"}).getByRole("tab");
-  assert.deepEqual(await tabs.allTextContents(), ["매매 시세·AI", "전월세 현황", "장기 시나리오"]);
-  assert.equal(await tabs.nth(1).getAttribute("aria-selected"), "true");
+  const tabs = page.getByRole("tablist", {name: "상세 구분"}).getByRole("tab");
+  assert.deepEqual(await tabs.allTextContents(), ["가격·예측", "실거래", "전월세", "입지·학군"]);
+  assert.equal(await tabs.nth(2).getAttribute("aria-selected"), "true");
   // The sticky header extends into the pane's padding. Measure the actual scroll container.
   const detailPane = ".panel-view:has(.complex-detail)";
   await overflowCheck(detailPane);
   await capture("detail");
-  await tabs.nth(2).click();
-  await page.locator(".scenario").waitFor();
+  await tabs.nth(3).click();
+  await page.locator(".holding-conditions").waitFor();
   await overflowCheck(detailPane);
   await capture("long");
   await page.goBack();

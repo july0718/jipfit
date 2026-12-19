@@ -23,7 +23,7 @@ thead th { color:var(--muted); font-size:12px; }
 
 /* Layout: a 56px top bar above the panel and the map */
 .app-shell { display:flex; flex-direction:column; height:100vh; height:100dvh; }
-.top-bar { flex:none; display:flex; align-items:center; gap:12px; height:56px; padding:0 16px; background:var(--paper); border-bottom:1px solid var(--line); position:relative; z-index:1100; }
+.top-bar { flex:none; display:flex; align-items:center; gap:12px; min-height:56px; padding:6px 16px; background:var(--paper); border-bottom:1px solid var(--line); position:relative; z-index:1100; }
 .top-bar-start { display:flex; align-items:center; gap:10px; flex:none; }
 .menu-button { display:grid; place-items:center; width:40px; height:40px; padding:0; border-color:var(--line); font-size:20px; line-height:1; }
 .top-bar-search { flex:1 1 auto; min-width:0; display:flex; justify-content:center; }
@@ -104,7 +104,7 @@ thead th { color:var(--muted); font-size:12px; }
 .filter-grid label { display:grid; gap:2px; color:var(--muted); font-size:12px; }
 .filter-grid input[type=number], .filter-grid select { width:100%; min-width:0; color:var(--ink); font-size:14px; }
 .filter-grid .filter-check { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:14px; }
-.applied-chips { position:absolute; top:calc(100% + 52px); left:0; right:0; display:flex; flex-wrap:wrap; gap:6px; }
+.applied-chips { position:absolute; top:calc(100% + 8px); left:0; right:0; display:flex; flex-wrap:wrap; gap:6px; }
 .applied-chips .chip { border-color:var(--accent); box-shadow:0 1px 4px #1b2f2826; }
 .applied-chips .reset { border-color:#8b9c95; font-weight:700; }
 .suggest-popup { right:0; }
@@ -594,7 +594,7 @@ thead th { color:var(--muted); font-size:12px; }
 .outlook-tabs, .scenario form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0; }
 .outlook-tabs button, .scenario button { min-height:42px; border:1px solid var(--line); font-weight:700; }
 .outlook-tabs [aria-selected=true] { color:white; background:var(--accent); }
-.outlook-tabs button:last-child[aria-selected=true], .scenario button { color:white; background:#66448e; }
+.scenario button { color:white; background:#66448e; }
 .scenario, .holding-conditions { margin:12px 0; border:1px solid var(--line); padding:12px; border-radius:12px; }
 .scenario { background:#faf7ff; border-color:#e3d8f1; }
 .scenario label { display:grid; gap:4px; min-width:0; }
@@ -632,12 +632,17 @@ thead th { color:var(--muted); font-size:12px; }
 .rentals [role="alert"] { color:var(--warn); }
 
 .outlook-tabs { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.detail-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin:8px 0 0; }
+.detail-tabs button { min-height:38px; font-size:13px; }
+.scenario-drawer { margin-top:12px; }
+.scenario-drawer summary { min-height:40px; padding:8px 0; color:var(--accent); font-weight:700; cursor:pointer; }
 .outlook-tabs button { padding-inline:3px; word-break:keep-all; }
 .personal-link { display:inline-flex; align-items:center; color:var(--accent); text-decoration:none; font-weight:700; }
 .panel-menu .personal-link { font-size:12px; padding:4px; }
 @media (max-width:959px) { .top-bar-actions .personal-link { display:none; } }
 
-.complex-detail .outlook-tabs ~ [role="tabpanel"] { container-type: inline-size; }
+.complex-detail [role="tabpanel"] { container-type: inline-size; display:grid; gap:12px; }
+.complex-detail [role="tabpanel"][hidden] { display:none; }
 .jr {
   --ink: #122944;
   --muted: #50637a;
@@ -815,9 +820,67 @@ thead th { color:var(--muted); font-size:12px; }
 .tray-summary tbody th { color:var(--muted); font-weight:600; white-space:nowrap; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 
-.quick-chips { position:absolute; top:calc(100% + 8px); left:0; right:0; display:flex; flex-wrap:wrap; gap:6px; }
+.quick-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .quick-chips .chip { background:var(--paper); box-shadow:0 1px 4px #1b2f2826; }
 .quick-chips .chip[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
 .quick-popup { top:92px; width:340px; padding:12px 14px; }
 .quick-popup .filter-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 @media(max-width:650px) { .quick-popup { width:100%; } }
+
+/* 2단계: 줌별 컴팩트 핀 */
+.price-pin.compact { min-height:0; padding:3px 6px; align-content:center; }
+.price-pin.compact.one { width:64px; height:28px; }
+.price-pin.compact.two { width:128px; height:28px; }
+.price-pin.compact.two.has-badge { height:44px; }
+.price-pin.compact b { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.price-pin.compact em { font-size:11px; white-space:nowrap; }
+.price-pin.compact.has-jeonse { width:148px; height:auto; min-height:0; }
+.price-pin.compact.has-jeonse.one { min-height:48px; }
+
+.map-layers { position:absolute; top:12px; right:12px; z-index:1000; display:grid; gap:6px; justify-items:end; max-width:min(220px,60%); }
+.map-layers .layer-count { margin:0; padding:5px 11px; border-radius:14px; background:var(--accent); color:#fff; font-size:12px; font-weight:800; box-shadow:0 2px 8px #1b2f2833; }
+.layer-toggle { display:flex; align-items:center; gap:6px; min-height:36px; padding:4px 11px; border:1px solid var(--line); border-radius:10px; background:var(--paper); box-shadow:0 2px 8px #1b2f2833; font-size:12px; font-weight:700; cursor:pointer; }
+.layer-toggle[data-on=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+.layer-toggle input { margin:0; width:15px; height:15px; accent-color:var(--accent); }
+.layer-toggle:has(input:disabled) { opacity:.55; cursor:not-allowed; }
+.layer-toggle:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
+@media(max-width:959px) { .map-layers { top:8px; right:8px; } .layer-toggle { min-height:40px; } }
+
+/* 2단계: 시작 바 · 모드 토글 · 전세 만기 화면 */
+.start-bar { position:absolute; top:12px; left:calc(var(--panel-width, 420px) + 12px); z-index:1500; display:grid; gap:6px; width:min(540px,calc(100% - var(--panel-width, 420px) - 250px)); padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow:0 4px 18px #172f2b33; }
+.start-bar-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.start-bar-head p { margin:0; font-size:13px; word-break:keep-all; }
+.start-close { flex:none; min-height:32px; min-width:32px; border:0; background:none; font-size:20px; line-height:1; }
+.start-picks { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.start-picks > span { font-size:12px; color:var(--muted); }
+.start-picks .start-conditions { border-color:var(--accent); color:var(--accent); font-weight:700; }
+.start-bar small { color:var(--muted); font-size:11px; }
+@media(max-width:959px) { .start-bar { position:fixed; top:auto; left:8px; right:8px; bottom:8px; width:auto; z-index:1500; } }
+
+.mode-toggle { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.mode-toggle button { border:0; border-radius:0; min-height:36px; padding:4px 12px; font-size:13px; font-weight:700; background:var(--paper); }
+.mode-toggle button[aria-pressed=true] { background:var(--accent); color:#fff; }
+.mode-short { display:none; }
+@media(max-width:1279px) { .mode-long { display:none; } .mode-short { display:inline; } .mode-toggle button { padding:4px 9px; } }
+.mode-overlay { position:absolute; inset:0; z-index:2000; overflow:auto; background:var(--paper); }
+.jp-personal.embedded { padding-top:clamp(12px,3vw,28px); }
+/* 좁은 데스크톱(960~1279px): 검색줄을 둘째 줄로 내려 검색창과 칩이 한 줄에 놓이게 한다 */
+@media (min-width:960px) and (max-width:1279px) {
+  .top-bar { flex-wrap:wrap; row-gap:0; }
+  .top-bar-start { flex:1 1 auto; }
+  .top-bar-search { order:3; flex:1 0 100%; padding:2px 0 6px; justify-content:flex-start; }
+  .top-bar-search .search-bar { max-width:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .search-bar > .bar { flex:0 1 440px; }
+  .quick-chips { margin-top:0; flex:1 1 auto; }
+}
+
+@media(max-width:959px) {
+  .map-layers { flex-direction:row; flex-wrap:wrap; justify-content:flex-end; align-items:flex-start; left:8px; right:8px; max-width:none; }
+  .map-layers .layer-count { order:-1; flex:0 0 auto; }
+}
+@media(max-width:767px) {
+  .top-bar-start { flex:0 0 auto; }
+  .top-bar-actions { margin-left:auto; gap:4px; }
+  .jipfit-brand small { display:none; }
+  .mode-toggle button { min-height:34px; padding:3px 8px; font-size:12px; }
+}

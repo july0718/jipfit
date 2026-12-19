@@ -29,7 +29,7 @@ function monthlyPrices(rows) {
 }
 
 // Combined timeline: historical monthly median dots + dashed forecast line from as_of.
-export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast, months }) {
+export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast, months, hideCaution = false }) {
   const forecast = useMemo(() => sanitizeForecast(rawForecast), [rawForecast]);
   const range = months === 24 && forecast?.range_24;
   const rangeTime = range && monthNum(range.as_of) + 24;
@@ -163,7 +163,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
             <> · 80% 예측 범위 {formatEok(selectedPoint.lowPrice)}~{formatEok(selectedPoint.highPrice)}</>}
         </p>
       : <p className="chart-hint">예측점을 누르면 대상 연월·예상가·변화율을 볼 수 있습니다.</p>)}
-    {hasOneYearForecast(futurePoints) &&
+    {!hideCaution && hasOneYearForecast(futurePoints) &&
       <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
     {forecast && hasQuantiles &&
       <p className="chart-note" role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p>}

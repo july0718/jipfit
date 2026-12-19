@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 
 import { ForecastTimeline } from "./PriceCharts";
-import { HoldingConditions, OutlookTabs } from "./LongTerm";
+import { DetailTabs, HoldingConditions, Scenario } from "./LongTerm";
 import { Rentals } from "./Rentals";
 import { sanitizeForecast } from "./publicForecast.mjs";
 import { readTrades } from "./staticData";
@@ -335,6 +335,13 @@ export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report
   </section>;
 }
 
+function RangeBar({ years, setYears }) {
+  return <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
+    {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
+      aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
+  </div>;
+}
+
 function TradeSummary({ rows }) {
   const summary = useMemo(() => tradeSummary(rows), [rows]);
   const { recentMedian, change1y, peak, count1y, count3y } = summary;
@@ -364,7 +371,7 @@ function TradeSummary({ rows }) {
 
 export default function ComplexDetail(props) {
   const { complex_id, area_group } = props.home;
-  const [tab, setTab] = useState(props.initialArea ? 1 : 0);
+  const [tab, setTab] = useState(props.initialArea ? 2 : 0);
   return <DetailContent tab={tab} setTab={setTab} key={JSON.stringify([complex_id, area_group])} {...props}/>;
 }
 
@@ -387,10 +394,11 @@ function DetailContent({
   onToggleNote,
   noteSlot
 }) {
+  const tabId = useId();
   const { detail } = useComplexInfo(complex.complex_id);
   const { data, error: forecastError, retry: retryForecast } = forecastState;
   const forecast = useMemo(() => sanitizeForecast(data), [data]);
-  const [rentalsOpened, setRentalsOpened] = useState(tab === 1);
+  const [rentalsOpened, setRentalsOpened] = useState(tab === 2);
   const explanation = forecast?.explanation;
   const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
 
@@ -451,6 +459,10 @@ function DetailContent({
       <h2>{complex.name}</h2>
       <p className="detail-address">{complex.address}</p>
       {metaParts.length > 0 && <p className="detail-meta">{metaParts.join(" · ")}</p>}
+      <DetailTabs id={tabId} tab={tab} onChange={next => {
+        if (next === 2) setRentalsOpened(true);
+        setTab(next);
+      }}/>
     </header>
 
     {noteOpen && <div className="detail-note-slot">{noteSlot}</div>}
@@ -470,79 +482,74 @@ function DetailContent({
       {partialNotice && <p className="partial-notice">일부 주택형 공급면적 미확인</p>}
     </div>
 
-    <OutlookTabs tab={tab} onChange={next => {
-      if (next === 1) setRentalsOpened(true);
-      setTab(next);
-    }} rentals={rentalsOpened && <Rentals complexId={home.complex_id} areaGroup={home.area_group} initialArea={initialArea}/>}>
+    <div role="tabpanel" id={tabId + "panel0"} aria-labelledby={tabId + "tab0"} hidden={tab !== 0}>
       <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
         lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
         months={forecastMonths} setMonths={setForecastMonths}/>
-    </OutlookTabs>
-
-    {tab === 0 && <>
-    <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
-    <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
-      {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
-        aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
+      <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
+      <RangeBar years={years} setYears={setYears}/>
+      {/* 12개월을 고르면 위 예측 카드가 주의 문구를 이미 보여 주므로 차트에서는 반복하지 않는다. */}
+      <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast} months={forecastMonths} hideCaution/>
+      <details className="scenario-drawer"><summary>3·5년 시나리오 직접 계산</summary><Scenario/></details>
+      <p className="detail-footnote">가까운 전용면적의 거래를 묶어 예측합니다.</p>
     </div>
 
-    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast} months={forecastMonths}/>
-    {trades && <TradeSummary rows={trades}/>}
-    </>}
-    {tab === 2 && <HoldingConditions complex={complex}/>}
+    <div role="tabpanel" id={tabId + "panel1"} aria-labelledby={tabId + "tab1"} hidden={tab !== 1}>
+      {trades && <TradeSummary rows={trades}/>}
+      <RangeBar years={years} setYears={setYears}/>
+      <section className="trade-history" aria-label="실거래 이력">
+        <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>
+        {tradesError ? <p role="alert">{tradesError} <button type="button" onClick={retryTrades}>다시 조회</button></p>
+          : visibleRows === null ? <p>실거래 이력을 불러오는 중입니다.</p>
+          : visibleRows.length === 0 ? <p>{trades?.length ? "선택한 기간에 실거래가 없습니다. ‘전체’를 눌러 확인해 보세요." : "이 면적군에 등록된 실거래가 없습니다."}</p>
+          : <>
+            <div className="trade-table-wrap">
+              <table>
+                <thead><tr>
+                  <th>계약일</th>
+                  <th>평형</th>
+                  <th>층</th>
+                  <th>거래금액</th>
+                  <th>{basis === "supply" ? "공급평당가" : "전용평당가"}</th>
+                </tr></thead>
+                <tbody>{tradePage(visibleRows, page).map((row, index) => {
+                  const unitPrice = perPyeong(row, basis);
+                  return <tr key={page * TRADE_PAGE_SIZE + index} className={row.is_cancelled ? "cancelled-trade" : undefined}>
+                    <td>{row.contract_date}{row.is_cancelled && <strong> · 해제</strong>}</td>
+                    <td>{tradePyeongLabel(row)}</td>
+                    <td>{row.floor ?? "미상"}</td>
+                    <td>{formatWon(row.price_manwon)}</td>
+                    <td>{unitPrice != null ? Math.round(unitPrice).toLocaleString("ko-KR") + "만" : "—"}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            {visibleRows.length > TRADE_PAGE_SIZE && <div className="trade-pager">
+              <button type="button" disabled={page === 0} onClick={() => setPage(n => n - 1)}>앞 페이지</button>
+              <span>{page + 1} / {tradePageCount(visibleRows)}</span>
+              <button type="button" disabled={page + 1 >= tradePageCount(visibleRows)}
+                onClick={() => setPage(n => n + 1)}>이전 거래</button>
+            </div>}
+          </>}
+      </section>
+    </div>
 
-    <details className="detail-facilities">
-      <summary>주변 시설 · 단지 규모</summary>
-      <FacilityList fields={scaleFields} facilities={complex.facilities}/>
-      <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
-      <FacilityList fields={distanceFields} facilities={complex.facilities}/>
-      <NearbyInfo info={explanation?.nearby}/>
-      {(complex.facilities || explanation?.nearby || explanation?.future_info?.stations?.length > 0) && <label className="facility-toggle">
-        <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
-        지도에 역·학교·생활시설·개통 예정 역 표시
-      </label>}
-      <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
-        {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
-    </details>
+    <div role="tabpanel" id={tabId + "panel2"} aria-labelledby={tabId + "tab2"} hidden={tab !== 2}>
+      {rentalsOpened && <Rentals complexId={home.complex_id} areaGroup={home.area_group} initialArea={initialArea}/>}
+    </div>
 
-    {tab === 0 && <>
-    <section className="trade-history" aria-label="실거래 이력">
-      <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>
-      {tradesError ? <p role="alert">{tradesError} <button type="button" onClick={retryTrades}>다시 조회</button></p>
-        : visibleRows === null ? <p>실거래 이력을 불러오는 중입니다.</p>
-        : visibleRows.length === 0 ? <p>{trades?.length ? "선택한 기간에 실거래가 없습니다. ‘전체’를 눌러 확인해 보세요." : "이 면적군에 등록된 실거래가 없습니다."}</p>
-        : <>
-          <div className="trade-table-wrap">
-            <table>
-              <thead><tr>
-                <th>계약일</th>
-                <th>평형</th>
-                <th>층</th>
-                <th>거래금액</th>
-                <th>{basis === "supply" ? "공급평당가" : "전용평당가"}</th>
-              </tr></thead>
-              <tbody>{tradePage(visibleRows, page).map((row, index) => {
-                const unitPrice = perPyeong(row, basis);
-                return <tr key={page * TRADE_PAGE_SIZE + index} className={row.is_cancelled ? "cancelled-trade" : undefined}>
-                  <td>{row.contract_date}{row.is_cancelled && <strong> · 해제</strong>}</td>
-                  <td>{tradePyeongLabel(row)}</td>
-                  <td>{row.floor ?? "미상"}</td>
-                  <td>{formatWon(row.price_manwon)}</td>
-                  <td>{unitPrice != null ? Math.round(unitPrice).toLocaleString("ko-KR") + "만" : "—"}</td>
-                </tr>;
-              })}</tbody>
-            </table>
-          </div>
-          {visibleRows.length > TRADE_PAGE_SIZE && <div className="trade-pager">
-            <button type="button" disabled={page === 0} onClick={() => setPage(n => n - 1)}>앞 페이지</button>
-            <span>{page + 1} / {tradePageCount(visibleRows)}</span>
-            <button type="button" disabled={page + 1 >= tradePageCount(visibleRows)}
-              onClick={() => setPage(n => n + 1)}>이전 거래</button>
-          </div>}
-        </>}
-    </section>
-
-    <p className="detail-footnote">가까운 전용면적의 거래를 묶어 예측합니다.</p>
-    </>}
+    <div role="tabpanel" id={tabId + "panel3"} aria-labelledby={tabId + "tab3"} hidden={tab !== 3}>
+      <HoldingConditions complex={complex}/>
+      <details className="detail-facilities">
+        <summary>주변 시설 · 단지 규모</summary>
+        <FacilityList fields={scaleFields} facilities={complex.facilities}/>
+        <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
+        <FacilityList fields={distanceFields} facilities={complex.facilities}/>
+        <NearbyInfo info={explanation?.nearby}/>
+        <small>지도 오른쪽 도구의 ‘생활시설’을 켜면 역·학교·생활시설·개통 예정 역이 지도에 표시됩니다.
+          거리 기준은 수록된 시설까지의 직선거리이며 학교 배정은 별도 확인이 필요합니다.
+          {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
+      </details>
+    </div>
   </section>;
 }

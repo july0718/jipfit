@@ -17,7 +17,9 @@ import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
-import { Brand, Entry, ConditionsDialog, AccountActions, CompareTray, preferenceFilters } from "./Experience";
+import { Brand, StartBar, ConditionsDialog, AccountActions, CompareTray, filtersToPreferences, preferenceFilters } from "./Experience";
+import MapLayers from "./MapLayers";
+import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
 import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
@@ -25,6 +27,8 @@ import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
 import { readReportOnce } from "./performance.mjs";
 
 const entry = new URLSearchParams(window.location.search);
+const initialUrl = parseUrlState(window.location.search);
+const initialGu = initialUrl.gu && initialUrl.gu !== SEOUL_ALL ? initialUrl.gu : "";
 const MAX_COMPARED = 4;
 const LIST_STEP = 100;
 const REFRESH_MS = 5 * 60 * 1000;
@@ -110,23 +114,25 @@ function useJeonseMap(listed, enabled, grades, refresh, loading) {
 }
 
 function App() {
-  const [entryScreen, setEntryScreen] = useState(entry.get("map") !== "1");
+  // 첫 방문에서만 시작 안내를 띄운다. 링크로 들어왔거나 지도 진입(map=1)이면 바로 지도를 보여 준다.
+  const [startOpen, setStartOpen] = useState(!(entry.get("map") === "1" || entry.has("gu") || entry.has("complex_id") || entry.has("mode")));
+  const [mode, setMode] = useState(initialUrl.mode);
   const [conditionScope, setConditionScope] = useState(null);
   const [districts, setDistricts] = useState([]);
   const [attempt, setAttempt] = useState(0);
   const [listError, setListError] = useState("");
   const {rows, load, complexesOf} = useDistrictStore();
   const [mapView, setMapView] = useState(null);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [region, setRegion] = useState({district: "광진구", dong: ""});
+  const [filters, setFilters] = useState(initialUrl.filters);
+  const [region, setRegion] = useState({district: initialGu || "광진구", dong: ""});
   // The only district that loads until the user moves the map (first view, picked district or dong).
-  const [pinned, setPinned] = useState("광진구");
+  const [pinned, setPinned] = useState(initialGu || "광진구");
   const [selection, setSelection] = useState(null);
   const [panel, setPanel] = useState({view: "list", open: true});
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState("count");
-  const [horizon, setHorizon] = useState(6);
+  const [horizon, setHorizon] = useState(initialUrl.horizon ?? 6);
   const [showBadges, setShowBadges] = useState(false);
   const [jeonseEnabled, setJeonseEnabled] = useState(false);
   const [jeonseGrades, setJeonseGrades] = useState(JEONSE_GRADES);
@@ -155,11 +161,13 @@ function App() {
   const request = useRef(0);
   const homeRevision = useRef(0);
   const revision = homeRevision.current;
+  const mapViewRef = useRef(null);
+  mapViewRef.current = mapView;
   const heldRegion = useRef(null);
   const heldView = useRef(null);
   const seoulView = useRef(false);
   const navState = useRef(null);
-  navState.current = {entryScreen, compareOpen, performanceOpen, selection, view: panel.view};
+  navState.current = {compareOpen, performanceOpen, selection, view: panel.view};
 
   useEffect(() => {
     let active = true;
@@ -219,7 +227,9 @@ function App() {
     if (fitted.current || !districts.length) return;
     fitted.current = true;
     if (conditionScope === "") return fitSeoulConditions();
-    const start = districts.find(d => d.name === "광진구");
+    const startName = districts.some(d => d.name === initialGu) ? initialGu : "광진구";
+    if (startName !== region.district) { setRegion({district: startName, dong: ""}); setPinned(startName); }
+    const start = districts.find(d => d.name === startName);
     if (!start?.bounds) {
       setPinned(null);
       return;
@@ -388,7 +398,15 @@ function App() {
       const passing = matchingComplex(complex, filters);
       select(complexId, areaGroup ?? (markerGroup(passing?.groups) || markerGroup(complex.groups) ||
         complex.groups[0]).area_group, initialArea, Boolean(initialArea));
-      if (positionedComplexes([complex]).length) map.current?.focus(complex.latitude, complex.longitude, 16);
+      // 단지를 연 구를 검색창에 유지한다(지도 중심이 옮겨 가도 그 단지 근처에서는 구 이름을 놓지 않는다).
+      setRegion({district: districtOf(complexId), dong: ""});
+      setPinned(districtOf(complexId));
+      if (positionedComplexes([complex]).length) {
+        heldRegion.current = [Number(complex.latitude), Number(complex.longitude)];
+        heldView.current = mapViewRef.current;
+        seoulView.current = false;
+        map.current?.focus(complex.latitude, complex.longitude, 16);
+      }
     } catch (err) {
       if (turn === request.current) setNotice(err.message);
     }
@@ -398,12 +416,13 @@ function App() {
   useEffect(() => {
     const id = entry.get("complex_id");
     const area = entry.get("exclusive_m2");
-    if (openedEntry.current || !id || !districts.some(d => d.name === districtOf(id)) ||
-        !/^\d{1,6}(?:\.\d{1,18})?$/.test(area) || Number(area) <= 0) return;
+    const exact = /^\d{1,6}(?:\.\d{1,18})?$/.test(area) && Number(area) > 0;
+    if (openedEntry.current || !id || !districts.some(d => d.name === districtOf(id)) || (!exact && !initialUrl.areaGroup)) return;
     openedEntry.current = true;
-    setEntryScreen(false);
+    setStartOpen(false);
     setRegion({district:districtOf(id), dong:""});
     setPinned(districtOf(id));
+    if (!exact) return goTo(id, initialUrl.areaGroup);
     // Match the sale model's nearest 5㎡ group, keeping the original decimal string for rentals.
     const units = Number(area) / 5;
     const nearest = units % 1 === .5 ? 2 * Math.round(units / 2) : Math.round(units);
@@ -412,7 +431,6 @@ function App() {
 
   const closeDetail = () => closeLayer("detail", () => {
     request.current += 1;
-    if (openedEntry.current) window.history.replaceState(null, "", window.location.pathname);
     setSelection(null);
     setPanel(p => ({...p, view: "list", open: true}));
   });
@@ -425,7 +443,6 @@ function App() {
   };
   const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
   const openCompare = useCallback(() => {
-    if (navState.current.entryScreen) return;
     pushNav("compare");
     setCompareOpen(true);
   }, [pushNav]);
@@ -475,7 +492,7 @@ function App() {
     setNotice(item.name + "을 비교에서 뺐습니다.");
   };
   function toggleCompared(row) {
-    if (revision !== homeRevision.current || navState.current.entryScreen) return;
+    if (revision !== homeRevision.current) return;
     const existing = compared.find(c => c.complex_id === row.complex_id);
     if (existing?.area_group === row.area_group) return removeCompared(row);
     if (existing) setCompared(previous => previous.map(c => c.complex_id === row.complex_id ? row : c));
@@ -497,14 +514,27 @@ function App() {
     return item;
   }, [load]);
   const selectSaved = useCallback(item => {
-    if (revision === homeRevision.current && !navState.current.entryScreen) goTo(item.complex_id, item.area_group);
+    if (revision === homeRevision.current) goTo(item.complex_id, item.area_group);
   }, [goTo, revision]);
   const openSavedComparison = useCallback((items, months) => {
-    if (revision !== homeRevision.current || navState.current.entryScreen || !isPublicMonth(months)) return;
+    if (revision !== homeRevision.current || !isPublicMonth(months)) return;
     setCompared(items);
     setHorizon(months);
     openCompare();
   }, [openCompare, revision]);
+
+  // 고른 구·기간·단지·모드·핵심 필터를 주소에 반영해 새로고침과 링크 공유에서 같은 화면으로 돌아오게 한다.
+  // history.state는 그대로 둔다(뒤로 가기 처리가 이 값을 읽는다). 시작 안내가 떠 있는 동안은 주소를 바꾸지 않는다.
+  useEffect(() => {
+    if (startOpen) return;
+    const search = buildSearch(window.location.search, {
+      // 단지를 열었으면 그 단지의 구를 쓴다(지도 중심이 따라오기 전의 일시적인 구 이름을 주소에 남기지 않는다).
+      gu: selection ? districtOf(selection.complexId) : region.district === SEOUL_ALL ? "" : region.district, horizon, complexId: selection?.complexId || "",
+      areaGroup: selection?.areaGroup ?? null, exclusiveM2: selection?.initialArea || "", mode, filters});
+    if (search !== window.location.search) {
+      try { window.history.replaceState(window.history.state, "", window.location.pathname + search); } catch { /* ignore */ }
+    }
+  }, [startOpen, region.district, horizon, selection, mode, filters]);
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
   function returnToEntry() {
@@ -512,7 +542,8 @@ function App() {
     request.current += 1;
     openedEntry.current = true;
     pendingAccountAction.current = null;
-    setEntryScreen(true);
+    setStartOpen(true);
+    setMode("sale");
     setJeonseEnabled(false);
     setConditionsOpen(false);
     setSearchOpen(false);
@@ -524,10 +555,22 @@ function App() {
     setPanel({view: "list", open: true});
     setHovered(null);
     setNotice("");
-    window.history.replaceState(null, "", "/");
+  }
+  // 대표 단지 퀵픽: 구의 단지 목록에서 이름이 같은 단지를 찾아 바로 연다.
+  async function pickQuick({district, name}) {
+    setStartOpen(false);
+    try {
+      const complex = groupComplexes(await load(district)).find(c => c.name === name);
+      if (!complex) throw new Error(name + " 단지를 찾지 못했습니다.");
+      setRegion({district, dong: ""});
+      setPinned(district);
+      goTo(complex.complex_id);
+    } catch (err) {
+      setNotice(err.message);
+    }
   }
   function explore(preferences) {
-    setEntryScreen(false);
+    setStartOpen(false);
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
     setConditionScope(preferences ? preferences.district : null);
     showView("list");
@@ -552,9 +595,7 @@ function App() {
       <strong>로컬 화면 확인 모드</strong> · 거래·예측은 공개 서비스에서 조회하며 계정 저장은 이 실행 중에만 유지됩니다.<br/>
       테스트 로그인: <b>preview_user / preview-only-2026</b> · 가입 인증번호: <b>123456</b> · 실제 개인정보는 입력하지 마세요.
     </div>}
-    {entryScreen && <Entry districts={districts} onExplore={explore} account={account} onLogout={logout}
-      onAccount={() => {setEntryScreen(false); showView("account");}}/>}
-    <header className="top-bar" hidden={entryScreen}>
+    <header className="top-bar">
       <div className="top-bar-start">
         <button type="button" className="menu-button" aria-label={panel.open ? "목록 패널 접기" : "목록 패널 펼치기"}
           aria-expanded={panel.open} aria-controls="side-panel"
@@ -562,12 +603,16 @@ function App() {
         <Brand onClick={returnToEntry}/>
       </div>
       <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
-        {!entryScreen && <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
+        <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
           setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
-          onPickComplex={complex => goTo(complex.complex_id)}/>}
+          onPickComplex={complex => goTo(complex.complex_id)}/>
       </div>
       <div className="top-bar-actions">
-        <a className="personal-link top-bar-button" href="?personal=1">맞춤 전세</a>
+        <div className="mode-toggle" role="group" aria-label="화면 모드">
+          {[["sale", "매매·예측", "매매"], ["renewal", "전세 만기 진단", "전세 만기"]].map(([value, label, short]) =>
+            <button type="button" key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>
+              <span className="mode-long">{label}</span><span className="mode-short">{short}</span></button>)}
+        </div>
         <button type="button" className="top-bar-button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
         <button type="button" className="top-bar-button" onClick={openPerformance}>예측 성능</button>
         <div className="top-account"><AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
@@ -584,14 +629,14 @@ function App() {
         </button>
       </div>
     </header>
-    <div className="app" hidden={entryScreen}>
+    <div className="app">
+    {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
     <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
         <div className="panel-head">
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
           <div className="panel-menu" role="group" aria-label="메뉴">
-            <a className="personal-link" href="?personal=1">맞춤 전세</a>
             <button type="button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
             <button type="button" onClick={openPerformance}>예측 성능</button>
           </div>
@@ -650,16 +695,23 @@ function App() {
         onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>
       {!panel.open && <button type="button" className={"panel-handle" + (compared.length > 0 ? " with-tray" : "")}
         onClick={() => setPanel(p => ({...p, open: true}))}>{panel.view === "list" ? "목록" : PANEL_TITLES[panel.view]} ›</button>}
+      <MapLayers count={visibleList.length} zoomedOut={zoomedOut} loading={listLoading}
+        showBadges={showBadges} setShowBadges={setShowBadges} jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
+        facilitiesAvailable={Boolean(panel.view === "detail" && selectedComplex &&
+          (selectedComplex.facilities || forecastState.data?.explanation))}
+        showFacilities={showFacilities} setShowFacilities={setShowFacilities}/>
       {compared.length > 0 && <CompareTray items={compared} remove={removeCompared}
         clear={() => setCompared([])} open={openCompare} months={horizon}/>}
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
+    {startOpen && <StartBar onPick={pickQuick} onClose={() => setStartOpen(false)}
+        onConditions={() => { setStartOpen(false); setConditionsOpen(true); }}/>}
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}
       close={closeCompare} save={saveComparison} busy={account.busy} error={account.message} signedIn={Boolean(account.profile.username)}
       saveLimit={account.profile.username && !supportsComparisonLists(account.profile) ? 2 : 4}/>}
     {performanceOpen && <Performance close={closePerformance}/>}
     </div>
-    {conditionsOpen && <ConditionsDialog districts={districts} onApply={explore}
+    {conditionsOpen && <ConditionsDialog districts={districts} onApply={explore} initial={filtersToPreferences(filters, conditionScope ?? "")}
       onClose={() => setConditionsOpen(false)}/>}
   </div>;
 }
