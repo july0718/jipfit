@@ -15,6 +15,9 @@
 [hidden] { display:none !important; }
 html, body, #root { height:100%; }
 body { margin:0; background:var(--soft); color:var(--ink); font:14px/1.55 var(--font); }
+/* Dragging the map, panels or buttons never selects the screen's text; inputs and the reading areas stay copyable. */
+.app-shell, .app-shell button, .app-shell svg { user-select:none; -webkit-user-select:none; }
+.app-shell :is(input, textarea, .complex-detail, .compare-body, .performance-dialog, .jr, .account) { user-select:text; -webkit-user-select:text; }
 h2, caption { margin:0; font-size:18px; font-weight:700; }
 h3 { font-size:15px; margin:16px 0 6px; }
 p, small { color:var(--muted); }
@@ -247,24 +250,34 @@ thead th { color:var(--muted); font-size:12px; }
 .pin-badge.flat { background:var(--fill); color:var(--muted); }
 .price-pin .pin-mark { position:absolute; top:-7px; display:grid; place-items:center; width:18px; height:18px; border-radius:50%; font-style:normal; font-size:12px; font-weight:800; line-height:1; color:#fff; box-shadow:0 1px 3px rgb(25 31 40 / 16%); }
 .price-pin .pin-mark.favorite { left:-7px; background:var(--favorite); }
-.cluster-pin, .district-pin, .facility-marker { user-select:none; -webkit-user-select:none; }
-.cluster-pin, .district-pin { display:grid; place-items:center; width:80px; height:32px; padding:0; border:1.2px solid var(--accent); border-radius:12px; background:var(--paper); color:var(--accent); box-shadow:var(--shadow); white-space:nowrap; cursor:pointer; }
-.cluster-pin { font-size:13px; font-weight:700; }
-.cluster-pin.hovered, .district-pin:hover { border-width:2px; background:var(--accent-soft); }
-.district-pin { width:76px; height:34px; }
+.cluster-pin, .cluster-pin *, .district-pin, .district-pin *, .facility-marker { user-select:none; -webkit-user-select:none; }
+.district-pin { display:grid; place-items:center; width:76px; height:34px; padding:0; border:1.2px solid var(--accent); border-radius:12px; background:var(--paper); color:var(--accent); box-shadow:var(--shadow); white-space:nowrap; cursor:pointer; }
+.district-pin:hover { border-width:2px; background:var(--accent-soft); }
+/* I: a cluster is a translucent green circle, so the map stays visible; a pale outline keeps its number readable; the pressable box is at least 44px */
+.cluster-circle { position:relative; display:grid; place-items:center; padding:0; border:0; border-radius:50%; background:transparent; box-shadow:none; color:var(--ink); font-size:14px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.cluster-circle::before { content:""; position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); border-radius:50%; background:rgb(4 120 87 / .35); transform:translate(-50%,-50%); pointer-events:none; }
+.cluster-circle.hovered::before, .cluster-circle:hover::before { background:rgb(4 120 87 / .55); }
+.cluster-circle b { position:relative; font-size:inherit; font-weight:800; text-shadow:0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff, 0 0 5px #fff; }
+.cluster-circle.big { font-size:16px; }
 .district-pin b { color:var(--accent); }
 .district-pin.with-count { width:auto; min-width:104px; height:auto; padding:4px 10px; line-height:1.2; }
 .district-pin small { font-size:11px; color:var(--muted); }
 
 .coordinate-map .price-pin { position:absolute; transform:translate(-50%,calc(-100% - 6px)); }
-.coordinate-map .cluster-pin, .coordinate-map .district-pin { position:absolute; transform:translate(-50%,-50%); }
+.coordinate-map .cluster-circle, .coordinate-map .district-pin { position:absolute; transform:translate(-50%,-50%); }
 .coordinate-map .price-pin.selected { z-index:2; }
 .coordinate-map .price-pin.hovered { z-index:3; }
 .coordinate-map .price-pin.highlight { z-index:4; }
 .coordinate-map .price-pin.highlight.selected { z-index:5; }
 .coordinate-map .price-pin.highlight.hovered { z-index:6; }
-.facility-marker { display:block; width:max-content; padding:3px 6px; border:1px solid var(--note-ink); background:var(--note-bg); color:var(--note-ink); border-radius:8px; font-size:12px; }
-.coordinate-map .facility-marker { position:absolute; z-index:3; transform:translate(-50%,-50%); }
+/* The icon's centre is the place itself; its name stands to the right of it. */
+.facility-marker { display:flex; align-items:center; gap:3px; width:max-content; padding-right:8px; border-radius:14px; background:rgb(255 255 255 / .9); box-shadow:0 1px 3px rgb(25 31 40 / 22%); transform:translate(-14px,-14px); color:var(--ink); font-size:11.5px; line-height:1; white-space:nowrap; }
+.facility-marker img { display:block; width:28px; height:28px; }
+.facility-marker b { font-weight:700; }
+.facility-marker small { color:var(--muted); font-size:10.5px; font-weight:600; }
+.facility-marker[data-type=station] b, .facility-marker[data-type=planned] b { color:#1d4ed8; }
+.facility-marker[data-type=school] b { color:#6d28d9; }
+.coordinate-map .facility-marker { position:absolute; z-index:3; }
 .map-zoom { position:absolute; right:12px; top:50%; display:grid; gap:4px; z-index:4; }
 .map-zoom button { width:36px; height:36px; padding:0; font-size:20px; box-shadow:0 2px 6px rgb(25 31 40 / 16%); }
 
@@ -547,10 +560,34 @@ thead th { color:var(--muted); font-size:12px; }
 /* Separate the condition summary from its map action without changing search behavior. */
 .panel-view > .list-note[role="status"]:has(> button) { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--accent-soft); font-size:12px; }
 .panel-view > .list-note[role="status"] > button { margin-left:auto; flex-shrink:0; min-height:34px; padding:6px 10px; font-size:12px; white-space:nowrap; }
-.district-summary { display:grid; gap:6px; margin:0 0 12px; padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); }
-.district-summary h3 { margin:0; font-size:14px; }
-.district-summary .latest-trade-line strong { font-size:14px; font-weight:600; }
-.district-summary b { font-weight:700; }
+.district-summary { display:grid; gap:5px; margin:0 0 12px; padding:8px 12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); }
+.district-summary-head { display:flex; align-items:baseline; gap:8px; }
+.district-summary-head h3 { margin:0; font-size:14px; }
+.district-summary-head small { flex:1; font-size:11px; color:var(--muted); }
+.district-toggle { margin-left:auto; min-height:28px; padding:2px 8px; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--muted); font-size:12px; cursor:pointer; }
+@media(max-width:959px) { .district-toggle { min-height:44px; padding:2px 12px; } }
+.district-collapsed { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:44px; padding:0; border:0; background:none; color:var(--ink); font:inherit; font-size:13px; font-weight:600; text-align:left; cursor:pointer; }
+.district-collapsed i { flex-shrink:0; font-size:12px; font-style:normal; font-weight:400; color:var(--muted); }
+.district-row { display:grid; grid-template-columns:1fr auto; align-items:center; column-gap:8px; row-gap:1px; }
+.district-row-name { display:grid; font-size:13px; line-height:1.25; }
+.district-row-name small { font-size:11px; color:var(--muted); }
+.district-row-name small.positive { color:var(--up); } .district-row-name small.negative { color:var(--down); }
+.district-row-value { display:flex; align-items:center; gap:6px; }
+.district-row-value strong { font-size:18px; line-height:1.2; font-weight:700; font-variant-numeric:tabular-nums; }
+.district-rank, .district-rank-space { box-sizing:border-box; min-width:40px; text-align:center; }
+.district-rank:not(.shown) { visibility:hidden; } /* never "visible": that would show through a hidden pane */
+.district-rank { padding:1px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-size:12px; font-weight:700; }
+.district-rank.shown { animation:district-rank-in .28s cubic-bezier(.2,1.6,.4,1); }
+@keyframes district-rank-in { from { opacity:0; transform:scale(.5); } to { opacity:1; transform:none; } }
+@media(prefers-reduced-motion:reduce) { .district-rank.shown { animation:none; } }
+.district-bar { position:relative; grid-column:1 / -1; height:14px; margin:0 7px; }
+.district-bar::before { content:""; position:absolute; left:0; right:0; top:4px; height:6px; border-radius:3px; background:var(--line-strong); }
+.district-bar-median { position:absolute; top:1px; width:2px; height:12px; margin-left:-1px; background:var(--muted); }
+.district-bar-dot { position:absolute; top:0; width:14px; height:14px; margin-left:-7px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--paper); }
+.district-bar-range { grid-column:1 / -1; display:flex; justify-content:space-between; font-size:11px; line-height:1.1; color:var(--muted); font-variant-numeric:tabular-nums; }
+.district-basis { font-size:12px; color:var(--muted); }
+.district-basis summary { cursor:pointer; line-height:1.3; }
+.district-basis p { margin:4px 0 0; }
 
 /* Price errors, long-term assumptions and rental history */
 .performance-price table { table-layout:fixed; overflow-wrap:anywhere; }
@@ -739,7 +776,9 @@ thead th { color:var(--muted); font-size:12px; }
 .jp-personal form, .jp-personal article {
   padding:22px; background:white; border:1px solid var(--line); border-radius:12px;
 }
-.jp-personal form { align-items:end; grid-template-columns:1fr 1.5fr 1fr 1fr auto }
+/* Fields line up by their labels; the amount preview under the deposit field must not push it up. */
+.jp-personal form { align-items:start; grid-template-columns:1fr 1.5fr 1fr 1fr auto }
+.jp-personal form button { margin-top:27px }
 .jp-personal label { min-width:0; font-size:13px; font-weight:bold }
 .jp-personal :is(input,select) { width:100%; margin-top:7px; height:44px; font-size:16px; font-weight:normal }
 .jp-personal aside { padding:18px 4px; font-size:13px }
@@ -758,11 +797,13 @@ thead th { color:var(--muted); font-size:12px; }
 .jp-tags span { font-size:12px; font-weight:bold; padding:4px 10px; border-radius:8px; background:var(--fill); color:var(--muted) }
 .jp-tags [data-band=여유], .jp-tags [data-grade=활발] { color:var(--accent); background:var(--accent-soft) }
 .jp-tags [data-band=적정], .jp-tags [data-grade=보통] { color:var(--down); background:var(--info-soft) }
+.jp-tags [data-grade=희소] { color:var(--ink) }
+.jp-activity-note { font-size:13px; color:var(--muted) }
 .jp-tags [data-band=도전] { color:var(--warn); background:var(--note-bg) }
 .jp-pages { justify-content:center; gap:18px; margin-top:20px }
 @media(max-width:920px) {
   .jp-personal form, .jp-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .jp-personal form button { grid-column:1/-1 }
+  .jp-personal form button { grid-column:1/-1; margin-top:0 }
 }
 @media(max-width:650px) {
   .jp-personal { padding-inline:14px }
@@ -1112,6 +1153,16 @@ thead th { color:var(--muted); font-size:12px; }
 .chart-toggle:has(input:checked) { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:700; }
 .chart-toggle input { width:15px; height:15px; margin:0; accent-color:var(--accent); }
 .timeline-chart { touch-action:pan-y; }
+/* The trades are drawn from left to right, then the forecast goes on from them, then the labels appear. */
+.draw-history { animation:chart-draw 1s ease-out backwards; }
+.draw-forecast { animation:chart-draw .6s ease-out .95s backwards; }
+.draw-label { animation:chart-fade .3s ease-out 1.5s backwards; }
+.volume-bars rect { transform-box:fill-box; transform-origin:bottom; animation:chart-grow .35s ease-out backwards; }
+.chart-waiting :is(.draw-history,.draw-forecast,.draw-label,.volume-bars rect) { animation-play-state:paused; }
+@keyframes chart-draw { from { clip-path:inset(-12px 100% -12px -12px); } to { clip-path:inset(-12px); } }
+@keyframes chart-fade { from { opacity:0; } }
+@keyframes chart-grow { from { transform:scaleY(0); } }
+@media(prefers-reduced-motion:reduce) { :is(.draw-history,.draw-forecast,.draw-label,.volume-bars rect) { animation:none; } }
 .chart-picked-line { stroke:var(--accent); stroke-width:1.4; stroke-dasharray:2 3; opacity:.55; pointer-events:none; }
 .volume-bar { fill:var(--line-strong); }
 .volume-bar.active { fill:var(--accent); }

@@ -23,8 +23,8 @@ const summary = [];
 async function verify(page, report) {
   const list = page.locator("section.complex-list");
   // 변화율·전세 토글은 지도 우측 도구 모음에 있다.
-  const sale = page.getByRole("checkbox", {name: /변화율 표시/});
-  const toggle = page.getByRole("checkbox", {name: /전세 AI 거래 전망 표시/});
+  const sale = page.getByRole("checkbox", {name: /매매가 예측 표시/});
+  const toggle = page.getByRole("checkbox", {name: /전세 거래 예측 표시/});
   const grades = list.locator(".jeonse-grades");
   const selects = list.locator(".list-controls select");
   const ready = () => page.locator('section.complex-list[aria-busy="false"]').waitFor({timeout: 180000});

@@ -21,6 +21,7 @@ import { Brand, Entry, AccountActions, CompareTray, preferenceFilters } from "./
 import FilterPanel, { AppliedFilters, FilterBar } from "./FilterPanel";
 import MapLayers, { DongSwitch } from "./MapLayers";
 import { inDong, nearestDong } from "./dongScope.mjs";
+import { facilityPlaces } from "./nearbyPlaces.mjs";
 import SideRail, { railCurrent } from "./SideRail";
 import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
@@ -115,7 +116,7 @@ function useJeonseMap(listed, enabled, grades, refresh, loading) {
         });
         if (active()) setResult({query, data});
       } catch {
-        if (active()) setResult({query, error: "전세 AI 거래 전망을 불러오지 못했습니다."});
+        if (active()) setResult({query, error: "전세 거래 예측을 불러오지 못했습니다."});
       }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -262,6 +263,18 @@ function App() {
   const onMapReady = useCallback(api => { map.current = api; }, []);
   const onViewport = useCallback(next => setMapView(previous =>
     previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next), []);
+
+  // Turning the places on also brings all of them into view: the nearest hospital or store is often 1-2km away.
+  function toggleFacilities(on) {
+    setShowFacilities(on);
+    if (!on || !selectedComplex) return;
+    const places = facilityPlaces(selectedComplex.facilities, forecastState.data?.explanation);
+    const box = boundsOf([selectedComplex, ...places.map(([, , , latitude, longitude]) => ({latitude, longitude}))]
+      .filter(hasValidCoordinates));
+    if (!places.length || !box) return;
+    const lat = (box[2] - box[0]) * 0.12, lng = (box[3] - box[1]) * 0.12;
+    map.current?.fitBounds([box[0] - lat, box[1] - lng, box[2] + lat, box[3] + lng], DISTRICT_ZOOM + 1, 17);
+  }
 
   function fitSeoulConditions() {
     const bounds = unionBounds(districts);
@@ -780,9 +793,10 @@ function App() {
               <button type="button" onClick={() => setConditionScope(null)}>지도 범위로 보기</button></p>}
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
             <AppliedFilters filters={filters} setFilters={setFilters}/>
-            <DistrictSummary district={summaryDistrict}/>
+            <DistrictSummary district={summaryDistrict} districts={districts} narrow={narrow}
+              active={!entryScreen && (panel.open || !narrow)}/>
             {showBadges && !filters.onlyReady && <p className="list-note" role="status">
-              변화율 표시 중 · 예측 가능한 단지만 보여요</p>}
+              매매가 예측 표시 중 · 예측 가능한 단지만 보여요</p>}
             <ComplexList dongName={dongLock?.dong} items={visibleList} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}
               jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
               jeonseGrades={jeonseGrades} setJeonseGrades={setJeonseGrades}
@@ -806,7 +820,7 @@ function App() {
                 onChangeGroup={areaGroup => setSelection({complexId: selection.complexId, areaGroup})}
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
                 forecastState={forecastState}
-                showFacilities={showFacilities} setShowFacilities={setShowFacilities}
+                showFacilities={showFacilities} setShowFacilities={toggleFacilities}
                 report={report} onOpenPerformance={openPerformance}
                 favorite={favorite} onToggleFavorite={() => toggleFavorite()}
                 noteOpen={noteOpen && Boolean(account.profile.username)} onToggleNote={toggleNote}
@@ -839,7 +853,7 @@ function App() {
         showBadges={showBadges} setShowBadges={setShowBadges} jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
         facilitiesAvailable={Boolean(panel.view === "detail" && selectedComplex &&
           (selectedComplex.facilities || forecastState.data?.explanation))}
-        showFacilities={showFacilities} setShowFacilities={setShowFacilities}/>
+        showFacilities={showFacilities} setShowFacilities={toggleFacilities}/>
       <CompareTray items={compared} remove={removeCompared} expanded={trayOpen} onToggle={() => setTrayOpen(open => !open)}
         clear={() => setCompared([])} open={openCompare} months={horizon}/>
       {notice && <p className="toast" role="status">{notice}</p>}

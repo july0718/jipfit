@@ -56,12 +56,14 @@ export function highlightPins(rows, favorites, compared) {
 
 // One layer name and one z-index table for every pin, so both maps overlap pins in the same order:
 // hovered > selected > favorite/compare highlight > ordinary.
-export const PIN_Z_INDEX = Object.freeze({ordinary: 1, highlight: 110, selected: 120, hovered: 121});
+// Count circles always sit under every complex pin (their layer is below "ordinary").
+export const PIN_Z_INDEX = Object.freeze({circle: 0, ordinary: 1, highlight: 110, selected: 120, hovered: 121});
 
 // The layer of a pin. A cluster is hovered when one of its member complexes is hovered (`ids`),
 // and a favorite/compare pin that is also selected (or hovered) takes the stronger layer.
 export function pinLayer(pin, selectedId = null, hoveredId = null) {
   if (!pin) return "ordinary";
+  if (pin.count) return "circle";
   if (hoveredId != null && (pin.complex_id === hoveredId || pin.ids?.includes(hoveredId))) return "hovered";
   if (selectedId != null && pin.complex_id === selectedId) return "selected";
   if (pin.highlight) return "highlight";

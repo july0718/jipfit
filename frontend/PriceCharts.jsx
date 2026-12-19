@@ -59,6 +59,22 @@ function ChartLegend({ keys }) {
   </li>)}</ul>;
 }
 
+// The line draws itself when the chart first comes into view (CSS in style.css; nothing moves with reduced
+// motion). Without IntersectionObserver the chart is simply there.
+function useSeen() {
+  const [node, setNode] = useState(null);
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (seen || !node) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setSeen(true);
+    }, {threshold: 0.35});
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node, seen]);
+  return [setNode, seen ? "" : " chart-waiting"];
+}
+
 // Price timeline: history is a neutral solid line, forecast is green and dashed. The selected month has a
 // persistent summary above the chart, and the chart itself is one keyboard/pointer target.
 function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = false }) {
@@ -98,6 +114,7 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
   const history = useMemo(() => hasData ? monthlySeries(rows, monthLabel(lastTime)) : [],
     [rows, lastTime, hasData]);
   const [pickedTime, setPickedTime] = useState(null);
+  const [figureRef, waiting] = useSeen();
   const [visible, setVisible] = useState({history: true, forecast: true, range: true});
 
   useEffect(() => { setPickedTime(null); }, [forecast, months]);
@@ -166,6 +183,8 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
     ...envelope.map(p => x(p.time) + "," + y(p.upper / 10000)),
     ...[...envelope].reverse().map(p => x(p.time) + "," + y(p.lower / 10000))
   ].join(" ") : null;
+  // A new home draws its chart again; a new period or a toggled series of the same home does not redraw the rest.
+  const drawKey = basePoint ? basePoint.label + ":" + basePoint.price : "trades";
   const baseTime = basePoint?.time ?? null;
   const ticks = [firstTime];
   const tickGap = labelled ? 64 : 54;
@@ -200,17 +219,18 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
   const lastFuture = futurePoints[futurePoints.length - 1];
   const forecastEndLabel = forecastVisible && lastFuture ? {
     x: Math.min(right - 2, Math.max(60, x(lastFuture.time) - 5)),
-    y: Math.max(plotTop + 10, y(lastFuture.price / 10000) - 8)
+    y: Math.max(plotTop + 10, y(lastFuture.price / 10000) - 13)
   } : null;
   const maxCount = Math.max(0, ...history.map(p => Number(p.count) || 0));
   const barWidth = firstTime === lastTime ? 8
     : Math.max(1, Math.min(9, ((right - 52) / (lastTime - firstTime)) * 0.62));
-  const volumeBars = historyVisible && hasHistory ? history.map(p => {
+  const volumeBars = historyVisible && hasHistory ? history.map((p, i) => {
     if (!(Number(p.count) > 0)) return null;
     const height = (Number(p.count) / maxCount) * (volumeBottom - volumeBarTop);
     const left = Math.max(52, Math.min(right - barWidth, x(p.time) - barWidth / 2));
     return <rect key={"vol-" + p.time} className={"volume-bar" + (p.time === selectedTime ? " active" : "")}
-      x={left} y={volumeBottom - height} width={barWidth} height={height} rx="1.2">
+      x={left} y={volumeBottom - height} width={barWidth} height={height} rx="1.2"
+      style={{animationDelay: Math.round(i / history.length * 900) + "ms"}}>
       <title>{`${p.label} 거래량 ${p.count}건`}</title>
     </rect>;
   }) : [];
@@ -255,7 +275,7 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
       {hasRange && toggle("range", RANGE24_LABEL)}
     </div>
     {shownCount === 0 ? <p className="chart-empty" role="status">표시할 항목을 하나 이상 고르세요.</p>
-      : <figure className={"price-chart" + (labelled ? " labelled-chart" : "")}>
+      : <figure ref={figureRef} className={"price-chart" + (labelled ? " labelled-chart" : "") + waiting}>
         <figcaption>실거래 추이 및 예측 (억 원)</figcaption>
         <svg className="timeline-chart" viewBox={"0 0 460 " + svgHeight} role="img" tabIndex={0}
           aria-label={(range ? "월별 실거래가 중앙값과 24개월 후 매매가 범위" : "월별 실거래가 중앙값과 기간별 예측 매매가") +
@@ -268,7 +288,7 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
           {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1={plotTop - 4} y2={priceBottom}
             stroke="#D1D6DB" strokeDasharray="3 3"/>}
           <line className="chart-picked-line" x1={x(selectedTime)} x2={x(selectedTime)} y1={plotTop - 4} y2={priceBottom}/>
-          {funnel && rangeVisible && <g>
+          {funnel && rangeVisible && <g key={"funnel-" + drawKey} className="draw-forecast">
             <title>{`24개월 참고 범위 (${monthLabel(rangeTime)}) · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
             <polygon className="range-funnel" points={funnel} fill="#a6c8dc" fillOpacity="0.6"/>
             <line x1={x(rangeTime)} x2={x(rangeTime)} y1={y(range.high_price_manwon / 10000)}
@@ -279,18 +299,19 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
             fill="#a6c8dc" stroke="#346588" rx="2">
             <title>{`${monthLabel(rangeTime)} · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
           </rect>}
-          {polygon && forecastVisible && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45">
+          {polygon && forecastVisible && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45" key={"band-" + drawKey} className="draw-forecast">
             <title>80% 예측 범위(10~90백분위)</title>
           </polygon>}
-          {historyMarks}
-          {forecastVisible && forecastLine.map((p, i) => i > 0 && adjacentForecastMonths(forecastLine[i - 1].months, p.months) && <line key={"fl-" + p.time}
+          {historyVisible && <g key={"history-" + drawKey} className="draw-history">{historyMarks}</g>}
+          {forecastVisible && <g key={"forecast-" + drawKey} className="draw-forecast">
+          {forecastLine.map((p, i) => i > 0 && adjacentForecastMonths(forecastLine[i - 1].months, p.months) && <line key={"fl-" + p.time}
             x1={x(forecastLine[i - 1].time)} y1={y(forecastLine[i - 1].price / 10000)}
             x2={x(p.time)} y2={y(p.price / 10000)} stroke="#047857" strokeWidth="2.2" strokeDasharray="5 4"/>)}
-          {forecastVisible && basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
+          {basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
             fill="#fff" stroke="#047857" strokeWidth="2">
             <title>{`모델 기준가 (${basePoint.label}) · ${formatWon(basePoint.price)}`}</title>
           </circle>}
-          {forecastVisible && futurePoints.map(p => {
+          {futurePoints.map(p => {
             const active = selectedTime === p.time;
             const desc = `${p.horizon} (${p.label}) · ${formatWon(p.price)} · ${formatChange(p.returnPercent)}`;
             const caution = oneYearCautionFor(p);
@@ -300,21 +321,22 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
               <title>{caution ? `${desc}\n${caution}` : desc}</title>
             </circle>;
           })}
+          </g>}
           {extremeLabels.map(label => {
             const px = x(label.time), width = extremeLabelWidth(label.text);
             const onLeft = px <= (52 + right) / 2;
             const textX = onLeft ? Math.min(Math.max(52, px), Math.max(52, right - width))
               : Math.max(52 + width, Math.min(right, px));
-            return <text key={label.name} className="chart-extreme-label" x={textX} y={label.y}
+            return <text key={label.name + drawKey} className="chart-extreme-label draw-label" x={textX} y={label.y}
               textAnchor={onLeft ? "start" : "end"}>{label.text}</text>;
           })}
-          {forecastEndLabel && <text className="forecast-end-label" x={forecastEndLabel.x} y={forecastEndLabel.y}
+          {forecastEndLabel && <text key={"end-" + drawKey} className="forecast-end-label draw-label" x={forecastEndLabel.x} y={forecastEndLabel.y}
             textAnchor="end">예측</text>}
           {rangeEndLabels.map(label => <g key={label.name} className="chart-end-label">
             <path d={`M${right + (funnel || !range ? 3 : 9)} ${label.at}L${right + 15} ${label.y}`} fill="none" stroke={label.color} strokeWidth="1.4"/>
             <text x={right + 18} y={label.y + 5}>{label.name} {label.price < 1000000 ? formatEok(label.price) : Math.round(label.price / 10000) + "억"}</text>
           </g>)}
-          {hasHistory && historyVisible && <g className="volume-bars">
+          {hasHistory && historyVisible && <g key={"volume-" + drawKey} className="volume-bars">
             <text x="52" y={volumeHeadY}>거래량(건)</text>
             <text x={right} y={volumeHeadY} textAnchor="end">최댓값 {maxCount}건</text>
             {volumeBars}
@@ -343,6 +365,7 @@ const DepositTimeline = React.memo(function DepositTimeline({ rows, forecast: ra
   const hasDeposit = overlay && deposit > 0;
   const overlayTime = overlay ? monthNum(forecast?.as_of ?? startMonth) : null;
   const [picked, setPicked] = useState(null);
+  const [figureRef, waiting] = useSeen();
 
   useEffect(() => { setPicked(null); }, [forecast]);
 
@@ -440,7 +463,7 @@ const DepositTimeline = React.memo(function DepositTimeline({ rows, forecast: ra
   ].filter(Boolean);
 
   return <section className="forecast-timeline">
-    <figure className={"price-chart" + (labelled ? " labelled-chart" : "")}>
+    <figure ref={figureRef} className={"price-chart" + (labelled ? " labelled-chart" : "") + waiting}>
       <figcaption>{overlay ? `실거래·예측과 ${hasDeposit ? "내 보증금" : "하락 가정"} (억 원)` : "실거래 추이 및 예측 (억 원)"}</figcaption>
       <svg viewBox={"0 0 460 " + (bottom + 34)} role="img" aria-label={(range ? "월별 실거래가 중앙값과 24개월 후 매매가 범위" : "월별 실거래가 중앙값과 기간별 예측 매매가") +
         (hasDeposit ? ", 내 보증금" : "") + (overlay ? ", 내가 정한 하락 가정" : "")}>
@@ -450,7 +473,7 @@ const DepositTimeline = React.memo(function DepositTimeline({ rows, forecast: ra
         </g>)}
         {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1="20" y2={bottom}
           stroke="#D1D6DB" strokeDasharray="3 3"/>}
-        {funnel && <g>
+        {funnel && <g className="draw-forecast">
           <title>{`24개월 참고 범위 (${monthLabel(rangeTime)}) · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
           <polygon className="range-funnel" points={funnel} fill="#a6c8dc" fillOpacity="0.6"/>
           <line x1={x(rangeTime)} x2={x(rangeTime)} y1={y(range.high_price_manwon / 10000)}
@@ -461,19 +484,20 @@ const DepositTimeline = React.memo(function DepositTimeline({ rows, forecast: ra
           fill="#a6c8dc" stroke="#346588" rx="2">
           <title>{`${monthLabel(rangeTime)} · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
         </rect>}
-        {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45">
+        {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45" className="draw-forecast">
           <title>80% 예측 범위(10~90백분위)</title>
         </polygon>}
         {hasDeposit && <line x1="52" x2={right} y1={y(deposit / 10000)} y2={y(deposit / 10000)}
           stroke="#5952a4" strokeWidth="2.4"><title>{`내 보증금 · ${formatWon(deposit)}`}</title></line>}
-        {history.map((p, i) => <g key={"h-" + p.time}>
+        {history.length > 0 && <g className="draw-history">{history.map((p, i) => <g key={"h-" + p.time}>
           {i > 0 && p.time - history[i - 1].time <= 3 &&
             <line x1={x(history[i - 1].time)} y1={y(history[i - 1].price / 10000)}
               x2={x(p.time)} y2={y(p.price / 10000)} stroke="#5B6673" strokeWidth="1.6"/>}
           <circle cx={x(p.time)} cy={y(p.price / 10000)} r="2.6" fill="#5B6673">
             <title>{p.label} ({p.count}건) · {formatWon(p.price)}</title>
           </circle>
-        </g>)}
+        </g>)}</g>}
+        {basePoint && <g className="draw-forecast">
         {forecastLine.map((p, i) => i > 0 && adjacentForecastMonths(forecastLine[i - 1].months, p.months) && <line key={"fl-" + p.time}
           x1={x(forecastLine[i - 1].time)} y1={y(forecastLine[i - 1].price / 10000)}
           x2={x(p.time)} y2={y(p.price / 10000)} stroke="#047857" strokeWidth="2.2" strokeDasharray="5 4"/>)}
@@ -495,6 +519,7 @@ const DepositTimeline = React.memo(function DepositTimeline({ rows, forecast: ra
             <title>{caution ? `${desc}\n${caution}` : desc}</title>
           </circle>;
         })}
+        </g>}
         {overlay && <line x1={x(overlayTime)} x2={right} y1={y(saleBase / 10000)} y2={y(dropPrice / 10000)}
           stroke="#b3400e" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 5.5">
           <title>{`내가 정한 하락 가정 · ${formatWon(saleBase)} → ${formatWon(dropPrice)}`}</title>
@@ -560,6 +585,7 @@ export function ComparisonPoint({ index, x, y, r, color, hollow = false }) {
 
 export function ComparisonChart({ columns, initialMode = "price", hideCaution = false }) {
   const [mode, setMode] = useState(initialMode === "index" ? "index" : "price");
+  const [figureRef, waiting] = useSeen();
   const series = useMemo(() => columns.map(comparisonSeries), [columns]);
   const base = commonBase(series.map(s => s.history));
   const hasCommon = Boolean(base);
@@ -600,7 +626,7 @@ export function ComparisonChart({ columns, initialMode = "price", hideCaution = 
     ? "자료를 불러오지 못한 단지가 있어 공통 시작월을 계산할 수 없습니다."
     : allReady ? "모든 단지에 거래가 있는 공통 달이 없어 공통 시작월=100을 표시할 수 없습니다."
       : "단지별 자료를 모두 불러온 뒤 공통 시작월을 계산할 수 있습니다.";
-  return <figure className="price-chart comparison-chart">
+  return <figure ref={figureRef} className={"price-chart comparison-chart" + waiting}>
     <div className="comparison-chart-head">
       <figcaption>{effectiveMode === "index"
         ? `단지별 실거래 추이 및 예측 (공통 시작월=${base.label}을 100으로 환산)`
@@ -646,9 +672,10 @@ export function ComparisonChart({ columns, initialMode = "price", hideCaution = 
             <title>{`${shown[i].label} · ${p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · ${formatWon(p.price)}` +
               (!p.isBase && oneYearCautionFor(p) ? `\n${ONE_YEAR_FORECAST_CAUTION}` : "")}</title></g>
         </g>);
-        return <g key={shown[i].label + i}>{historyNodes}{futureNodes}</g>;
+        return <g key={shown[i].label + i}>{history.length > 0 && <g className="draw-history">{historyNodes}</g>}
+          {future.length > 0 && <g className="draw-forecast">{futureNodes}</g>}</g>;
       })}
-      {badges.map(badge => <g key={badge.index} className="comparison-end-number">
+      {badges.map(badge => <g key={badge.index} className="comparison-end-number draw-label">
         <circle cx={badge.x} cy={badge.y} r="7.5" fill={badge.color} stroke="#fff" strokeWidth="1.5"/>
         <text x={badge.x} y={badge.y + 3.5} textAnchor="middle" fill="#fff" fontSize="10" fontWeight="700">{badge.index + 1}</text>
       </g>)}

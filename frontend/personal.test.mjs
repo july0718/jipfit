@@ -11,7 +11,7 @@ const {outputFiles} = buildSync({
 });
 const component = {exports:{}};
 new Function("module","require",outputFiles[0].text)(component,createRequire(import.meta.url));
-const {default:Personal, Results, activities, activeMonth} = component.exports;
+const {default:Personal, Results, activities, activeMonth, ratedItems} = component.exports;
 const render = (view, props) => renderToStaticMarkup(React.createElement(view, props));
 const item = {complex_id:"A+B",name:"가람",address:"서울",area:"59.0001",n:3,median:45000,
   previous:50000,previous_n:2,sale_n:2,ratio:80,change:-10,band:"여유"};
@@ -26,7 +26,7 @@ test("initial search and disabled results never display activity", () => {
   assert.doesNotMatch(shell,/5% 인상/);
   const html = render(Results,{query,data,rows,origin:null});
   for (const label of ["여유","고전세가율 높음","역전세 압력 높음","5,000만원 하락","A%2BB","59.0001","personal-next"]) assert.ok(html.includes(label),label);
-  assert.doesNotMatch(html,/거래 전망|활발|0건 주의/);
+  assert.doesNotMatch(html,/거래 예측|활발|0건 주의/);
 });
 test("only exact pairs with approved grades and valid warnings are usable", () => {
   for (const patch of [{area:"59.00010"},{complex_id:"B"},{grade:"보통"},{grade:"기타"},{zero_active_message:""}])
@@ -44,15 +44,19 @@ test("unavailable activity preserves statistics and small sample caution", () =>
   assert.match(html,/45,000만원/);
   assert.doesNotMatch(html,/역전세 압력 높음|고전세가율 높음/);
 });
-test("renewal keeps alternatives and separately displays only active homes", () => {
+test("renewal grades the current home and every alternative, each once and in the same order", () => {
   const props = {query:{deposit:40000},data:{current:item,scenario:42000,
     items:[{...item,complex_id:"B",name:"나루"},{...item,complex_id:"C",name:"다온"}]},
-    rows:[rows[0],{grade:"보통"}],origin:"2027-01"};
+    rows:[{grade:"희소"},rows[0],{grade:"보통"}],origin:"2027-01"};
   const html = render(Results,props);
-  const [basic,extra] = html.split("예산 내 주변 활발 단지");
-  for (const label of ["40,000만원","42,000만원","3,000만원","50,000만원","나루","다온"]) assert.ok(basic.includes(label),label);
-  assert.match(extra,/나루/);
-  assert.doesNotMatch(extra,/다온/);
+  for (const label of ["40,000만원","42,000만원","3,000만원","50,000만원"]) assert.ok(html.includes(label),label);
+  const cards = html.split('data-testid="personal-card"').slice(1);
+  assert.deepEqual(cards.map(card => [card.match(/가람|나루|다온/)[0], card.match(/전세 거래 예측 · (활발|보통|희소)/)[1]]),
+    [["가람","희소"],["나루","활발"],["다온","보통"]]);
+  assert.match(render(Results,{...props,rows:null}),/전세 거래 예측 · 조회 중/);
+  assert.deepEqual(ratedItems(props.data).map(home => home.name),["가람","나루","다온"]);
+  assert.deepEqual(ratedItems(data),[item]);
+  assert.equal(ratedItems(undefined),undefined);
   assert.doesNotMatch(render(Results,{...props,origin:null}),/활발|0건 주의/);
 });
 
