@@ -19,7 +19,7 @@ const {outputFiles} = buildSync({
   entryPoints: ["PriceCharts"].map(name => import.meta.dirname + "/" + name + ".jsx"),
   bundle: true, write: false, outdir: "out", platform: "node", external: ["react"]
 });
-const [{ForecastTimeline, spreadLabels}] = outputFiles.map(file => {
+const [{ForecastTimeline, spreadLabels, timelineMonthForKey, ComparisonChart}] = outputFiles.map(file => {
   const component = {exports: {}};
   new Function("module", "require", file.text)(component, createRequire(import.meta.url));
   return component.exports;
@@ -94,4 +94,129 @@ test("end labels keep their order and never overlap", () => {
     });
   }
   assert.equal(spreadLabels([{at: 60}], 16, 20, 152)[0].y, 60);
+});
+
+const trade = (contract_date, price_manwon, extra = {}) => ({contract_date, price_manwon, ...extra});
+const toggleLabels = html => [...html.matchAll(/<label class="chart-toggle"><input[^>]*\/>([^<]+)<\/label>/g)].map(match => match[1]);
+
+test("the timeline summary starts at the selected forecast point and never prints a missing trade as zero", () => {
+  const rows = [trade("2024-10-10", 10000), trade("2024-11-10", 11000), trade("2024-11-20", 12000),
+    trade("2025-01-10", 13000)];
+  const html = render(ForecastTimeline, {rows, forecast: data, months: 6});
+  assert.match(html, /class="chart-summary" aria-live="polite"/);
+  assert.match(html, /<strong>2025-06<\/strong>/);
+  assert.match(html, /월 중앙값<\/dt><dd>거래 없음<\/dd>/);
+  assert.match(html, /6개월 예측/);
+  assert.match(html, /기준가 대비/);
+  assert.doesNotMatch(html, />0원</);
+});
+
+test("a missing selected forecast falls back to the last traded month, and forecasts are optional", () => {
+  const rows = [trade("2024-10-10", 10000), trade("2025-01-10", 13000)];
+  const noSix = {...data, forecasts: data.forecasts.filter(f => f.months !== 6)};
+  const fallback = render(ForecastTimeline, {rows, forecast: noSix, months: 7});
+  const summary = fallback.split('<div class="chart-toggles"')[0];
+  assert.match(summary, /<strong>2025-01<\/strong>/);
+  assert.match(summary, /거래 1건/);
+  assert.doesNotMatch(summary, /개월 예측/);
+  const historyOnly = render(ForecastTimeline, {rows, forecast: null, months: 6});
+  assert.match(historyOnly, /<strong>2025-01<\/strong>/);
+  assert.match(historyOnly, /class="chart-basis">실거래: 국토교통부 실거래가 월 중앙값<\/p>/);
+  assert.doesNotMatch(historyOnly, /예측 기준|forecast-dot|forecast-end-label/);
+});
+
+test("only available series get checkboxes, and the 24-month range toggle is limited to that chart", () => {
+  const rows = [trade("2024-10-10", 10000), trade("2024-11-10", 11000)];
+  const full = {...data, range_24: range};
+  assert.deepEqual(toggleLabels(render(ForecastTimeline, {rows, forecast: data, months: 6})), ["실거래", "예측"]);
+  assert.deepEqual(toggleLabels(render(ForecastTimeline, {rows: [], forecast: data, months: 6})), ["예측"]);
+  assert.deepEqual(toggleLabels(render(ForecastTimeline, {rows, forecast: null, months: 6})), ["실거래"]);
+  assert.deepEqual(toggleLabels(render(ForecastTimeline, {rows, forecast: full, months: 24})),
+    ["실거래", "예측", "24개월 참고 범위"]);
+  assert.deepEqual(toggleLabels(render(ForecastTimeline, {rows: [], forecast: full, months: 24})),
+    ["예측", "24개월 참고 범위"]);
+  const once = render(ForecastTimeline, {rows, forecast: full, months: 12});
+  assert.doesNotMatch(once, /<label class="chart-toggle"><input[^>]*\/>24개월 참고 범위<\/label>/);
+  assert.doesNotMatch(once, /range-funnel|fill="#a6c8dc"/);
+});
+
+test("trade volume uses the shared month axis and states its maximum without inventing a zero for gaps", () => {
+  const rows = [trade("2024-01-05", 100000), trade("2024-02-05", 110000), trade("2024-02-20", 120000),
+    trade("2024-04-05", 100000)];
+  const html = render(ForecastTimeline, {rows, forecast: null, months: 6});
+  assert.match(html, /class="volume-bars"/);
+  assert.match(html, />거래량\(건\)<\/text>/);
+  assert.match(html, />최댓값 2건<\/text>/);
+  assert.equal(count(html, /<rect class="volume-bar/g), 3);
+  assert.match(html, /2024-02 거래량 2건/);
+  assert.match(html, /viewBox="0 0 460 245"/);
+  const empty = render(ForecastTimeline, {rows: [], forecast: data, months: 6});
+  assert.doesNotMatch(empty, /volume-bars|volume-bar|거래량\(건\)/);
+});
+
+test("monthly-median extremes, the forecast label and the historical gap rule are written explicitly", () => {
+  const rows = [trade("2024-01-10", 100000), trade("2024-05-10", 120000), trade("2024-06-10", 110000)];
+  const historyOnly = render(ForecastTimeline, {rows, forecast: null, months: 6});
+  assert.match(historyOnly, />월 중앙값 최고 12억<\/text>/);
+  assert.match(historyOnly, />월 중앙값 최저 10억<\/text>/);
+  assert.equal(count(historyOnly, /stroke="#4b635e" stroke-width="1.6"/g), 1);
+  const withForecast = render(ForecastTimeline, {rows, forecast: data, months: 6});
+  assert.match(withForecast, /class="forecast-end-label"[^>]*>예측<\/text>/);
+  assert.match(withForecast, /stroke="#087e74" stroke-width="2.2" stroke-dasharray="5 4"/);
+  assert.match(withForecast, /class="chart-basis">실거래: 국토교통부 실거래가 월 중앙값 · 예측 기준 2024-12<\/p>/);
+});
+
+test("the chart is one focus target and keyboard month movement clamps at both ends", () => {
+  const rows = [trade("2024-01-10", 100000)];
+  const html = render(ForecastTimeline, {rows, forecast: data, months: 6});
+  assert.match(html, /<svg class="timeline-chart"[^>]*role="img" tabindex="0"/);
+  assert.match(html, /좌우 화살표로 달을 이동하고 Home과 End로 처음과 끝을 선택합니다/);
+  const times = [1, 2, 3];
+  assert.equal(timelineMonthForKey(times, 2, "ArrowLeft"), 1);
+  assert.equal(timelineMonthForKey(times, 2, "ArrowRight"), 3);
+  assert.equal(timelineMonthForKey(times, 3, "ArrowRight"), 3);
+  assert.equal(timelineMonthForKey(times, 1, "ArrowLeft"), 1);
+  assert.equal(timelineMonthForKey(times, 2, "Home"), 1);
+  assert.equal(timelineMonthForKey(times, 2, "End"), 3);
+  assert.equal(timelineMonthForKey(times, 2, "Enter"), null);
+  assert.equal(timelineMonthForKey([], 1, "ArrowRight"), null);
+});
+
+const compareColumn = (name, base, trades, forecasts, asOf = "2024-03") => ({
+  item: {name, representative_area: 84, pyeong_min: 33, pyeong_max: 33},
+  data: {trades, forecast: {as_of: asOf, reference_price_manwon: forecasts[0].price_manwon,
+    forecasts: forecasts.map(f => ({return_percent: 0, ...f}))}}
+});
+const compareColumns = () => [
+  compareColumn("가단지", 100000, [trade("2024-01-10", 100000), trade("2024-02-10", 110000), trade("2024-03-10", 120000)],
+    [{months: 3, price_manwon: 126000}, {months: 6, price_manwon: 132000}]),
+  compareColumn("나단지", 200000, [trade("2024-01-10", 200000), trade("2024-02-10", 180000), trade("2024-03-10", 190000)],
+    [{months: 3, price_manwon: 190000}, {months: 6, price_manwon: 210000}])
+];
+
+test("the comparison chart can index every series to the first common traded month", () => {
+  const price = render(ComparisonChart, {columns: compareColumns()});
+  assert.match(price, />가격\(억\)<\/button>/);
+  assert.match(price, />공통 시작월=100<\/button>/);
+  assert.doesNotMatch(price, /<button[^>]*disabled=""[^>]*>공통 시작월=100/);
+  assert.equal(count(price, /class="comparison-legend-number"/g), 2);
+  assert.equal(count(price, /class="comparison-end-number"/g), 2);
+  assert.match(price, /<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+" rx="[^"]+" fill="#994b19"/);
+  const indexed = render(ComparisonChart, {columns: compareColumns(), initialMode: "index"});
+  assert.match(indexed, /aria-pressed="true">공통 시작월=100<\/button>/);
+  assert.match(indexed, /공통 시작월 2024-01=100/);
+  assert.match(indexed, /공통 시작월=2024-01을 100으로 환산/);
+  assert.match(indexed, /가단지 33평 · 2024-03 · 12억 원 · 120\.0/);
+  assert.match(indexed, /나단지 33평 · 2024-03 · 19억 원 · 95\.0/);
+  assert.doesNotMatch(indexed, /NaN/);
+});
+
+test("without a common traded month the comparison toggle is disabled with a factual reason", () => {
+  const columns = compareColumns();
+  columns[1] = compareColumn("나단지", 200000, [trade("2024-07-10", 200000)], [{months: 3, price_manwon: 210000}], "2024-07");
+  const html = render(ComparisonChart, {columns});
+  assert.match(html, /<button[^>]*disabled=""[^>]*>공통 시작월=100<\/button>/);
+  assert.match(html, /id="comparison-base-reason"[^>]*role="status">모든 단지에 거래가 있는 공통 달이 없어/);
+  assert.doesNotMatch(html, /aria-pressed="true">공통 시작월=100/);
+  assert.doesNotMatch(html, /NaN/);
 });
