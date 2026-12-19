@@ -33,7 +33,7 @@ jobs:
         run: |
           npm install --include=dev --no-audit --no-fund
           npm run build
-          cp index.html style.css config.js _worker.js jipfit-mark.png dist/
+          cp _worker.js dist/
 
       - name: 서울 통합 HGB 홀드아웃 JSON 검증 및 배포
         run: |
