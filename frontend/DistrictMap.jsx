@@ -75,7 +75,7 @@ export function describePin(pin, selectedId, hoveredId, {showBadges, horizon, di
       ...(pin.highlight.number != null ? ["비교 " + pin.highlight.number] : [])].join(" · ");
     const ariaLabel = pinAriaLabel({name: pin.name, group, selected,
       favorite: pin.highlight.favorite, number: pin.highlight.number});
-    return withJeonseBadge({className, lines, title, ariaLabel, anchor: [58, 66], highlight: true,
+    return withJeonseBadge({className, lines, title, ariaLabel, anchor: [42, 56], highlight: true,
       compare: pinCompareSpec(pin)}, pin.jeonse);
   }
   const group = markerGroup(pin.groups);
@@ -94,7 +94,7 @@ export function describePin(pin, selectedId, hoveredId, {showBadges, horizon, di
   const ariaLabel = pinAriaLabel({name: pin.name, group, forecast: forecastText, selected});
   return withJeonseBadge({className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
     title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), ariaLabel,
-    anchor: [58, change != null ? 84 : 66], compare: pinCompareSpec(pin)}, pin.jeonse);
+    anchor: [42, change != null ? 72 : 56], compare: pinCompareSpec(pin)}, pin.jeonse);
 }
 
 // Every price pin gets its house outline from its final class list: the width and height follow the
@@ -113,7 +113,7 @@ function withJeonseBadge(description, jeonse) {
   const label = `전세 ${exclusive_m2}㎡ · ${grade}` + (zero_active_notice ? " ⚠" : "");
   const explanation = label + (zero_active_notice ? " " + zero_active_message : "");
   return withShape({...description, className: description.className + " has-jeonse",
-    title: description.title + "\n" + explanation, anchor: [74, description.anchor[1] + 20],
+    title: description.title + "\n" + explanation, anchor: [56, description.anchor[1] + 18],
     ariaLabel: description.ariaLabel ? description.ariaLabel + ", " + explanation : description.ariaLabel,
     lines: [...description.lines, ["em", label, "jeonse-badge", {
       "data-jeonse-area": exclusive_m2, "data-jeonse-grade": grade, role: "img", "aria-label": explanation

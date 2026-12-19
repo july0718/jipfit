@@ -72,8 +72,8 @@ export function pinZIndex(pin, selectedId = null, hoveredId = null) {
   return PIN_Z_INDEX[pinLayer(pin, selectedId, hoveredId)];
 }
 
-// A-1: the small line of a price pin names the basis of its price, e.g. "실거래 · 33평".
-export const pinPyeongLine = group => "실거래 · " + markerPyeongLabel(group);
+// A-1: the small line of a price pin names the basis of its price, e.g. "실거래 33평".
+export const pinPyeongLine = group => "실거래 " + markerPyeongLabel(group);
 
 // Readable forecast phrase for the pin's accessible name, e.g. "6개월 예측 +1.23%".
 // The visible badge keeps its shorter wording (horizonLabel + arrow + formatChange).
@@ -119,16 +119,16 @@ export function markerClick(event, pin, {onCompare, onOpen}) {
 }
 
 // ---- H: the house-shaped outline behind a price pin ----
-// One soft outline (roof, walls and a small tail) drawn as a background picture, so the pin box, its size and the
+// One soft outline (roof, walls and a small tail) drawn as a background picture, so the pin box and its
 // anchor stay as they were: the roof peak stands 14px above the box and the tail is 6px below it.
 export const PIN_ROOF_COLOR = "#047857";
 export const PIN_SELECTED_COLOR = "#F97316";
-export const PIN_ROOF_BAND = 35; // the green part reaches this far down from the peak (21px of it inside the box)
+export const PIN_ROOF_BAND = 32; // the green part reaches this far down from the peak (18px of it inside the box)
 export const PIN_PEAK = 14;
 export const PIN_TAIL = 6;
 
-export const pinWidth = jeonse => jeonse ? 148 : 116;
-export const pinHeight = ({badge = false, jeonse = false} = {}) => 60 + (badge ? 18 : 0) + (jeonse ? 20 : 0);
+export const pinWidth = jeonse => jeonse ? 112 : 84;
+export const pinHeight = ({badge = false, jeonse = false} = {}) => 50 + (badge ? 16 : 0) + (jeonse ? 18 : 0);
 
 const num = value => String(Math.round(value * 100) / 100);
 

@@ -40,7 +40,7 @@ test("only plain addresses open the entry screen, and it hides the map behind it
 
 test("single complex pins keep name, price and pyeong with their anchors at every zoom", () => {
   const source = readFileSync(import.meta.dirname + "/DistrictMap.jsx", "utf8");
-  assert.match(source, /anchor: \[58, change != null \? 84 : 66\]/);
+  assert.match(source, /anchor: \[42, change != null \? 72 : 56\]/);
   assert.doesNotMatch(source + readFileSync(import.meta.dirname + "/style.css", "utf8"), /PIN_DETAIL_ZOOM|price-pin\.compact/);
 });
 
