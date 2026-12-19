@@ -227,26 +227,27 @@ thead th { color:var(--muted); font-size:12px; }
 .district-map { width:100%; height:100%; }
 .map-status { position:absolute; left:12px; bottom:8px; z-index:3; max-width:calc(100% - 24px); margin:0; padding:5px 10px; border-radius:8px; background:#fffffff0; font-size:12px; }
 .coordinate-map { position:absolute; inset:0; z-index:200; overflow:hidden; background-color:var(--fill); background-image:linear-gradient(var(--line-strong) 1px,transparent 1px),linear-gradient(90deg,var(--line-strong) 1px,transparent 1px); background-size:80px 80px; }
-.price-pin { position:relative; isolation:isolate; display:grid; grid-template-columns:100%; align-content:center; width:84px; height:50px; padding:18px 3px 2px; border:0; border-radius:0; background:transparent; color:var(--ink); box-shadow:none; text-align:center; line-height:1.2; cursor:pointer; }
+.price-pin { position:relative; isolation:isolate; display:grid; grid-template-columns:100%; align-content:center; width:78px; height:52px; padding:18px 2px 2px; user-select:none; -webkit-user-select:none; border:0; border-radius:0; background:transparent; color:var(--ink); box-shadow:none; text-align:center; line-height:1.2; cursor:pointer; }
 /* H: the house outline is a picture behind the text; the roof peak stands 14px above the pin box and the tail 6px below it */
 .pin-shape { position:absolute; left:0; top:-14px; z-index:-1; max-width:none; pointer-events:none; filter:drop-shadow(0 2px 2px rgb(25 31 40 / 16%)); }
-.price-pin > span { position:absolute; top:0; left:5px; right:5px; height:18px; line-height:18px; color:#fff; font-weight:700; text-align:center; }
+.price-pin > span { position:absolute; top:0; left:4px; right:4px; height:18px; line-height:18px; color:#fff; font-weight:700; text-align:center; }
 .price-pin.selected > span { color:var(--ink); }
-.price-pin.has-badge { height:66px; }
-.price-pin.has-jeonse { width:112px; height:68px; }
-.price-pin.has-jeonse.has-badge { height:84px; }
+.price-pin.has-badge { height:68px; }
+.price-pin.has-jeonse { width:110px; height:70px; }
+.price-pin.has-jeonse.has-badge { height:86px; }
 .price-pin.has-jeonse small { overflow:hidden; text-overflow:ellipsis; }
 .price-pin.has-jeonse small::before { content:"매매 "; font-weight:700; }
 .price-pin .jeonse-badge { justify-self:center; max-width:100%; padding-inline:3px; letter-spacing:-.3px; overflow:hidden; text-overflow:ellipsis; font-size:10px; line-height:13px; white-space:nowrap; }
-.price-pin span { font-size:10.5px; letter-spacing:-.2px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.price-pin b { font-size:15px; }
+.price-pin span { font-size:11.5px; letter-spacing:-.3px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.price-pin b { font-size:16px; }
 .price-pin small { font-size:11px; color:inherit; white-space:nowrap; }
-.pin-badge { display:inline-block; justify-self:center; margin-top:1px; padding:1px 2px; border-radius:4px; font-style:normal; font-size:9.5px; letter-spacing:-.4px; font-weight:700; white-space:nowrap; background:var(--fill); color:var(--muted); }
+.pin-badge { display:inline-block; justify-self:center; margin-top:0; padding:1px 2px; border-radius:4px; font-style:normal; font-size:9.5px; letter-spacing:-.4px; font-weight:700; white-space:nowrap; background:var(--fill); color:var(--muted); }
 .pin-badge.up { background:var(--up-soft); color:var(--up); }
 .pin-badge.down { background:var(--info-soft); color:var(--down); }
 .pin-badge.flat { background:var(--fill); color:var(--muted); }
 .price-pin .pin-mark { position:absolute; top:-7px; display:grid; place-items:center; width:18px; height:18px; border-radius:50%; font-style:normal; font-size:12px; font-weight:800; line-height:1; color:#fff; box-shadow:0 1px 3px rgb(25 31 40 / 16%); }
 .price-pin .pin-mark.favorite { left:-7px; background:var(--favorite); }
+.cluster-pin, .district-pin, .facility-marker { user-select:none; -webkit-user-select:none; }
 .cluster-pin, .district-pin { display:grid; place-items:center; width:80px; height:32px; padding:0; border:1.2px solid var(--accent); border-radius:12px; background:var(--paper); color:var(--accent); box-shadow:var(--shadow); white-space:nowrap; cursor:pointer; }
 .cluster-pin { font-size:13px; font-weight:700; }
 .cluster-pin.hovered, .district-pin:hover { border-width:2px; background:var(--accent-soft); }
@@ -849,7 +850,7 @@ thead th { color:var(--muted); font-size:12px; }
 /* A-1: list basis labels and the pin's small basis line */
 .complex-list .home-price, .complex-list .home-meta { font-variant-numeric:tabular-nums; }
 .complex-list .home-price .home-price-label { margin-right:2px; color:var(--muted); font-size:12px; font-weight:600; line-height:1.4; white-space:nowrap; }
-.price-pin > small { max-width:100%; overflow:hidden; text-overflow:ellipsis; font-size:10px; letter-spacing:-.2px; }
+.price-pin > small { max-width:100%; overflow:hidden; text-overflow:ellipsis; font-size:10.5px; letter-spacing:-.3px; }
 .price-pin.has-jeonse > small::before { content:none; }
 .coordinate-map .map-zoom, .coordinate-map > .map-status { z-index:200; }
 
@@ -1245,8 +1246,8 @@ thead th { color:var(--muted); font-size:12px; }
   .price-pin .pin-compare::before { top:-7px; right:-7px; bottom:-11px; left:-11px; }
 }
 /* coordinate map: the pin and its compare control are two sibling buttons in one slot */
-.coordinate-map .pin-slot { position:absolute; width:84px; transform:translate(-50%,calc(-100% - 6px)); }
-.coordinate-map .pin-slot:has(.has-jeonse) { width:112px; }
+.coordinate-map .pin-slot { position:absolute; width:78px; transform:translate(-50%,calc(-100% - 6px)); }
+.coordinate-map .pin-slot:has(.has-jeonse) { width:110px; }
 .coordinate-map .pin-slot > .price-pin { position:relative; width:100%; transform:none; }
 .coordinate-map .pin-slot > .price-pin.selected { transform:scale(1.06); transform-origin:50% calc(100% + 6px); }
 .coordinate-map .pin-slot > .pin-compare { position:absolute; top:-7px; right:-7px; z-index:7; display:grid; place-items:center; width:18px; height:18px; padding:0; border:1.5px solid var(--compare); border-radius:50%; background:#fff; color:var(--compare); font:800 13px/1 inherit; box-shadow:0 1px 3px rgb(25 31 40 / 16%); }

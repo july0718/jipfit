@@ -73,7 +73,9 @@ export function pinZIndex(pin, selectedId = null, hoveredId = null) {
 }
 
 // A-1: the small line of a price pin names the basis of its price, e.g. "실거래 33평".
-export const pinPyeongLine = group => "실거래 " + markerPyeongLabel(group);
+// A pin is narrow, so an exclusive-area size is rounded here ("실거래 전용25평"); its accessible name keeps the decimal.
+export const pinPyeongLine = group => "실거래 " + markerPyeongLabel(group)
+  .replace(/^전용 ([\d.]+)평$/, (_, size) => "전용" + Math.round(Number(size)) + "평");
 
 // Readable forecast phrase for the pin's accessible name, e.g. "6개월 예측 +1.23%".
 // The visible badge keeps its shorter wording (horizonLabel + arrow + formatChange).
@@ -127,8 +129,8 @@ export const PIN_ROOF_BAND = 32; // the green part reaches this far down from th
 export const PIN_PEAK = 14;
 export const PIN_TAIL = 6;
 
-export const pinWidth = jeonse => jeonse ? 112 : 84;
-export const pinHeight = ({badge = false, jeonse = false} = {}) => 50 + (badge ? 16 : 0) + (jeonse ? 18 : 0);
+export const pinWidth = jeonse => jeonse ? 110 : 78;
+export const pinHeight = ({badge = false, jeonse = false} = {}) => 52 + (badge ? 16 : 0) + (jeonse ? 18 : 0);
 
 const num = value => String(Math.round(value * 100) / 100);
 

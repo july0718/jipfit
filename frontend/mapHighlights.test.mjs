@@ -76,7 +76,7 @@ test("highlight pins use the loaded row of the highlighted area group and skip m
 
 test("the small line of a price pin names the trade basis before the same pyeong label", () => {
   assert.equal(pinPyeongLine({marker_price_manwon: 150000, last_pyeong: 33, area_group: 33}), "실거래 33평");
-  assert.equal(pinPyeongLine({last_pyeong: null, last_area: 84.32, representative_area: 84.43}), "실거래 전용 25.5평");
+  assert.equal(pinPyeongLine({last_pyeong: null, last_area: 84.32, representative_area: 84.43}), "실거래 전용26평");
   assert.equal(pinPyeongLine({}), "실거래 평형 미상");
 });
 
@@ -192,8 +192,8 @@ test("both map paths render the shared pin aria-label and the shared basis line"
 
 test("the pin keeps its original change badge wording, anchors and badges", () => {
   assert.match(componentSource, /`\$\{horizonLabel\(shownReturn\.months\)\} \$\{arrow\}\$\{formatChange\(change\)\}`/);
-  assert.match(componentSource, /anchor: \[42, change != null \? 72 : 56\]/);
-  assert.match(componentSource, /anchor: \[42, 56\], highlight: true/);
+  assert.match(componentSource, /anchor: \[39, change != null \? 74 : 58\]/);
+  assert.match(componentSource, /anchor: \[39, 58\], highlight: true/);
   assert.match(componentSource, /lines\.push\(\["em", "♥", "pin-mark favorite"\]\)/);
   // H-1: the number circle is now the compare control (a button), no longer a plain mark.
   assert.doesNotMatch(componentSource, /"pin-mark compare"/);
@@ -253,8 +253,8 @@ test("cluster and district pins have no compare control and the pin size and anc
   assert.equal(pinCompareSpec({complex_id: "district:광진구", district: {name: "광진구"}}), null);
   assert.equal(pinCompareSpec(plainPin("Z", [{...shown, marker_price_manwon: null}])), null);
   assert.doesNotMatch(markerContent(describePin({complex_id: "cluster:1", count: 3, ids: []}, null, null, {})), /pin-compare/);
-  assert.deepEqual(describePin(plainPin("A", [shown]), null, null, {}).anchor, [42, 56]);
-  assert.deepEqual(describePin({...plainPin("A", [shown]), group: shown, highlight: {favorite: false, number: 1}}, null, null, {}).anchor, [42, 56]);
+  assert.deepEqual(describePin(plainPin("A", [shown]), null, null, {}).anchor, [39, 58]);
+  assert.deepEqual(describePin({...plainPin("A", [shown]), group: shown, highlight: {favorite: false, number: 1}}, null, null, {}).anchor, [39, 58]);
 });
 
 test("pressing the compare control only changes the comparison; the pin itself still opens", () => {
@@ -286,17 +286,17 @@ const svgOf = shape => decodeURIComponent(shape.src.replace("data:image/svg+xml,
 const numbersIn = text => (text.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
 
 test("a price pin keeps its box sizes and anchors while the outline adds a 14px peak and a 6px tail", () => {
-  assert.deepEqual([pinWidth(false), pinWidth(true)], [84, 112]);
-  assert.deepEqual([pinHeight({}), pinHeight({badge: true}), pinHeight({jeonse: true}), pinHeight({badge: true, jeonse: true})], [50, 66, 68, 84]);
+  assert.deepEqual([pinWidth(false), pinWidth(true)], [78, 110]);
+  assert.deepEqual([pinHeight({}), pinHeight({badge: true}), pinHeight({jeonse: true}), pinHeight({badge: true, jeonse: true})], [52, 68, 70, 86]);
   const plain = describePin(plainPin("A", [shown]), null, null, {});
-  assert.deepEqual(plain.anchor, [42, 56]);
-  assert.deepEqual([plain.shape.width, plain.shape.height, plain.shape.full], [84, 50, 70]); // 14 + 50 + 6
+  assert.deepEqual(plain.anchor, [39, 58]);
+  assert.deepEqual([plain.shape.width, plain.shape.height, plain.shape.full], [78, 52, 72]); // 14 + 52 + 6
   assert.equal(plain.anchor[1], plain.shape.full - 14); // the tail tip is the anchor: 6px below the box
   const badge = describePin(plainPin("A", [{...shown, returns: {6: 5}}]), null, null, {showBadges: true, horizon: 6});
   assert.ok(badge.className.includes("has-badge"));
-  assert.deepEqual([badge.shape.width, badge.shape.height, badge.anchor], [84, 66, [42, 72]]);
+  assert.deepEqual([badge.shape.width, badge.shape.height, badge.anchor], [78, 68, [39, 74]]);
   const jeonse = describePin(plainPin("A", [shown]), null, null, {});
-  assert.equal(jeonse.shape.height, 50);
+  assert.equal(jeonse.shape.height, 52);
   assert.equal(describePin({complex_id: "cluster:1", count: 3, ids: []}, null, null, {}).shape, undefined);
   assert.equal(describePin({complex_id: "d", district: {name: "송파구"}}, null, null, {}).shape, undefined);
 });
@@ -304,7 +304,7 @@ test("a price pin keeps its box sizes and anchors while the outline adds a 14px 
 test("the outline is one closed soft line whose corners keep their radii at every size", () => {
   const base = pinOutline(116, 65);
   assert.equal(base, "M51.5 2.2Q58 .2 64.5 2.2L110 14.6Q116 16.4 116 22.5V70Q116 79 107 79H65L60 83.5Q58 85 56 83.5L51 79H9Q0 79 0 70V22.5Q0 16.4 6 14.6Z");
-  for (const [width, height] of [[84, 50], [84, 66], [112, 68], [112, 84]]) {
+  for (const [width, height] of [[78, 52], [78, 68], [110, 70], [110, 86]]) {
     const outline = pinOutline(width, height);
     assert.ok(outline.startsWith("M") && outline.endsWith("Z"));
     assert.equal((outline.match(/Z/g) || []).length, 1);
@@ -346,15 +346,16 @@ test("the picture is green for every state but selected, which is orange and win
 
 test("the Naver marker draws the outline first, as a picture behind the text, and the coordinate map does the same", () => {
   const html = markerContent(describePin(plainPin("A", [shown]), null, null, {}));
-  assert.match(html, /^<div class="price-pin"[^>]*><img class="pin-shape" src="data:image\/svg\+xml,[^"]+" width="84" height="70" alt="" aria-hidden="true"><\/img><span>A단지<\/span><b>27\.5억<\/b>/);
+  assert.match(html, /^<div class="price-pin"[^>]*><img class="pin-shape" src="data:image\/svg\+xml,[^"]+" width="78" height="72" alt="" aria-hidden="true"><\/img><span>A단지<\/span><b>27\.5억<\/b>/);
   assert.doesNotMatch(markerContent(describePin({complex_id: "cluster:1", count: 3, ids: []}, null, null, {})), /pin-shape/);
   const source = readFileSync(import.meta.dirname + "/DistrictMap.jsx", "utf8");
   assert.match(source, /\{shape && <img className="pin-shape" src=\{shape\.src\} width=\{shape\.width\} height=\{shape\.full\} alt="" aria-hidden="true"\/>\}/);
   const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
+  assert.match(css, /\.price-pin \{[^}]*user-select:none/, "dragging over the map never selects pin text");
   assert.equal(/\.price-pin::after/.test(css), false, "the rotated square tail is gone");
   assert.match(css, /\.pin-shape \{[^}]*top:-14px;[^}]*z-index:-1;[^}]*pointer-events:none/);
-  assert.match(css, /\.price-pin \{[^}]*height:50px;[^}]*border:0;[^}]*background:transparent/);
-  assert.match(css, /\.price-pin\.has-jeonse\.has-badge \{ height:84px; \}/);
+  assert.match(css, /\.price-pin \{[^}]*height:52px;[^}]*border:0;[^}]*background:transparent/);
+  assert.match(css, /\.price-pin\.has-jeonse\.has-badge \{ height:86px; \}/);
   assert.match(css, /\.cluster-pin, \.district-pin \{[^}]*background:var\(--paper\);[^}]*color:var\(--accent\)/);
   assert.match(css, /\.price-pin\.selected > span \{ color:var\(--ink\); \}/);
   assert.match(css, /\.price-pin \.pin-mark\.favorite \{[^}]*background:var\(--favorite\)/);
