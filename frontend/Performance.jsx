@@ -137,10 +137,18 @@ function Definitions({ indexed }) {
 }
 
 function Report({ report }) {
-  const { backtest: { official, trend }, live, current_model: model } = report;
+  const { backtest: { official, trend }, live, current_model: model, range_24: range } = report;
   return <>
     <PriceSummary source={live}/>
     <PriceSummary source={official} official/>
+    <h3>24개월 예측 범위 검증</h3>
+    {range?.status === "available" ? <>
+      <p>목표 포함률 80% · 과거 검증 {formatCount(range.validation_n)}건 중 실제 가격이 범위에 든 비율은 {formatPercent(range.validation_coverage_pct)}입니다.
+        목표 월까지 6개월간의 거래를 기준으로 합니다.</p>
+      <details><summary>검증 회차별 포함률</summary>
+        <ul>{range.folds.map(row => <li key={row.fold}>{row.fold} · {formatPercent(row.coverage_pct)} ({formatCount(row.n)}건)</li>)}</ul>
+      </details>
+    </> : <p>24개월 예측 범위는 검증 중입니다.</p>}
     <h3>기간별 요약</h3>
     <p>과거 검증 모델의 학습 기준은 {official?.model_cutoff || "자료 부족"}입니다.
       현재 모델(학습 기준 {model.cutoff || "자료 부족"})의 성능은 아래 ‘실시간 추적’에 쌓입니다.</p>

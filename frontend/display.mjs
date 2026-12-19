@@ -155,9 +155,9 @@ function shiftMonth(month, offset) {
 
 export const targetMonth = (asOf, months) => shiftMonth(asOf, months);
 
-// The outcome is the median of the target month and the two months before it.
+// The 24-month range uses the six months ending at the target. Short forecasts use three.
 export function targetWindow(asOf, months) {
-  const first = shiftMonth(asOf, months - 2), last = shiftMonth(asOf, months);
+  const first = shiftMonth(asOf, months - (months === 24 ? 5 : 2)), last = shiftMonth(asOf, months);
   return first + "~" + (first.slice(0, 4) === last.slice(0, 4) ? last.slice(5) : last);
 }
 

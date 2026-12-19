@@ -107,6 +107,7 @@ test("horizons are named by years when whole and carry their target months", () 
   assert.equal(targetMonth("2026-11", 60), "2031-11");
   assert.equal(targetWindow("2026-11", 6), "2027-03~05");
   assert.equal(targetWindow("2026-11", 3), "2026-12~2027-02");
+  assert.equal(targetWindow("2026-01", 24), "2027-08~2028-01");
 });
 
 test("period tabs reflect the available horizons, including a single mid horizon", () => {

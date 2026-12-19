@@ -14,7 +14,7 @@ const origin = process.env.API_ORIGIN || "http://127.0.0.1:8000";
 const mock = process.env.MOCK === "long";
 const localPreview = process.env.LOCAL_PREVIEW === "1";
 const previewNames = new Map();
-const files = {"/": "index.html", "/style.css": "style.css", "/config.js": "config.js", "/app.js": "dist/app.js", "/jipfit-mark.png": "jipfit-mark.png"};
+const files = {"/": "dist/index.html", "/index.html": "dist/index.html", "/config.js": "dist/config.js", "/jipfit-mark.png": "dist/jipfit-mark.png"};
 const types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".png": "image/png"};
 const LONG = [24, 36, 48, 60];
 
@@ -77,6 +77,7 @@ async function proxy(request, response, url) {
 
 function localPath(pathname) {
   if (files[pathname]) return join(root, files[pathname]);
+  if (/^\/(?:app\.[a-f0-9]{16}\.js|style\.[a-f0-9]{16}\.css)$/.test(pathname)) return join(root, "dist", pathname);
   if (!pathname.startsWith("/metadata/")) return null;
   const base = join(root, "public", "metadata");
   const path = normalize(join(base, decodeURIComponent(pathname.slice("/metadata/".length))));

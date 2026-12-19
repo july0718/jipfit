@@ -29,8 +29,9 @@ function monthlyPrices(rows) {
 }
 
 // Combined timeline: historical monthly median dots + dashed forecast line from as_of.
-export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast }) {
+export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast, months }) {
   const forecast = useMemo(() => sanitizeForecast(rawForecast), [rawForecast]);
+  const range = months === 24 ? forecast?.range_24 : null;
   const [picked, setPicked] = useState(null);
 
   useEffect(() => { setPicked(null); }, [forecast]);
@@ -45,7 +46,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
   } : null;
 
   const futurePoints = useMemo(() => {
-    if (!forecast || !basePoint) return [];
+    if (!forecast || !basePoint || months === 24) return [];
     return forecast.forecasts.map(f => ({
       time: basePoint.time + Number(f.months),
       months: Number(f.months),
@@ -56,7 +57,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
       label: targetMonth(forecast.as_of, f.months),
       horizon: horizonLabel(f.months)
     }));
-  }, [forecast, basePoint?.time]);
+  }, [forecast, basePoint?.time, months]);
 
   const hasQuantiles = hasContinuousBand(futurePoints);
   const activeBand = hasQuantiles ? futurePoints.map(p =>
@@ -64,6 +65,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
 
   const forecastLine = basePoint ? [basePoint, ...futurePoints] : [];
   const allTimes = [...history.map(p => p.time), ...forecastLine.map(p => p.time)];
+  if (range) allTimes.push(basePoint.time + 24);
   if (!allTimes.length) return <p className="chart-empty">표시할 유효 실거래나 예측 자료가 없습니다.</p>;
 
   const allPrices = [
@@ -71,6 +73,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
     ...forecastLine.map(p => p.price / 10000),
     ...activeBand.flatMap(b => [b.lower / 10000, b.upper / 10000])
   ];
+  if (range) allPrices.push(range.low_price_manwon / 10000, range.high_price_manwon / 10000);
   const first = Math.min(...allTimes);
   const last = Math.max(...allTimes);
   const minP = Math.min(...allPrices);
@@ -97,11 +100,14 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
   if (last !== first) ticks.push(last);
 
   const selectedPoint = futurePoints.find(p => p.months === picked) || null;
+  const rangeLabel = range && `24개월 후 (${targetMonth(range.as_of, 24)}) · 하한 ${formatWon(range.low_price_manwon)} · 상한 ${formatWon(range.high_price_manwon)}`;
+  const chartLabel = months !== 24 ? "월별 실거래가 중앙값과 기간별 예측 매매가"
+    : "월별 실거래가 중앙값 · " + (rangeLabel || "24개월 예측 범위는 검증 중입니다.");
 
   return <section className="forecast-timeline">
     <figure className="price-chart">
       <figcaption>실거래 추이 및 예측 (억 원)</figcaption>
-      <svg viewBox="0 0 460 186" role="img" aria-label="월별 실거래가 중앙값과 기간별 예측 매매가">
+      <svg viewBox="0 0 460 186" role="img" aria-label={chartLabel}>
         {[low, (low + high) / 2, high].map(v => <g key={v}>
           <line x1="52" x2="436" y1={y(v)} y2={y(v)} stroke="#d5dfdd"/>
           <text x="46" y={y(v) + 4} textAnchor="end">{v.toFixed(2)}</text>
@@ -126,6 +132,11 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
           fill="#fff" stroke="#087e74" strokeWidth="2">
           <title>모델 기준가 ({basePoint.label}) · {formatWon(basePoint.price)}</title>
         </circle>}
+        {range && <rect x={x(basePoint.time + 24) - 9} width="18" y={y(range.high_price_manwon / 10000)}
+          height={y(range.low_price_manwon / 10000) - y(range.high_price_manwon / 10000)}
+          fill="#087e74" fillOpacity="0.3" stroke="#087e74" strokeWidth="1.5">
+          <title>{rangeLabel}</title>
+        </rect>}
         {futurePoints.map(p => {
           const active = picked === p.months;
           const desc = `${p.horizon} (${p.label}) · ${formatWon(p.price)} · ${formatChange(p.returnPercent)}`;
@@ -143,6 +154,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
         {ticks.map(t => <text key={"t-" + t} x={x(t)} y="174" textAnchor="middle">{monthLabel(t)}</text>)}
       </svg>
     </figure>
+    {range && <p className="chart-callout">{rangeLabel}</p>}
     {futurePoints.length > 0 && (selectedPoint
       ? <p className="chart-callout" role="status">
           <strong>{selectedPoint.horizon} ({selectedPoint.label})</strong> · {formatWon(selectedPoint.price)} ·{" "}

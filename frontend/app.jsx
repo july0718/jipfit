@@ -90,11 +90,13 @@ function App() {
   const zoomAt = useRef(16);
   zoomAt.current = mapView?.zoom ?? 16;
   const request = useRef(0);
+  const homeRevision = useRef(0);
+  const revision = homeRevision.current;
   const heldRegion = useRef(null);
   const heldView = useRef(null);
   const seoulView = useRef(false);
   const navState = useRef(null);
-  navState.current = {compareOpen, performanceOpen, selection, view: panel.view};
+  navState.current = {entryScreen, compareOpen, performanceOpen, selection, view: panel.view};
 
   useEffect(() => {
     let active = true;
@@ -348,6 +350,7 @@ function App() {
   };
   const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
   const openCompare = useCallback(() => {
+    if (navState.current.entryScreen) return;
     pushNav("compare");
     setCompareOpen(true);
   }, [pushNav]);
@@ -376,7 +379,9 @@ function App() {
       Object.assign(action, compatible);
     }
     account.submit(action.path, action.body).then(ok => {
-      if (ok) {setNotice("선택한 항목을 저장했어요."); if (action.compare) openCompare();}
+      if (ok && revision === homeRevision.current) {
+        setNotice("선택한 항목을 저장했어요."); if (action.compare) openCompare();
+      }
     });
   }, [account.profile.username, account.busy, account.onboarding]);
   const favoriteOf = row => Boolean(account.profile.favorites.some(f => f.complex_id === row.complex_id && f.area_group === row.area_group));
@@ -395,6 +400,7 @@ function App() {
     setNotice(item.name + "을 비교에서 뺐습니다.");
   };
   function toggleCompared(row) {
+    if (revision !== homeRevision.current || navState.current.entryScreen) return;
     const existing = compared.find(c => c.complex_id === row.complex_id);
     if (existing?.area_group === row.area_group) return removeCompared(row);
     if (existing) setCompared(previous => previous.map(c => c.complex_id === row.complex_id ? row : c));
@@ -415,15 +421,35 @@ function App() {
     if (!item) throw new Error("저장한 단지 또는 면적군을 찾을 수 없습니다.");
     return item;
   }, [load]);
-  const selectSaved = useCallback(item => goTo(item.complex_id, item.area_group), [goTo]);
+  const selectSaved = useCallback(item => {
+    if (revision === homeRevision.current && !navState.current.entryScreen) goTo(item.complex_id, item.area_group);
+  }, [goTo, revision]);
   const openSavedComparison = useCallback((items, months) => {
-    if (!isPublicMonth(months)) return;
+    if (revision !== homeRevision.current || navState.current.entryScreen || !isPublicMonth(months)) return;
     setCompared(items);
     setHorizon(months);
     openCompare();
-  }, [openCompare]);
+  }, [openCompare, revision]);
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
+  function returnToEntry() {
+    homeRevision.current += 1;
+    request.current += 1;
+    openedEntry.current = true;
+    pendingAccountAction.current = null;
+    setEntryScreen(true);
+    setConditionsOpen(false);
+    setSearchOpen(false);
+    setPerformanceOpen(false);
+    setCompareOpen(false);
+    setNoteOpen(false);
+    setShowFacilities(false);
+    setSelection(null);
+    setPanel({view: "list", open: true});
+    setHovered(null);
+    setNotice("");
+    window.history.replaceState(null, "", "/");
+  }
   function explore(preferences) {
     setEntryScreen(false);
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
@@ -457,12 +483,12 @@ function App() {
         <button type="button" className="menu-button" aria-label={panel.open ? "목록 패널 접기" : "목록 패널 펼치기"}
           aria-expanded={panel.open} aria-controls="side-panel"
           onClick={() => setPanel(p => ({...p, open: !p.open}))}>☰</button>
-        <Brand/>
+        <Brand onClick={returnToEntry}/>
       </div>
       <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
-        <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
+        {!entryScreen && <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
           setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
-          onPickComplex={complex => goTo(complex.complex_id)}/>
+          onPickComplex={complex => goTo(complex.complex_id)}/>}
       </div>
       <div className="top-bar-actions">
         <a className="personal-link top-bar-button" href="?personal=1">맞춤 전세</a>

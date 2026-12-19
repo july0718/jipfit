@@ -4,7 +4,7 @@ import worker from "./_worker.js";
 import {
   DEFAULT_SORT, districtRows, formatCount, formatPercent, formatPp, hasLiveResults, liveStatus, monthNumber,
   nextSort, PERFORMANCE_SUMMARY_NOTE, pastError, readReport, readReportOnce, resetReportCache, sortRows, summaryRows,
-  trendChart, trendTable, activeHorizons, priceRows, intervalValues
+  trendChart, trendTable, activeHorizons, priceRows, intervalValues, publicReport
 } from "./performance.mjs";
 
 const metric = (horizon, model, extra = {}) => ({
@@ -12,6 +12,19 @@ const metric = (horizon, model, extra = {}) => ({
   direction_pct: 60, coverage_pct: 90, ...extra
 });
 const month = (value, horizon, mae_pp, model = "seoul") => ({month: value, horizon, model, mae_pp});
+
+test("24-month range validation requires consistent pooled and individual fold coverage", () => {
+  const folds = [{fold: "F2021", n: 100, coverage_pct: 70}, {fold: "F2022", n: 300, coverage_pct: 90}];
+  const valid = {months: 24, status: "available", nominal_coverage_pct: 80, validation_n: 400,
+    validation_coverage_pct: 85, folds};
+  const report = changes => publicReport({range_24: {...valid, ...changes}}).range_24;
+  assert.deepEqual(report({mae_pp: 42, folds: folds.map(row => ({...row, price_manwon: 1}))}), valid);
+  for (const changes of [{status: "unavailable"}, {validation_coverage_pct: 83}, {validation_n: 399},
+    {folds: []}, {folds: [folds[0], folds[0]]}, {folds: [null, folds[1]]},
+    {folds: [{...folds[0], coverage_pct: 69}, folds[1]], validation_coverage_pct: 84.75}]) {
+    assert.deepEqual(report(changes), {months: 24, status: "unavailable"});
+  }
+});
 
 test("numbers use one decimal, grouped counts and a dash for missing values", () => {
   assert.equal(formatPp(7.633963915762447), "7.6%p");
