@@ -97,7 +97,13 @@ def _load_performance():
 
 @app.get("/api/districts")
 def list_districts():
-    return _kept("districts", _load_districts)
+    # The forecast averages come from the prepared lists and need an approved model, so they are read on every
+    # request; only the database part is kept.
+    bounds, summaries = _kept("districts", _load_districts)
+    averages = forecast_averages()
+    return [{"code": code, "name": name, "bounds": bounds.get(name),
+             "summary": {**summaries[name], "forecast_return_12m": averages.get(name)} if name in summaries else None}
+            for code, name in DISTRICTS.items()]
 
 
 def _load_districts():
@@ -111,10 +117,7 @@ def _load_districts():
             GROUP BY 1
         """).fetchall()
         summaries = district_summaries(db)
-    averages = forecast_averages()
-    bounds = {row["name"]: [row[k] for k in ("south", "west", "north", "east")] for row in areas}
-    return [{"code": code, "name": name, "bounds": bounds.get(name), "summary": {**summaries[name], "forecast_return_12m": averages.get(name)} if name in summaries else None}
-            for code, name in DISTRICTS.items()]
+    return {row["name"]: [row[k] for k in ("south", "west", "north", "east")] for row in areas}, summaries
 
 
 LIST_CACHE_SECONDS = int(os.environ.get("JIPFIT_LIST_CACHE_SECONDS", "300"))

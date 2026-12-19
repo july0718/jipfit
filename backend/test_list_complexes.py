@@ -1,6 +1,7 @@
 """/api/complexes needs a district and keeps each district's answer for a few minutes (no database)."""
 from contextlib import contextmanager
 from threading import Barrier, Event, Thread
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -235,6 +236,9 @@ class CachedApiTests(unittest.TestCase):
         barrier = Barrier(workers)
         answers = []
         with self.database() as summaries:
+            # The computation takes long enough for every thread to be waiting on the lock meanwhile.
+            summaries.side_effect = lambda db: (time.sleep(0.1), {})[1]
+
             def call():
                 barrier.wait()
                 answers.append(main.list_districts())
@@ -245,6 +249,35 @@ class CachedApiTests(unittest.TestCase):
                 thread.join()
         self.assertEqual(summaries.call_count, 1)
         self.assertEqual(len(answers), workers)
+
+    def prepare_lists(self):
+        """Every district's list, as keep_lists_ready leaves them: eight percent in twelve months each."""
+        rows = [{"complex_id": "x", "predictable": True, "returns": {"12": 8.0}}]
+        for name in main.DISTRICTS.values():
+            main._list_cache[name, True] = (time.monotonic(), rows)
+
+    def test_the_forecast_averages_are_read_on_every_request_while_the_database_part_is_kept(self):
+        summaries = MagicMock(return_value={name: {"households": 1} for name in main.DISTRICTS.values()})
+        with self.database(), patch.object(main, "district_summaries", summaries), \
+                patch.object(main, "approved_bytes"):
+            before = main.list_districts()
+            self.prepare_lists()
+            after = main.list_districts()
+        self.assertEqual({row["summary"]["forecast_return_12m"] for row in before}, {None})
+        self.assertEqual({row["summary"]["forecast_return_12m"] for row in after}, {8.0})
+        self.assertEqual(summaries.call_count, 1)
+
+    def test_a_failed_model_approval_hides_the_averages_even_when_the_database_part_is_kept(self):
+        summaries = MagicMock(return_value={name: {"households": 1} for name in main.DISTRICTS.values()})
+        with self.database(), patch.object(main, "district_summaries", summaries), \
+                patch.object(main, "approved_bytes") as approved:
+            self.prepare_lists()
+            ready = main.list_districts()
+            approved.side_effect = main.ModelApprovalError("no")
+            failed = main.list_districts()
+        self.assertEqual({row["summary"]["forecast_return_12m"] for row in ready}, {8.0})
+        self.assertEqual({row["summary"]["forecast_return_12m"] for row in failed}, {None})
+        self.assertEqual(summaries.call_count, 1)
 
     def test_performance_keeps_the_aggregates_but_reads_the_model_every_time(self):
         fingerprint = MagicMock(side_effect=[{"model_sha256": "a"}, {"model_sha256": "b"}])
