@@ -169,7 +169,7 @@ class DatabaseTests(DatabaseCase):
     def test_publish_stores_the_features_and_survives_a_provider_the_model_ignores(self):
         for lag in (5, 6, 7):
             self.insert(trade(A, lag, 1000, day=2))
-        self.assertEqual(self.publish(), 1)
+        self.assertEqual(self.publish(), 4)
         stored = self.value("SELECT extra FROM model_inputs WHERE complex_id=%s AND area_group=60", (A,))
         expected = market_activity.compute(self.db, keys((A, 60)), ANCHOR).iloc[0]
         self.assertEqual(stored["act_district_n"], expected.act_district_n)
@@ -184,8 +184,8 @@ class DatabaseTests(DatabaseCase):
 
         model = type("Model", (), {"features": ["log_current"]})
         with patch.object(refresh, "production_model", lambda: model), self.db.transaction():
-            self.assertEqual(self.publish([failing]), 1)
-        self.assertEqual(self.value("SELECT extra FROM model_inputs WHERE complex_id=%s", (A,)),
+            self.assertEqual(self.publish([failing]), 4)
+        self.assertEqual(self.value("SELECT extra FROM model_inputs WHERE complex_id=%s AND area_group=60", (A,)),
                          {"households": None})
         uses_it = type("Model", (), {"features": ["households"]})
         import psycopg
@@ -193,7 +193,7 @@ class DatabaseTests(DatabaseCase):
         with patch.object(refresh, "production_model", lambda: uses_it), \
              self.assertRaises(psycopg.errors.UndefinedTable):
             self.publish([failing])
-        self.assertEqual(self.value("SELECT count(*) FROM model_inputs"), 1)    # The release is kept.
+        self.assertEqual(self.value("SELECT count(*) FROM model_inputs"), 4)    # The release is kept.
 
 
 if __name__ == "__main__":

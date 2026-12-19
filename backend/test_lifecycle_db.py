@@ -85,7 +85,9 @@ class LifecycleDatabaseTests(unittest.TestCase):
                             (cid, cid.split("|")[-1], f"서울특별시 구로구 구로동 {number}"))
             self.db.execute("INSERT INTO area_groups VALUES (%s,60,59.5)", (cid,))
             for month in (3, 4, 5, 6):
-                self.trade(cid, date(2026, month, 10))
+                # W5d predicts from 2 trades in the last year, so keep GONE's March trade outside the 1-year window.
+                year = 2025 if (cid == GONE and month == 3) else 2026
+                self.trade(cid, date(year, month, 10))
         self.trade(GONE, date(2019, 1, 5))
 
     def trade(self, cid, day):
@@ -504,6 +506,7 @@ class LifecycleDatabaseTests(unittest.TestCase):
         station = ["새 역", "1호선", 37.5, 126.9]
         with patch("builtins.print"), patch.dict(os.environ, {"SEOUL_DATA_API_KEY": "k", "TDATA_SUBWAY_API_KEY": "k"}, clear=False), \
              patch.dict(os.environ, {"NEIS_API_KEY": ""}), \
+             patch.object(facilities, "SOURCES", ("apartments", "stations", "schools")), \
              patch.object(facilities.psycopg, "connect", isolated), \
              patch.object(facilities, "fetch_apartments", return_value=("짧은 응답", [])), \
              patch.object(facilities, "fetch_stations", return_value=("새 출처", [station] * 400)):
