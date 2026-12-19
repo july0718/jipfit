@@ -5,7 +5,6 @@ import { createRequire } from "node:module";
 import { buildSync } from "esbuild";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EMPTY_FILTERS } from "./housingAnalysis.mjs";
 
 function load(file) {
   const {outputFiles} = buildSync({entryPoints: [import.meta.dirname + "/" + file], bundle: true, write: false,
@@ -45,14 +44,6 @@ test("single complex pins keep name, price and pyeong with their anchors at ever
   assert.doesNotMatch(source + readFileSync(import.meta.dirname + "/style.css", "utf8"), /PIN_DETAIL_ZOOM|price-pin\.compact/);
 });
 
-test("current filters round-trip into the conditions dialog fields", () => {
-  const {filtersToPreferences} = load("Experience.jsx");
-  const value = filtersToPreferences({...EMPTY_FILTERS, exclusiveBands: ["e85"], priceMin: "5", priceMax: "12.5"}, "송파구");
-  assert.deepEqual([value.district, value.size, value.price_min, value.price_max], ["송파구", "medium", 5, 12.5]);
-  assert.deepEqual(filtersToPreferences(EMPTY_FILTERS).size, "");
-  assert.equal(filtersToPreferences({...EMPTY_FILTERS, exclusiveBands: ["e135", "e136"]}).size, "large");
-});
-
 test("map layer bar shows the in-view count and disables facilities without a selection", () => {
   const MapLayers = load("MapLayers.jsx").default;
   const props = {count: 1234, zoomedOut: false, loading: false, showBadges: false, setShowBadges: noop,
@@ -63,4 +54,43 @@ test("map layer bar shows the in-view count and disables facilities without a se
   assert.match(html, /disabled/);
   assert.match(render(MapLayers, {...props, zoomedOut: true}), /확대하면 단지 표시/);
   assert.doesNotMatch(render(MapLayers, {...props, facilitiesAvailable: true}), /disabled/);
+});
+
+test("the list names the trade basis, cumulative trades and the forecast period it actually shows", () => {
+  const ComplexList = load("ComplexList.jsx").default;
+  const marker = {area_group: 60, marker_price_manwon: 275000, last_pyeong: 33, pyeong_min: 33, pyeong_max: 33,
+    representative_area: 84.3, returns: {6: 1.234}, predictable: true, last_contract_date: "2026-12-14"};
+  const item = {complex_id: "11710 2026 가락동|파크리오", name: "파크리오", built: 2008, trade_count: 88,
+    marker, groups: [marker], facilities: {}};
+  const props = {items: [item], shown: 100, onMore: noop, zoomedOut: false, loading: false, error: "", retry: noop,
+    sort: "return", setSort: noop, horizon: 6, horizons: [6], setHorizon: noop, showBadges: false, setShowBadges: noop,
+    selectedId: null, onSelect: noop, onHover: noop, jeonseEnabled: false, setJeonseEnabled: noop,
+    jeonseGrades: [], setJeonseGrades: noop, jeonseLoading: false, jeonseProgress: null, jeonseError: "",
+    retryJeonse: noop, compared: [], onToggleCompare: noop, favoriteOf: () => false, onToggleFavorite: noop};
+  const html = render(ComplexList, props);
+  assert.match(html, /home-price-label">최근 실거래<\/small>/);
+  assert.ok(html.includes("27.5억"));
+  assert.ok(html.includes("누적 거래 88건"));
+  assert.ok(html.includes("6개월 예측"));
+  assert.ok(html.includes("+1.23%"));
+  assert.doesNotMatch(html, /누적 거래 88건[^<]*거래 88건/);
+});
+
+test("list guidance disappears while loading or broken and offers reset only for zero results with active conditions", () => {
+  const ComplexList = load("ComplexList.jsx").default;
+  const props = {items: [], shown: 100, onMore: noop, zoomedOut: false, loading: false, error: "", retry: noop,
+    sort: "count", setSort: noop, horizon: 6, horizons: [6], setHorizon: noop, showBadges: false, setShowBadges: noop,
+    selectedId: null, onSelect: noop, onHover: noop, jeonseEnabled: false, setJeonseEnabled: noop,
+    jeonseGrades: [], setJeonseGrades: noop, jeonseLoading: false, jeonseProgress: null, jeonseError: "",
+    retryJeonse: noop, compared: [], onToggleCompare: noop, favoriteOf: () => false, onToggleFavorite: noop,
+    onSearch: noop, onOpenFilters: noop, onOpenDistrictPicker: noop, onResetConditions: noop,
+    hasActiveConditions: true};
+  const zero = render(ComplexList, props);
+  for (const label of ["어떤 집이 궁금하세요?", "단지 검색", "조건으로 찾기", "지도에서 고르기", "조건 초기화"])
+    assert.ok(zero.includes(label), label);
+  assert.doesNotMatch(render(ComplexList, {...props, loading: true}), /어떤 집이 궁금하세요\?/);
+  assert.doesNotMatch(render(ComplexList, {...props, error: "불러오지 못했습니다"}), /어떤 집이 궁금하세요\?/);
+  const zoomedOut = render(ComplexList, {...props, zoomedOut: true});
+  assert.ok(zoomedOut.includes("어떤 집이 궁금하세요?"));
+  assert.doesNotMatch(zoomedOut, /조건 초기화/);
 });

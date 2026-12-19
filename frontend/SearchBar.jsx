@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { inBatches } from "./staticData";
 import { groupDongs, isDemolitionConfirmed, positionedComplexes } from "./mapData";
@@ -165,12 +165,11 @@ function SizeMenu({ filters, setFilters }) {
   </div>;
 }
 
-function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, setOpen, onFocusOpen, onPickRegion, onPickComplex }) {
+function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, setOpen, onFocusOpen, onPickRegion, onPickComplex, inputRef }) {
   const [term, setTerm] = useState("");
   const [active, setActive] = useState(0);
   const [citywide, setCitywide] = useState(false);
   const [failed, setFailed] = useState(false);
-  const input = useRef(null);
   useEffect(() => {
     const timer = setTimeout(() => { setTerm(query.trim()); setActive(0); }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
@@ -207,7 +206,7 @@ function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, se
   function pick(item) {
     if (!item) return;
     setOpen(false);
-    input.current.blur();
+    inputRef.current?.blur();
     if (item.complex) {
       setQuery(item.complex.name);
       onPickComplex(item.complex);
@@ -235,7 +234,7 @@ function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, se
 
   return <form className="search-field" role="search" onSubmit={submit}>
     <span className="search-kind">단지</span>
-    <input ref={input} type="search" value={query} placeholder="단지명을 입력하세요" aria-label="단지명 검색"
+    <input ref={inputRef} type="search" value={query} placeholder="단지명을 입력하세요" aria-label="단지명 검색"
       role="combobox" aria-expanded={shown} aria-controls="search-suggestions" aria-activedescendant={activeId}
       autoComplete="off" onChange={e => { setQuery(e.target.value); setOpen(true); }} onFocus={onFocusOpen}
       onKeyDown={onKeyDown}/>
@@ -262,12 +261,20 @@ function ComplexSearch({ districts, complexesOf, load, query, setQuery, open, se
   </form>;
 }
 
-export default function SearchBar({ districts, region, complexesOf, load, filters, setFilters, onPickDistrict,
-  onPickDong, onPickComplex }) {
+const SearchBar = forwardRef(function SearchBar({ districts, region, complexesOf, load, filters, setFilters, onPickDistrict,
+  onPickDong, onPickComplex }, ref) {
   const [menu, setMenu] = useState("");
   const [query, setQuery] = useState("");
   const root = useRef(null);
+  const inputRef = useRef(null);
   const chips = activeFilters(filters);
+  useImperativeHandle(ref, () => ({
+    focusSearch() {
+      setMenu("search");
+      requestAnimationFrame(() => inputRef.current?.focus());
+    },
+    openRegion() { setMenu("region"); }
+  }), []);
   useEffect(() => {
     if (!menu) return;
     const outside = event => { if (!root.current.contains(event.target)) setMenu(""); };
@@ -293,7 +300,7 @@ export default function SearchBar({ districts, region, complexesOf, load, filter
         <span className="wide">{region.district === SEOUL_ALL ? "" : CITY + " "}</span><span>{region.district}</span>
         {region.dong && <span className="wide"> {region.dong}</span>}<i aria-hidden="true">▾</i>
       </button>
-      <ComplexSearch districts={districts} complexesOf={complexesOf} load={load} query={query} setQuery={setQuery}
+      <ComplexSearch districts={districts} complexesOf={complexesOf} load={load} query={query} setQuery={setQuery} inputRef={inputRef}
         open={menu === "search"} setOpen={value => setMenu(current => value ? "search" : current === "search" ? "" : current)}
         onFocusOpen={() => setMenu(current => current || "search")}
         onPickRegion={pickRegion} onPickComplex={onPickComplex}/>
@@ -310,4 +317,6 @@ export default function SearchBar({ districts, region, complexesOf, load, filter
       <button type="button" className="chip reset" onClick={() => setFilters(EMPTY_FILTERS)}>초기화</button>
     </div>}
   </div>;
-}
+});
+
+export default SearchBar;

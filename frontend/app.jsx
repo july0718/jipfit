@@ -17,12 +17,13 @@ import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
-import { Brand, Entry, ConditionsDialog, AccountActions, CompareTray, filtersToPreferences, preferenceFilters } from "./Experience";
+import { Brand, Entry, AccountActions, CompareTray, preferenceFilters } from "./Experience";
+import FilterPanel from "./FilterPanel";
 import MapLayers from "./MapLayers";
 import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
-import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
+import { EMPTY_FILTERS, activeFilters, matchingComplex } from "./housingAnalysis.mjs";
 import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
 import { readReportOnce } from "./performance.mjs";
 
@@ -39,7 +40,7 @@ const LIST_STEP = 100;
 const REFRESH_MS = 5 * 60 * 1000;
 // A picked region keeps its name while the map center stays this close (degrees) to where it was sent.
 const REGION_HOLD = 0.003;
-const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "내 집핏"};
+const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "내 집핏", filter: "조건으로 찾기"};
 
 // Rows of every district requested so far; staticData.js keeps the five-minute cache.
 function useDistrictStore() {
@@ -133,7 +134,6 @@ function App() {
   const [pinned, setPinned] = useState(initialGu || "광진구");
   const [selection, setSelection] = useState(null);
   const [panel, setPanel] = useState({view: "list", open: true});
-  const [conditionsOpen, setConditionsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState("count");
   const [horizon, setHorizon] = useState(initialUrl.horizon ?? 6);
@@ -160,6 +160,7 @@ function App() {
     previousUsername.current = account.profile.username;
   }, [account.profile.username]);
   const map = useRef(null);
+  const searchRef = useRef(null);
   const zoomAt = useRef(16);
   zoomAt.current = mapView?.zoom ?? 16;
   const request = useRef(0);
@@ -460,6 +461,26 @@ function App() {
     pushNav("performance");
     setPerformanceOpen(true);
   }, [pushNav]);
+  const openFilters = useCallback(() => {
+    setPanel(previous => ({...previous, view: "filter", open: true}));
+  }, []);
+  const closeFilters = useCallback(() => {
+    setPanel(previous => ({...previous, view: "list", open: true}));
+  }, []);
+  const focusSearch = useCallback(() => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => searchRef.current?.focusSearch());
+  }, []);
+  const openDistrictPicker = useCallback(() => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => searchRef.current?.openRegion());
+  }, []);
+  const resetConditions = useCallback(() => {
+    setFilters(EMPTY_FILTERS);
+    setConditionScope(null);
+    setShowBadges(false);
+    setJeonseEnabled(false);
+  }, []);
 
   const saved = home && compared.find(item => item.complex_id === home.complex_id);
   const favorite = Boolean(account.profile.username && home &&
@@ -547,6 +568,12 @@ function App() {
   }, [entryScreen, region.district, horizon, selection, mode, filters]);
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
+  function applyConditionScope(next) {
+    if (next === null) { setConditionScope(null); return; }
+    if (next === "") { setConditionScope(""); fitSeoulConditions(); return; }
+    setConditionScope(next);
+    pickDistrict(next);
+  }
   function showEntry() {
     homeRevision.current += 1;
     request.current += 1;
@@ -555,7 +582,6 @@ function App() {
     setEntryScreen(true);
     setMode("sale");
     setJeonseEnabled(false);
-    setConditionsOpen(false);
     setSearchOpen(false);
     setPerformanceOpen(false);
     setCompareOpen(false);
@@ -613,7 +639,7 @@ function App() {
         <Brand onClick={returnToEntry}/>
       </div>
       <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
-        {!entryScreen && <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
+        {!entryScreen && <SearchBar ref={searchRef} districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
           setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
           onPickComplex={complex => goTo(complex.complex_id)}/>}
       </div>
@@ -623,7 +649,7 @@ function App() {
             <button type="button" key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>
               <span className="mode-long">{label}</span><span className="mode-short">{short}</span></button>)}
         </div>
-        <button type="button" className="top-bar-button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
+        <button type="button" className="top-bar-button" onClick={openFilters}>조건으로 찾기</button>
         <button type="button" className="top-bar-button" onClick={openPerformance}>예측 성능</button>
         <div className="top-account"><AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
           active={panel.open && panel.view === "account"}/></div>
@@ -647,7 +673,7 @@ function App() {
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
           <div className="panel-menu" role="group" aria-label="메뉴">
-            <button type="button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
+            <button type="button" onClick={openFilters}>조건으로 찾기</button>
             <button type="button" onClick={openPerformance}>예측 성능</button>
           </div>
           <button type="button" className="panel-collapse" aria-label="패널 접기"
@@ -670,7 +696,14 @@ function App() {
               horizon={horizon} horizons={horizons} setHorizon={setHorizon}
               showBadges={showBadges} setShowBadges={setShowBadges} selectedId={selection?.complexId}
               onSelect={selectComplex} onHover={setHovered} compared={compared} onToggleCompare={toggleCompared}
-              favoriteOf={favoriteOf} onToggleFavorite={toggleFavorite}/>
+              favoriteOf={favoriteOf} onToggleFavorite={toggleFavorite}
+              onSearch={focusSearch} onOpenFilters={openFilters} onOpenDistrictPicker={openDistrictPicker}
+              hasActiveConditions={conditionScope !== null || jeonseEnabled || activeFilters(effectiveFilters).length > 0}
+              onResetConditions={resetConditions}/>
+          </div>
+          <div className={paneClass("filter")}>
+            <FilterPanel filters={filters} setFilters={setFilters} districts={districts} scope={conditionScope}
+              onScope={applyConditionScope} count={visibleList.length} loading={listLoading || jeonseLoading} onClose={closeFilters}/>
           </div>
           {selection && <div key={selection.complexId} className={paneClass("detail")}>
             {home ? <ComplexDetail initialArea={selection.initialArea} initialMonths={horizon} onMonthsChange={setHorizon} complex={selectedComplex} home={home} onBack={closeDetail}
@@ -719,8 +752,6 @@ function App() {
       saveLimit={account.profile.username && !supportsComparisonLists(account.profile) ? 2 : 4}/>}
     {performanceOpen && <Performance close={closePerformance}/>}
     </div>
-    {conditionsOpen && <ConditionsDialog districts={districts} onApply={explore} initial={filtersToPreferences(filters, conditionScope ?? "")}
-      onClose={() => setConditionsOpen(false)}/>}
   </div>;
 }
 

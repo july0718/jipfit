@@ -899,6 +899,26 @@ thead th { color:var(--muted); font-size:12px; }
 
 /* === UI-A 시작: 지도·목록·필터 === */
 
+/* A-1: list basis labels and the pin's small basis line */
+.complex-list .home-price, .complex-list .home-meta { font-variant-numeric:tabular-nums; }
+.complex-list .home-price .home-price-label { margin-right:2px; color:var(--muted); font-size:12px; font-weight:600; line-height:1.4; white-space:nowrap; }
+.price-pin > small { max-width:100%; overflow:hidden; text-overflow:ellipsis; font-size:10px; letter-spacing:-.2px; }
+.price-pin.has-jeonse > small::before { content:none; }
+.coordinate-map .map-zoom, .coordinate-map > .map-status { z-index:200; }
+
+/* A-2: selected pin keeps its anchor at the bottom tip while growing 1.06x */
+.price-pin.selected { padding-inline:5px; border:2px solid #fff; background:var(--accent); color:#fff; box-shadow:0 0 0 1px var(--accent), 0 6px 16px #172f2b66; transform:scale(1.06); transform-origin:50% calc(100% + 6px); }
+.coordinate-map .price-pin.selected { transform:translate(-50%,calc(-100% - 6px)) scale(1.06); transform-origin:50% calc(100% + 6px); }
+.price-pin.selected .pin-mark { display:grid; }
+
+/* A-5: one guidance block for the zoomed-out and zero-result list states */
+.complex-list .list-empty { display:grid; gap:10px; margin:16px 0; padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--accent-soft); }
+.complex-list .list-empty-title { margin:0; color:var(--ink); font-size:16px; line-height:1.4; }
+.complex-list .list-empty-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.complex-list .list-empty-action { min-height:44px; padding:8px 14px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-weight:700; }
+.complex-list .list-empty-action:hover { border-color:var(--accent); }
+.complex-list .list-empty-reset { border-color:var(--accent); color:var(--accent); }
+
 /* === UI-A 끝 === */
 /* 구역 사이 간격 1 — 지우지 않는다 */
 /* 구역 사이 간격 2 — 지우지 않는다 */

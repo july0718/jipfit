@@ -2,7 +2,8 @@ import React from "react";
 import { JEONSE_GRADES } from "./jeonseMap.mjs";
 import {
   ONE_YEAR_FORECAST_CAUTION, MEDIUM_CONFIDENCE_BADGE, changeClass, dongOf, formatChange, formatEok,
-  horizonLabel, isMediumConfidence, isOneYearHorizon, markerPyeongLabel, pickReturn
+  horizonLabel, isMediumConfidence, isOneYearHorizon, markerPyeongLabel, pickReturn,
+  TRADE_LABEL, forecastLabel
 } from "./display.mjs";
 
 const SORTS = [["count", "거래 많은 순"], ["recent", "최근 거래순"], ["return", "예상 변화율순"]];
@@ -23,11 +24,30 @@ export function sortComplexes(items, sort, horizon) {
   });
 }
 
+// A-5: shown before zooming the map in and when no complex passes the conditions.
+// The callbacks are wired by app.jsx: search bar focus, filter panel, district picker and resetting conditions.
+function ListEmptyPrompt({ onSearch, onOpenFilters, onOpenDistrictPicker, onResetConditions, canReset }) {
+  return <div className="list-empty">
+    <h3 className="list-empty-title">어떤 집이 궁금하세요?</h3>
+    <div className="list-empty-actions">
+      <button type="button" className="list-empty-action" onClick={onSearch}>단지 검색</button>
+      <button type="button" className="list-empty-action" onClick={onOpenFilters}>조건으로 찾기</button>
+      <button type="button" className="list-empty-action" onClick={onOpenDistrictPicker}>지도에서 고르기</button>
+      {canReset && <button type="button" className="list-empty-action list-empty-reset"
+        onClick={onResetConditions}>조건 초기화</button>}
+    </div>
+  </div>;
+}
+
 function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, sort, setSort, horizon, horizons,
   setHorizon, showBadges, setShowBadges, selectedId, onSelect, onHover,
   jeonseEnabled, setJeonseEnabled, jeonseGrades, setJeonseGrades, jeonseLoading, jeonseProgress, jeonseError, retryJeonse,
-  compared, onToggleCompare, favoriteOf, onToggleFavorite }) {
+  compared, onToggleCompare, favoriteOf, onToggleFavorite,
+  onSearch, onOpenFilters, onOpenDistrictPicker, onResetConditions, hasActiveConditions = false }) {
   const noGrades = jeonseEnabled && !jeonseGrades.length;
+  const actions = { onSearch, onOpenFilters, onOpenDistrictPicker, onResetConditions };
+  // No empty guidance while the list or the jeonse filter is still loading or has failed.
+  const settled = !loading && !error && !jeonseLoading && !jeonseError;
   return <section className="complex-list" aria-label="단지 목록" aria-busy={loading || jeonseLoading}>
     <div className="list-head">
       <div className="list-head-row">
@@ -73,10 +93,15 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
     {jeonseError && <p className="list-note" role="alert">{jeonseError}{" "}
       <button type="button" onClick={retryJeonse}>다시 시도</button>{" "}
       <button type="button" onClick={() => setJeonseEnabled(false)}>전세 필터 해제</button></p>}
-    {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>
+    {zoomedOut ? <>
+      <p className="list-note">확대하면 단지 목록이 보입니다.</p>
+      {settled && <ListEmptyPrompt {...actions}/>}
+    </> : <>
       {loading && !items.length && !error && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
-      {!loading && !error && !jeonseLoading && !jeonseError && !noGrades && !items.length &&
-        <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
+      {settled && !noGrades && !items.length && <>
+        <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>
+        <ListEmptyPrompt {...actions} canReset={hasActiveConditions}/>
+      </>}
       <ul>{items.slice(0, shown).map(c => {
         const predicted = sort === "return" ? pickReturn(c.marker.returns, horizon) : null;
         const isCompared = compared.some(row => row.complex_id === c.complex_id);
@@ -86,11 +111,13 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
           onFocus={() => onHover(c.complex_id)} onBlur={() => onHover(null)}>
           <b>{c.name}</b>
           <span className="home-place">{dongOf(c.complex_id)} · {c.built > 0 ? c.built + "년" : "준공연도 미상"}</span>
-          <span className="home-price"><strong>{formatEok(c.marker.marker_price_manwon)}</strong> · {markerPyeongLabel(c.marker)}
+          <span className="home-price"><small className="home-price-label">{TRADE_LABEL}</small>{" "}
+            <strong>{formatEok(c.marker.marker_price_manwon)}</strong> · {markerPyeongLabel(c.marker)}
             {c.marker.last_contract_date && " · " + c.marker.last_contract_date}</span>
-          <span className="home-meta">거래 {(c.trade_count ?? 0).toLocaleString("ko-KR")}건
+          <span className="home-meta">누적 거래 {(c.trade_count ?? 0).toLocaleString("ko-KR")}건
             {sort === "return" && <> · {predicted == null ? "예측 없음"
-              : horizonLabel(predicted.months) + " " + formatChange(predicted.value)}</>}</span>
+              : <>{forecastLabel(predicted.months)}{" "}
+                <strong className={changeClass(predicted.value)}>{formatChange(predicted.value)}</strong></>}</>}</span>
           {isMediumConfidence(c.marker) && <span className="confidence-badge">{MEDIUM_CONFIDENCE_BADGE}</span>}
           {c.jeonse && <>
             <span className="jeonse-badge" data-jeonse-grade={c.jeonse.grade} data-jeonse-area={c.jeonse.exclusive_m2}>
