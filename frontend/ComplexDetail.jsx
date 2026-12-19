@@ -36,6 +36,10 @@ import {
   unitAreaLabel,
   unitTypeLines
 } from "./display.mjs";
+import { hint } from "./HoverHint";
+import BasicInfo from "./BasicInfo";
+
+const BASE_GAP_HINT = "변동률은 예측 기준 가격 대비입니다. 최근 실거래 한 건과 다를 수 있어요.";
 
 export async function readApi(url, signal) {
   const response = await fetch(url, { signal, cache: "no-store" });
@@ -70,14 +74,6 @@ const distanceFields = [
 ];
 
 export const facilityFields = [...scaleFields, ...distanceFields];
-
-function FacilityList({ fields, facilities }) {
-  return <dl className="facility-details">
-    {fields.map(([label, show]) => <React.Fragment key={label}>
-      <dt>{label}</dt><dd>{show(facilities)}</dd>
-    </React.Fragment>)}
-  </dl>;
-}
 
 const TRADE_RANGES = [
   { years: 3, label: "최근 3년" },
@@ -230,7 +226,7 @@ export function ForecastCard({ home, data: raw, error, retry, months, setMonths,
     {data && !range && selectedForecast && <>
       {selectedIsOneYear && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       <p className="reference-note">
-        <span className="info-mark" tabIndex={0} title="변동률은 예측 기준 가격 대비입니다. 최근 실거래 한 건과 다를 수 있어요.">ⓘ 기준가 차이</span>{" "}
+        <span className="info-mark" tabIndex={0} role="note" aria-label={"기준가 차이. " + BASE_GAP_HINT} {...hint(BASE_GAP_HINT)}>ⓘ 기준가 차이</span>{" "}
         변동률은 예측 기준 가격 {formatWon(data.reference_price_manwon)}({data.as_of} 기준) 대비입니다.</p>
     </>}
   </section>;
@@ -361,7 +357,7 @@ function TradeSummary({ rows }) {
 
 export default function ComplexDetail(props) {
   const { complex_id, area_group } = props.home;
-  const [tab, setTab] = useState(props.initialArea ? 2 : 0);
+  const [tab, setTab] = useState(props.initialArea ? 3 : 0);
   return <DetailContent tab={tab} setTab={setTab} key={JSON.stringify([complex_id, area_group])} {...props}/>;
 }
 
@@ -385,10 +381,10 @@ function DetailContent({
   noteSlot
 }) {
   const tabId = useId();
-  const { detail } = useComplexInfo(complex.complex_id);
+  const { detail, error: detailError } = useComplexInfo(complex.complex_id);
   const { data, error: forecastError, retry: retryForecast } = forecastState;
   const forecast = useMemo(() => sanitizeForecast(data), [data]);
-  const [rentalsOpened, setRentalsOpened] = useState(tab === 2);
+  const [rentalsOpened, setRentalsOpened] = useState(tab === 3);
   const explanation = forecast?.explanation;
   const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
 
@@ -455,19 +451,20 @@ function DetailContent({
         </div>
       </div>
       <DetailTabs id={tabId} tab={tab} onChange={next => {
-        if (next === 2) setRentalsOpened(true);
+        if (next === 3) setRentalsOpened(true);
         setTab(next);
       }}/>
     </header>
 
-    <div className="detail-identity">
+    {/* 기본정보 탭은 같은 내용을 본문에 크게 보여 주므로 위쪽 요약과 평형 선택을 감춘다. */}
+    <div className="detail-identity" hidden={tab === 1}>
       {complex.address && <p className="detail-address">{complex.address}</p>}
       {metaParts.length > 0 && <p className="detail-meta">{metaParts.join(" · ")}</p>}
     </div>
 
     {noteOpen && <div className="detail-note-slot">{noteSlot}</div>}
 
-    <div className="pyeong-picker">
+    <div className="pyeong-picker" hidden={tab === 1}>
       <div className="pyeong-tabs" role="tablist" aria-label="평형 선택">
         {complex.groups.map(g => <button key={g.area_group} type="button" role="tab"
           className="pyeong-tab" aria-selected={g.area_group === home.area_group}
@@ -483,7 +480,7 @@ function DetailContent({
       </div>
     </div>
 
-    <div className="unit-type-lines">
+    <div className="unit-type-lines" hidden={tab === 1}>
       {primaryUnitLine && <p>{primaryUnitLine}</p>}
       {remainingUnitLines.length > 0 && <details className="unit-types-more">
         <summary>주택형 {unitLines.length}개 보기</summary>
@@ -496,7 +493,7 @@ function DetailContent({
       <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
         months={forecastMonths} setMonths={setForecastMonths} count1y={count1y} latest={latest} unit={unit}/>
       {facilitySummary && <button type="button" className="facility-summary"
-        onClick={() => setTab(3)}>{facilitySummary}</button>}
+        onClick={() => setTab(4)}>{facilitySummary}</button>}
       <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
       <RangeBar years={years} setYears={setYears}/>
       {/* 12개월을 고르면 위 예측 카드가 주의 문구를 이미 보여 준다. 24개월 카드에는 없으므로 그때만 차트에서 알린다. */}
@@ -509,23 +506,26 @@ function DetailContent({
     </div>
 
     <div role="tabpanel" id={tabId + "panel1"} aria-labelledby={tabId + "tab1"} hidden={tab !== 1}>
+      <BasicInfo complex={complex} detail={detail} error={detailError} areaGroup={home.area_group} year={year}/>
+    </div>
+
+    <div role="tabpanel" id={tabId + "panel2"} aria-labelledby={tabId + "tab2"} hidden={tab !== 2}>
       {trades && <TradeSummary rows={trades}/>}
       <RangeBar years={years} setYears={setYears}/>
       <TradeHistory rows={visibleRows} allRows={trades} error={tradesError} retry={retryTrades}
         basis={basis} unit={unit} years={years}/>
     </div>
 
-    <div role="tabpanel" id={tabId + "panel2"} aria-labelledby={tabId + "tab2"} hidden={tab !== 2}>
+    <div role="tabpanel" id={tabId + "panel3"} aria-labelledby={tabId + "tab3"} hidden={tab !== 3}>
       {rentalsOpened && <Rentals complexId={home.complex_id} areaGroup={home.area_group} initialArea={initialArea}
         rows={visibleRows} forecast={forecast} groupLabel={groupPyeongLabel(home)}/>}
     </div>
 
-    <div role="tabpanel" id={tabId + "panel3"} aria-labelledby={tabId + "tab3"} hidden={tab !== 3}>
+    <div role="tabpanel" id={tabId + "panel4"} aria-labelledby={tabId + "tab4"} hidden={tab !== 4}>
       <FacilityDirectory complex={complex} nearby={explanation?.nearby} futureInfo={explanation?.future_info}/>
       <HoldingConditions complex={complex}/>
       <details className="detail-facilities">
-        <summary>주변 시설 · 단지 규모</summary>
-        <FacilityList fields={scaleFields} facilities={complex.facilities}/>
+        <summary>주변 시설 안내</summary>
         <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
         <small>지도 오른쪽 도구의 ‘주변 시설’을 켜면 가장 가까운 역·학교·마트·병원·공원과 개통 예정 역이 지도에 표시됩니다.
           거리 기준은 수록된 시설까지의 직선거리이며 학교 배정은 별도 확인이 필요합니다.

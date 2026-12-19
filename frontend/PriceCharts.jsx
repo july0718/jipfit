@@ -2,9 +2,18 @@ import React, { useEffect, useMemo, useState } from "react";
 import { adjacentForecastMonths, hasContinuousBand, sanitizeForecast } from "./publicForecast.mjs";
 import { commonBase, monthLabel, monthNum, monthlySeries, seriesExtremes } from "./chartSeries.mjs";
 import {
-  BASE_LABEL, ONE_YEAR_FORECAST_CAUTION, RANGE24_LABEL, changeClass, forecastLabel, formatChange, formatEok,
+  BASE_LABEL, ONE_YEAR_FORECAST_CAUTION, RANGE24_LABEL, changeClass, changeTone, forecastLabel, formatChange, formatEok,
   formatWon, groupPyeongLabel, hasOneYearForecast, horizonLabel, oneYearCautionFor, targetMonth
 } from "./display.mjs";
+import { hint } from "./HoverHint";
+
+const rangeHint = (range, time) => hint({title: `${RANGE24_LABEL} · ${monthLabel(time)}`,
+  value: `${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`});
+// The card of a forecast point; a one-year forecast keeps its caution.
+const forecastCard = p => ({title: `${p.label} · ${forecastLabel(p.months)}`, value: formatWon(p.price),
+  rows: [["기준가 대비", formatChange(p.returnPercent), changeTone(p.returnPercent)],
+    ...(p.lowPrice != null && p.highPrice != null ? [["80% 예측 범위", `${formatEok(p.lowPrice)} ~ ${formatEok(p.highPrice)}`]] : [])],
+  note: oneYearCautionFor(p) || undefined});
 
 function monthlyPrices(rows) {
   const buckets = new Map();
@@ -203,9 +212,7 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
         <line x1={x(previous.time)} y1={y(previous.price / 10000)}
           x2={x(p.time)} y2={y(p.price / 10000)} stroke="#5B6673" strokeWidth="1.6"/>}
       <circle cx={x(p.time)} cy={y(p.price / 10000)} r={p.time === selectedTime ? 4 : 2.8}
-        fill="#5B6673" stroke={p.time === selectedTime ? "#fff" : "none"} strokeWidth="1.4">
-        <title>{`${p.label} · 월 중앙값 ${formatWon(p.price)} · 거래 ${p.count}건`}</title>
-      </circle>
+        fill="#5B6673" stroke={p.time === selectedTime ? "#fff" : "none"} strokeWidth="1.4"/>
     </g>;
   }) : [];
 
@@ -230,10 +237,31 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
     const left = Math.max(52, Math.min(right - barWidth, x(p.time) - barWidth / 2));
     return <rect key={"vol-" + p.time} className={"volume-bar" + (p.time === selectedTime ? " active" : "")}
       x={left} y={volumeBottom - height} width={barWidth} height={height} rx="1.2"
-      style={{animationDelay: Math.round(i / history.length * 900) + "ms"}}>
-      <title>{`${p.label} 거래량 ${p.count}건`}</title>
-    </rect>;
+      style={{animationDelay: Math.round(i / history.length * 900) + "ms"}}/>;
   }) : [];
+
+  // Every month with a value gets a full-height column, so the card does not need the mouse on a 3px dot.
+  const monthCards = new Map();
+  const atMonth = (time, price) => {
+    if (!monthCards.has(time)) monthCards.set(time, {time, price, card: {title: monthLabel(time), rows: []}});
+    return monthCards.get(time).card;
+  };
+  if (historyVisible) for (const p of history) if (p.count > 0 && p.price != null)
+    atMonth(p.time, p.price).rows.push(["월 중앙값", formatWon(p.price)], ["거래", p.count + "건"]);
+  if (forecastVisible && basePoint) atMonth(basePoint.time, basePoint.price).rows.push([BASE_LABEL, formatWon(basePoint.price)]);
+  if (forecastVisible) for (const p of futurePoints) {
+    const card = atMonth(p.time, p.price), {value, rows, ...rest} = forecastCard(p);
+    // A month that already has trades keeps them, and the forecast joins as one more row.
+    Object.assign(card, rest, card.rows.length ? {rows: [...card.rows, ["예측", value], ...rows]} : {value, rows});
+  }
+  const monthHits = [...monthCards.values()].sort((a, b) => a.time - b.time).map(({time, price, card}, i, all) => {
+    const at = x(time), near = other => other ? Math.min(28, Math.abs(x(other.time) - at) / 2) : 16;
+    const left = near(all[i - 1]);
+    return <g key={"hit-" + time} className="chart-hit" {...hint(card)}>
+      <path d={`M${at - left} ${plotTop - 4}H${at + near(all[i + 1])}V${hasHistory ? volumeBottom : priceBottom}H${at - left}Z`} fill="transparent"/>
+      <circle data-hint-point="" cx={at} cy={y(price / 10000)} r="7"/>
+    </g>;
+  });
 
   const onKeyDown = event => {
     const target = timelineMonthForKey(allTimes, selectedTime, event.key);
@@ -288,38 +316,27 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
           {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1={plotTop - 4} y2={priceBottom}
             stroke="#D1D6DB" strokeDasharray="3 3"/>}
           <line className="chart-picked-line" x1={x(selectedTime)} x2={x(selectedTime)} y1={plotTop - 4} y2={priceBottom}/>
-          {funnel && rangeVisible && <g key={"funnel-" + drawKey} className="draw-forecast">
-            <title>{`24개월 참고 범위 (${monthLabel(rangeTime)}) · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
+          {funnel && rangeVisible && <g key={"funnel-" + drawKey} className="draw-forecast" {...rangeHint(range, rangeTime)}>
             <polygon className="range-funnel" points={funnel} fill="#a6c8dc" fillOpacity="0.6"/>
             <line x1={x(rangeTime)} x2={x(rangeTime)} y1={y(range.high_price_manwon / 10000)}
               y2={y(range.low_price_manwon / 10000)} stroke="#346588" strokeWidth="3"/>
           </g>}
           {range && !funnel && rangeVisible && <rect x={x(rangeTime) - 8} y={y(range.high_price_manwon / 10000)} width="16"
             height={y(range.low_price_manwon / 10000) - y(range.high_price_manwon / 10000)}
-            fill="#a6c8dc" stroke="#346588" rx="2">
-            <title>{`${monthLabel(rangeTime)} · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
-          </rect>}
-          {polygon && forecastVisible && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45" key={"band-" + drawKey} className="draw-forecast">
-            <title>80% 예측 범위(10~90백분위)</title>
-          </polygon>}
+            fill="#a6c8dc" stroke="#346588" rx="2" {...rangeHint(range, rangeTime)}/>}
+          {polygon && forecastVisible && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45" key={"band-" + drawKey} className="draw-forecast" {...hint("80% 예측 범위(10~90백분위)")}/>}
           {historyVisible && <g key={"history-" + drawKey} className="draw-history">{historyMarks}</g>}
           {forecastVisible && <g key={"forecast-" + drawKey} className="draw-forecast">
           {forecastLine.map((p, i) => i > 0 && adjacentForecastMonths(forecastLine[i - 1].months, p.months) && <line key={"fl-" + p.time}
             x1={x(forecastLine[i - 1].time)} y1={y(forecastLine[i - 1].price / 10000)}
             x2={x(p.time)} y2={y(p.price / 10000)} stroke="#047857" strokeWidth="2.2" strokeDasharray="5 4"/>)}
           {basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
-            fill="#fff" stroke="#047857" strokeWidth="2">
-            <title>{`모델 기준가 (${basePoint.label}) · ${formatWon(basePoint.price)}`}</title>
-          </circle>}
+            fill="#fff" stroke="#047857" strokeWidth="2"/>}
           {futurePoints.map(p => {
             const active = selectedTime === p.time;
-            const desc = `${p.horizon} (${p.label}) · ${formatWon(p.price)} · ${formatChange(p.returnPercent)}`;
-            const caution = oneYearCautionFor(p);
             return <circle key={"fp-" + p.months} className={"forecast-dot" + (active ? " active" : "")}
               cx={x(p.time)} cy={y(p.price / 10000)} r={active ? 6 : 4.5}
-              fill={active ? "#191F28" : "#047857"} stroke="#fff" strokeWidth="1.5">
-              <title>{caution ? `${desc}\n${caution}` : desc}</title>
-            </circle>;
+              fill={active ? "#191F28" : "#047857"} stroke="#fff" strokeWidth="1.5"/>;
           })}
           </g>}
           {extremeLabels.map(label => {
@@ -341,6 +358,7 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
             <text x={right} y={volumeHeadY} textAnchor="end">최댓값 {maxCount}건</text>
             {volumeBars}
           </g>}
+          <g>{monthHits}</g>
           {ticks.map(t => <text key={"t-" + t} x={x(t)} y={axisY} textAnchor="middle">{monthLabel(t)}</text>)}
         </svg>
         {funnel && rangeVisible && <p className="chart-note">1년까지는 예측값, 1~2년은 24개월 참고 범위까지 이어 그린 표시입니다. 중간 달의 범위를 계산한 값은 아닙니다.</p>}
@@ -473,38 +491,31 @@ const DepositTimeline = React.memo(function DepositTimeline({ rows, forecast: ra
         </g>)}
         {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1="20" y2={bottom}
           stroke="#D1D6DB" strokeDasharray="3 3"/>}
-        {funnel && <g className="draw-forecast">
-          <title>{`24개월 참고 범위 (${monthLabel(rangeTime)}) · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
+        {funnel && <g className="draw-forecast" {...rangeHint(range, rangeTime)}>
           <polygon className="range-funnel" points={funnel} fill="#a6c8dc" fillOpacity="0.6"/>
           <line x1={x(rangeTime)} x2={x(rangeTime)} y1={y(range.high_price_manwon / 10000)}
             y2={y(range.low_price_manwon / 10000)} stroke="#346588" strokeWidth="3"/>
         </g>}
         {range && !funnel && <rect x={x(rangeTime) - 8} y={y(range.high_price_manwon / 10000)} width="16"
           height={y(range.low_price_manwon / 10000) - y(range.high_price_manwon / 10000)}
-          fill="#a6c8dc" stroke="#346588" rx="2">
-          <title>{`${monthLabel(rangeTime)} · ${formatEok(range.low_price_manwon)} ~ ${formatEok(range.high_price_manwon)}`}</title>
-        </rect>}
-        {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45" className="draw-forecast">
-          <title>80% 예측 범위(10~90백분위)</title>
-        </polygon>}
+          fill="#a6c8dc" stroke="#346588" rx="2" {...rangeHint(range, rangeTime)}/>}
+        {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45" className="draw-forecast" {...hint("80% 예측 범위(10~90백분위)")}/>}
         {hasDeposit && <line x1="52" x2={right} y1={y(deposit / 10000)} y2={y(deposit / 10000)}
-          stroke="#5952a4" strokeWidth="2.4"><title>{`내 보증금 · ${formatWon(deposit)}`}</title></line>}
+          stroke="#5952a4" strokeWidth="2.4" {...hint({title: "내 보증금", value: formatWon(deposit)})}/>}
         {history.length > 0 && <g className="draw-history">{history.map((p, i) => <g key={"h-" + p.time}>
           {i > 0 && p.time - history[i - 1].time <= 3 &&
             <line x1={x(history[i - 1].time)} y1={y(history[i - 1].price / 10000)}
               x2={x(p.time)} y2={y(p.price / 10000)} stroke="#5B6673" strokeWidth="1.6"/>}
-          <circle cx={x(p.time)} cy={y(p.price / 10000)} r="2.6" fill="#5B6673">
-            <title>{p.label} ({p.count}건) · {formatWon(p.price)}</title>
-          </circle>
+          <circle cx={x(p.time)} cy={y(p.price / 10000)} r="2.6" fill="#5B6673" stroke="transparent" strokeWidth="8"
+            {...hint({title: p.label, rows: [["월 중앙값", formatWon(p.price)], ["거래", p.count + "건"]]})}/>
         </g>)}</g>}
         {basePoint && <g className="draw-forecast">
         {forecastLine.map((p, i) => i > 0 && adjacentForecastMonths(forecastLine[i - 1].months, p.months) && <line key={"fl-" + p.time}
           x1={x(forecastLine[i - 1].time)} y1={y(forecastLine[i - 1].price / 10000)}
           x2={x(p.time)} y2={y(p.price / 10000)} stroke="#047857" strokeWidth="2.2" strokeDasharray="5 4"/>)}
         {basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
-          fill="#fff" stroke="#047857" strokeWidth="2">
-          <title>{`모델 기준가 (${basePoint.label}) · ${formatWon(basePoint.price)}`}</title>
-        </circle>}
+          fill="#fff" stroke="#047857" strokeWidth="2"
+          {...hint({title: basePoint.label, rows: [[BASE_LABEL, formatWon(basePoint.price)]]})}/>}
         {futurePoints.map(p => {
           const active = picked === p.months;
           const desc = `${p.horizon} (${p.label}) · ${formatWon(p.price)} · ${formatChange(p.returnPercent)}`;
@@ -515,15 +526,13 @@ const DepositTimeline = React.memo(function DepositTimeline({ rows, forecast: ra
             tabIndex={0} role="button" aria-label={caution ? `${desc} · ${caution}` : desc}
             onClick={() => setPicked(p.months)}
             onFocus={() => setPicked(p.months)}
-            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPicked(p.months); } }}>
-            <title>{caution ? `${desc}\n${caution}` : desc}</title>
-          </circle>;
+            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPicked(p.months); } }}
+            {...hint(forecastCard(p))}/>;
         })}
         </g>}
         {overlay && <line x1={x(overlayTime)} x2={right} y1={y(saleBase / 10000)} y2={y(dropPrice / 10000)}
-          stroke="#b3400e" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 5.5">
-          <title>{`내가 정한 하락 가정 · ${formatWon(saleBase)} → ${formatWon(dropPrice)}`}</title>
-        </line>}
+          stroke="#b3400e" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 5.5"
+          {...hint({title: "내가 정한 하락 가정", value: `${formatWon(saleBase)} → ${formatWon(dropPrice)}`})}/>}
         {endLabels.map(label => <g key={label.name} className="chart-end-label">
           <path d={`M${right + (funnel || !range ? 3 : 9)} ${label.at}L${right + 15} ${label.y}`} fill="none" stroke={label.color} strokeWidth="1.4"/>
           <text x={right + 18} y={label.y + 5}>{label.name} {label.price < 1000000 ? formatEok(label.price) : Math.round(label.price / 10000) + "억"}</text>
@@ -658,19 +667,22 @@ export function ComparisonChart({ columns, initialMode = "price", hideCaution = 
           return <g key={"h-" + p.time}>
             {prior && p.time - prior.time <= 3 && <line x1={x(prior.time)} y1={y(yVal(prior, i))}
               x2={x(p.time)} y2={cy} stroke={color} strokeWidth="1.6"/>}
-            <g><ComparisonPoint index={i} x={x(p.time)} y={cy} r={history.length > 60 ? 1.5 : 2.8} color={color}/>
-              <title>{`${shown[i].label} · ${p.label} · ${formatWon(p.price)}` +
-                (effectiveMode === "index" ? ` · ${yVal(p, i).toFixed(1)}` : "")}</title></g>
+            <g {...hint({title: shown[i].label, rows: [[p.label + " 월 중앙값", formatWon(p.price)],
+              ...(effectiveMode === "index" ? [["공통 시작월=100", yVal(p, i).toFixed(1)]] : [])]})}>
+              <circle cx={x(p.time)} cy={cy} r="6" fill="transparent"/>
+              <ComparisonPoint index={i} x={x(p.time)} y={cy} r={history.length > 60 ? 1.5 : 2.8} color={color}/></g>
           </g>;
         });
         const futureNodes = future.map((p, j) => <g key={"f-" + p.time}>
           {j > 0 && adjacentForecastMonths(future[j - 1].months, p.months) && <line
             x1={x(future[j - 1].time)} y1={y(yVal(future[j - 1], i))}
             x2={x(p.time)} y2={y(yVal(p, i))} stroke={color} strokeWidth="2" strokeDasharray="5 4"/>}
-          <g><ComparisonPoint index={i} x={x(p.time)} y={y(yVal(p, i))} r={p.isBase ? 2.8 : 3.6}
-            color={color} hollow={p.isBase}/>
-            <title>{`${shown[i].label} · ${p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · ${formatWon(p.price)}` +
-              (!p.isBase && oneYearCautionFor(p) ? `\n${ONE_YEAR_FORECAST_CAUTION}` : "")}</title></g>
+          <g {...hint({title: shown[i].label, rows: [[p.label + " " + (p.isBase ? BASE_LABEL : forecastLabel(p.months)), formatWon(p.price)],
+            ...(effectiveMode === "index" ? [["공통 시작월=100", yVal(p, i).toFixed(1)]] : [])],
+            note: p.isBase ? undefined : oneYearCautionFor(p) || undefined})}>
+            <circle cx={x(p.time)} cy={y(yVal(p, i))} r="7" fill="transparent"/>
+            <ComparisonPoint index={i} x={x(p.time)} y={y(yVal(p, i))} r={p.isBase ? 2.8 : 3.6}
+              color={color} hollow={p.isBase}/></g>
         </g>);
         return <g key={shown[i].label + i}>{history.length > 0 && <g className="draw-history">{historyNodes}</g>}
           {future.length > 0 && <g className="draw-forecast">{futureNodes}</g>}</g>;
