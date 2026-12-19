@@ -75,9 +75,14 @@ test("highlight pins use the loaded row of the highlighted area group and skip m
 // ---- A-1: pin basis line ----
 
 test("the small line of a price pin names the trade basis before the same pyeong label", () => {
-  assert.equal(pinPyeongLine({marker_price_manwon: 150000, last_pyeong: 33, area_group: 33}), "실거래 33평");
-  assert.equal(pinPyeongLine({last_pyeong: null, last_area: 84.32, representative_area: 84.43}), "실거래 전용26평");
-  assert.equal(pinPyeongLine({}), "실거래 평형 미상");
+  assert.equal(pinPyeongLine({marker_price_manwon: 150000, last_pyeong: 33, area_group: 33}), "실 33평");
+  assert.equal(pinPyeongLine({last_pyeong: null, last_area: 84.32, representative_area: 84.43}), "실 25평");
+  assert.equal(pinPyeongLine({}), "실 평형 미상");
+  const exclusive = {marker_price_manwon: 154000, last_pyeong: null, last_area: 68.78, representative_area: 69.74, area_group: 70};
+  const pin = describePin(plainPin("A", [exclusive]), null, null, {});
+  assert.ok(pin.lines.some(line => line[1] === "실 20평"));
+  assert.match(pin.title, /실거래 전용 20\.8평/);
+  assert.match(pin.ariaLabel, /전용 20\.8평/);
 });
 
 test("the readable forecast phrase uses the shared forecastLabel and the months actually shown", () => {

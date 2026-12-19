@@ -72,10 +72,10 @@ export function pinZIndex(pin, selectedId = null, hoveredId = null) {
   return PIN_Z_INDEX[pinLayer(pin, selectedId, hoveredId)];
 }
 
-// A-1: the small line of a price pin names the basis of its price, e.g. "실거래 33평".
-// A pin is narrow, so an exclusive-area size is rounded here ("실거래 전용25평"); its accessible name keeps the decimal.
-export const pinPyeongLine = group => "실거래 " + markerPyeongLabel(group)
-  .replace(/^전용 ([\d.]+)평$/, (_, size) => "전용" + Math.round(Number(size)) + "평");
+// A-1: the small line of a price pin names the basis of its price in as few letters as possible: "실 33평".
+// An exclusive-area size drops its "전용" and decimals here ("전용 20.8평" -> "실 20평"); the tooltip and the
+// accessible name keep the full label.
+export const pinPyeongLine = group => "실 " + markerPyeongLabel(group).replace("전용 ", "").replace(/(\d+)\.\d+/g, "$1");
 
 // Readable forecast phrase for the pin's accessible name, e.g. "6개월 예측 +1.23%".
 // The visible badge keeps its shorter wording (horizonLabel + arrow + formatChange).

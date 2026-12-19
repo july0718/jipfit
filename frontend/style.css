@@ -850,7 +850,7 @@ thead th { color:var(--muted); font-size:12px; }
 /* A-1: list basis labels and the pin's small basis line */
 .complex-list .home-price, .complex-list .home-meta { font-variant-numeric:tabular-nums; }
 .complex-list .home-price .home-price-label { margin-right:2px; color:var(--muted); font-size:12px; font-weight:600; line-height:1.4; white-space:nowrap; }
-.price-pin > small { max-width:100%; overflow:hidden; text-overflow:ellipsis; font-size:10.5px; letter-spacing:-.3px; }
+.price-pin > small { max-width:100%; overflow:hidden; text-overflow:ellipsis; font-size:11.5px; line-height:12px; letter-spacing:-.2px; }
 .price-pin.has-jeonse > small::before { content:none; }
 .coordinate-map .map-zoom, .coordinate-map > .map-status { z-index:200; }
 

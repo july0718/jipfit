@@ -93,7 +93,7 @@ export function describePin(pin, selectedId, hoveredId, {showBadges, horizon, di
   const caution = change != null && isOneYearHorizon(shownReturn.months) ? ONE_YEAR_FORECAST_CAUTION : null;
   const ariaLabel = pinAriaLabel({name: pin.name, group, forecast: forecastText, selected});
   return withJeonseBadge({className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
-    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), ariaLabel,
+    title: lines.map(([tag, text]) => tag === "small" ? "실거래 " + markerPyeongLabel(group) : text).join(" · ") + (caution ? `\n${caution}` : ""), ariaLabel,
     anchor: [39, change != null ? 74 : 58], compare: pinCompareSpec(pin)}, pin.jeonse);
 }
 
