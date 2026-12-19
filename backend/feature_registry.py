@@ -92,7 +92,7 @@ FEATURE_GROUPS = {
 EXPLAIN_FACTORS = (
     ("regional", "지역 시장 흐름",
      ("district_apt_index_change_3m", "district_apt_index_change_12m", *FEATURE_GROUPS["regime_age"])),
-    ("price", "단지 가격 흐름", ("log_current", "momentum6", "momentum12", "volatility", "months_since_trade")),
+    ("price", "단지 가격 수준·흐름", ("log_current", "momentum6", "momentum12", "volatility", "months_since_trade")),
     ("activity", "거래 활동",
      ("count6", "count12", *FEATURE_GROUPS["activity"], "act_seoul_n", "act_district_n", "act_dong_n",
       "act_dong_count3", "act_dong_count_yoy")),

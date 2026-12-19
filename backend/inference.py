@@ -69,11 +69,13 @@ def load_model():
 def load_explain_baseline(model, path=None):
     """The production model's explanation baseline row (plan X4), or None when its file is missing or was made for
     another model file: the forecasts are then served without an explanation."""
-    from explain import ExplanationUnavailable, read_baseline
+    from explain import ExplanationUnavailable, read_baseline, read_training_months
 
     try:
-        return read_baseline(path or EXPLAIN_BASELINE_PATH, model_fingerprint()["sha256"],
-                             list(getattr(model, "features", ())))
+        path = path or EXPLAIN_BASELINE_PATH
+        baseline = read_baseline(path, model_fingerprint()["sha256"], list(getattr(model, "features", ())))
+        model.training_months = read_training_months(path)
+        return baseline
     except ExplanationUnavailable as error:
         log.warning("Forecasts are served without explanations: %s", error)
         return None

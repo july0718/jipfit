@@ -130,7 +130,8 @@ function useTrades(complexId, areaGroup) {
 
 function Contribution({ factor }) {
   return <div className={factor.key === "correction" ? "model-correction" : undefined}>
-    <dt>{factor.label}</dt>
+    <dt>{factor.label}{(factor.evidence || []).map(fact =>
+      <small key={fact.label}>{fact.label} <b>{fact.value}</b> · 평상시 {fact.usual}</small>)}{factor.note && <small>{factor.note}</small>}</dt>
     <dd className={changeClass(factor.percent_points)}>{formatChange(factor.percent_points)}p</dd>
   </div>;
 }
@@ -141,12 +142,31 @@ function ForecastExplanation({ explanation, months }) {
   return <section className="forecast-explanation forecast-reasons drawer-section">
     <h4>왜 이렇게 예상했나요?</h4>
     <dl>
-      <div><dt>{horizonLabel(months)} 후 평상시 예측</dt><dd>{formatChange(horizon.reference_percent)}</dd></div>
+      {horizon.origin && <>
+        <div><dt>과거 평균에서 출발<small>서울 실거래 {horizonLabel(months)} 변화율 평균{horizon.origin.rows > 0 &&
+          ` · 학습 ${Math.round(horizon.origin.rows / 10000).toLocaleString("ko-KR")}만 건`}</small></dt>
+          <dd>{formatChange(horizon.origin.percent)}</dd></div>
+        <div><dt>평범한 조건 반영</dt><dd>{formatChange(horizon.origin.condition_points)}p</dd></div>
+      </>}
+      <div className={horizon.origin ? "forecast-subtotal" : undefined}>
+        <dt>평상시 예측<small>모든 단지에 같은 기준</small></dt><dd>{formatChange(horizon.reference_percent)}</dd></div>
       {horizon.factors.map(factor => <Contribution key={factor.key} factor={factor}/>)}
-      {horizon.correction && <Contribution factor={horizon.correction}/>}
+      {Math.abs(horizon.correction?.percent_points) >= 0.005 && <Contribution factor={horizon.correction}/>}
       <div className="forecast-result"><dt>예상 변화율</dt><dd>{formatChange(horizon.return_percent)}</dd></div>
     </dl>
-    {horizon.sentences.map((line, index) => <p key={index}>{line}</p>)}
+    {explanation.origin_help && <details className="forecast-origin">
+      <summary>평상시 예측은 어떻게 정하나요?</summary>
+      <p>{explanation.reference_help}</p>
+      <p>{explanation.origin_help}</p>
+      {explanation.usual?.length > 0 && <>
+        <strong>평범한 단지의 조건 (학습 자료의 중앙값)</strong>
+        <dl>{explanation.usual.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      </>}
+    </details>}
+    {horizon.sentences.length > 0 && <details className="forecast-origin">
+      <summary>문장으로 풀어 보기</summary>
+      {horizon.sentences.map((line, index) => <p key={index}>{line}</p>)}
+    </details>}
     {explanation.regime && <strong>지역 국면 · {explanation.regime}</strong>}
     {explanation.regime_sentence && <p>{explanation.regime_sentence}</p>}
     {explanation.note && <small>{explanation.note}</small>}

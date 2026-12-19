@@ -469,6 +469,10 @@ thead th { color:var(--muted); font-size:12px; }
 .forecast-reasons dd { margin:0; font-variant-numeric:tabular-nums; font-weight:600; }
 .forecast-reasons .model-correction { border-top:1px dashed var(--line); }
 .forecast-result { border-top:1px solid var(--line); font-weight:700; color:var(--accent); }
+.forecast-reasons dt small { display:block; margin-top:1px; color:var(--muted); font-size:12px; font-weight:400; }
+.forecast-reasons dt small b { color:var(--ink); font-weight:600; }
+.forecast-reasons .forecast-subtotal { margin-bottom:4px; border-bottom:1px solid var(--line); font-weight:700; }
+.forecast-origin { margin:0 0 4px; }
 .forecast-reasons p { margin:6px 0; }
 .forecast-reasons strong, .forecast-reasons small { display:block; margin-top:12px; }
 .forecast-explanation,.forecast-all-periods {margin-top:16px;font-size:13px;}
