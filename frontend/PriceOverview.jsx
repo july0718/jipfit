@@ -38,7 +38,7 @@ function Range24Summary({ range }) {
     <strong>{eok1(range.low_price_manwon)} ~ {eok1(range.high_price_manwon)}</strong>
     <small>예측 기준 대비 {signedPercent(range.low_return_percent)} ~ {signedPercent(range.high_return_percent)}</small>
     <p className="confidence-badge">{rangeCoverageLabel(range)}</p>
-    <p className="confidence-note">실측 포함률은 과거 검증 사례 {Number(range.validation_n).toLocaleString("ko-KR")}건 중 실제 가격이 제시한 범위에 들어온 비율이에요.
+    <p className="confidence-note">과거 검증 포함률은 사례 {Number(range.validation_n).toLocaleString("ko-KR")}건 중 실제 가격이 제시한 범위에 들어온 비율이에요.
       24개월 뒤에는 시장 변화로 불확실성이 커져 실제 거래 가격이 이 범위를 벗어날 수 있어요.</p>
   </div>;
 }

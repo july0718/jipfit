@@ -429,14 +429,15 @@ function App() {
     const pane = listPaneRef.current;
     const button = pane && [...pane.querySelectorAll(".complex-list .home[data-complex-id]")]
       .find(node => node.dataset.complexId === id);
-    if (!button) return;
+    // A closed mobile sheet hides the list (no layout), so keep the request until the list is visible again.
+    if (!button || !pane.clientHeight) return;
     pendingPinReveal.current = null;
     const paneRect = pane.getBoundingClientRect();
     const rowRect = (button.closest(".home-row") || button).getBoundingClientRect();
     const rowTop = pane.scrollTop + rowRect.top - paneRect.top;
     const centered = rowTop - Math.max(12, (pane.clientHeight - rowRect.height) / 2);
     pane.scrollTop = Math.max(0, Math.min(centered, pane.scrollHeight - pane.clientHeight));
-  }, [selection, shown, visibleList]);
+  }, [selection, shown, visibleList, panel.view, panel.open]);
   const findComplex = useCallback(async id => {
     const complex = groupComplexes(await load(districtOf(id))).find(c => c.complex_id === id);
     if (!complex) throw new Error("저장한 단지 또는 면적군을 찾을 수 없습니다.");
@@ -723,7 +724,7 @@ function App() {
         <div className="panel-head">
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
-          <div className={"panel-menu" + (panel.view === "list" ? " list-menu" : "")} role="group" aria-label="메뉴">
+          <div className={"panel-menu" + (panel.view !== "account" ? " list-menu" : "")} role="group" aria-label="메뉴">
             <button type="button" onClick={openFilters}>조건으로 찾기</button>
             <button type="button" onClick={openPerformance}>예측 성능</button>
           </div>

@@ -40,32 +40,26 @@ thead th { color:var(--muted); font-size:12px; }
 .side-panel.closed { position:absolute; top:0; bottom:0; left:0; transform:translateX(-101%); visibility:hidden; }
 .panel-inner { display:flex; flex-direction:column; flex:1; min-height:0; }
 .panel-head { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); }
-.brand { font-size:22px; font-weight:900; color:var(--accent); }
+
 .panel-title { flex:1; font-weight:700; }
-.sheet-toggle { display:none; padding:4px 8px; font-size:12px; }
+
 .panel-body { position:relative; flex:1; min-height:0; }
 /* Hidden views stay laid out, so each keeps its scroll position. */
 .panel-view { position:absolute; inset:0; overflow:auto; padding:12px 14px 28px; }
 .panel-view.inactive { visibility:hidden; }
 .map-area { position:relative; z-index:30; flex:1; min-width:0; min-height:0; }
-.map-overlay { position:absolute; top:12px; left:12px; right:12px; display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px; z-index:1000; pointer-events:none; }
-.map-overlay > * { pointer-events:auto; }
-.top-actions { display:flex; gap:8px; margin-left:auto; }
-.top-actions button, .panel-handle, .compare-bar { box-shadow:0 2px 8px #1b2f2833; font-weight:700; }
-.top-actions button { height:44px; border-radius:22px; padding:0 14px; }
-.top-actions button[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
-.panel-handle { position:absolute; left:0; top:50%; z-index:1000; border-radius:0 10px 10px 0; padding:12px 12px; display:none; }
+
 .panel-menu { display:none; }
-.compare-bar { position:absolute; left:50%; bottom:46px; transform:translateX(-50%); z-index:1000; border-radius:22px; padding:9px 20px; background:var(--accent); border-color:var(--accent); color:#fff; white-space:nowrap; }
+
 .toast { position:absolute; left:50%; bottom:98px; transform:translateX(-50%); z-index:1001; margin:0; width:max-content; max-width:92%; padding:8px 14px; border-radius:8px; background:#172f2be8; color:#fff; }
 
 /* Search bar */
 .search-bar { position:relative; flex:1 1 520px; max-width:660px; min-width:0; }
 .search-bar .bar { display:flex; align-items:center; height:44px; border:1px solid #8b9c95; border-radius:22px; background:var(--paper); box-shadow:0 3px 10px #1b2f2833; }
-.bar-region, .bar-filter { display:flex; align-items:center; gap:4px; height:100%; border:0; border-radius:22px; background:none; white-space:nowrap; padding:0 14px; }
+.bar-region { display:flex; align-items:center; gap:4px; height:100%; border:0; border-radius:22px; background:none; white-space:nowrap; padding:0 14px; }
 .bar-region { padding-left:16px; }
 .bar-region svg { fill:var(--accent); flex:none; }
-.bar-filter { border-left:1px solid var(--line); border-radius:0; font-weight:700; }
+
 .bar b.on { color:var(--accent); }
 .bar i { font-style:normal; color:var(--muted); font-size:11px; }
 .bar .narrow { display:none; }
@@ -92,9 +86,7 @@ thead th { color:var(--muted); font-size:12px; }
 .region-columns li button small { color:inherit; opacity:.75; }
 .region-columns li button:focus-visible { outline-offset:-3px; }
 .region-note { padding:10px 14px; color:var(--muted); }
-.filter-popup { width:440px; padding:14px 16px; top:92px; }
-.filter-popup section { margin-bottom:12px; }
-.filter-popup h3 { margin-bottom:4px; }
+
 .chip-line { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; }
 .chip-line > span { flex:1 0 100%; color:var(--muted); font-size:12px; }
 .chip { border-radius:16px; padding:3px 11px; font-size:13px; }
@@ -131,7 +123,9 @@ thead th { color:var(--muted); font-size:12px; }
 .jeonse-grades i { width:10px; height:10px; border-radius:50%; background:white; border:1px solid #83918c; }
 .jeonse-grades [data-grade="활발"] i { background:var(--accent); border-color:var(--accent); }
 .jeonse-grades [data-grade="보통"] i { background:#2563eb; border-color:#2563eb; }
-@media(max-height:520px) { .complex-list .list-head { position:static; } }
+@media(max-height:520px) {
+  .complex-list .list-head { position:static; }
+}
 .list-note { margin:12px 0; }
 .jeonse-progress { font-size:13px; font-variant-numeric:tabular-nums; word-break:keep-all; }
 .jeonse-progress span { display:inline-block; }
@@ -221,7 +215,7 @@ thead th { color:var(--muted); font-size:12px; }
 .detail-facilities summary { cursor:pointer; font-weight:700; font-size:13px; }
 .facility-details { display:grid; grid-template-columns:auto 1fr; gap:.3rem .8rem; margin:.6rem 0; font-size:13px; }
 .facility-details dd { margin:0; }
-.facility-toggle { display:flex; align-items:center; gap:6px; margin:8px 0; font-size:13px; }
+
 .detail-footnote { margin:0; font-size:12px; }
 
 /* Map */
@@ -258,7 +252,7 @@ thead th { color:var(--muted); font-size:12px; }
 .district-pin { width:76px; height:34px; border:1px solid var(--accent); border-radius:17px; background:#fff; color:var(--ink); }
 .district-pin.with-count { width:auto; min-width:104px; height:auto; padding:4px 10px; line-height:1.2; }
 .district-pin small { font-size:11px; color:var(--muted); }
-.badge-toggle { font-size:13px; cursor:pointer; }
+
 .coordinate-map .price-pin { position:absolute; transform:translate(-50%,calc(-100% - 6px)); }
 .coordinate-map .cluster-pin, .coordinate-map .district-pin { position:absolute; transform:translate(-50%,-50%); }
 .coordinate-map .price-pin.selected { z-index:2; }
@@ -289,8 +283,7 @@ thead th { color:var(--muted); font-size:12px; }
 .account-subtabs button { border-radius:8px 8px 0 0; border-bottom:2px solid var(--line); background:var(--soft); }
 .account-subtabs button.active { background:#fff; border-color:#bbcfc4; border-bottom:2px solid var(--accent); font-weight:700; color:var(--accent); }
 .account-find { width:100%; }
-.account-result-box { margin-top:12px; padding:12px 14px; background:var(--accent-soft); border:1px solid #bbcfc4; border-radius:9px; }
-.account-result-box p { margin:0 0 10px; color:var(--ink); }
+
 .account-hint { margin:4px 0 0; font-size:13px; }
 .account-hint.ok { color:#176448; }
 .account-hint.err { color:var(--warn); }
@@ -352,18 +345,16 @@ thead th { color:var(--muted); font-size:12px; }
   .side-panel { flex:0 0 52%; width:100%; border-right:0; border-top:1px solid var(--line); }
   .side-panel.closed { top:auto; right:0; height:52%; transform:translateY(101%); }
   .panel-head { padding:6px 12px; }
-  .panel-handle { display:block; left:50%; top:auto; bottom:0; transform:translateX(-50%); border-radius:10px 10px 0 0; padding:8px 18px; }
-  .panel-handle.with-tray { top:120px; bottom:auto; left:0; transform:none; border-radius:0 10px 10px 0; }
-  .compare-bar { bottom:52px; }
+
   .map-status { max-width:60%; }
   .search-bar { flex-basis:100%; max-width:none; }
   .bar .wide { display:none; }
   .bar .narrow { display:inline; }
   .bar-region { padding:0 8px 0 12px; }
-  .bar-filter { padding:0 8px; }
+
   .search-field { gap:6px; padding:0 4px 0 8px; }
   .search-kind { padding:2px 7px; }
-  .region-popup, .filter-popup { width:100%; }
+  .region-popup { width:100%; }
   .region-popup { height:min(420px,calc(100dvh - 90px)); }
 }
 
@@ -399,25 +390,9 @@ thead th { color:var(--muted); font-size:12px; }
 .primary-button {background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;padding:11px 20px;min-height:44px;}
 
 /* 조건으로 찾기: the former start-screen condition form, now opened from the top bar (and the ☰ menu on narrow screens). */
-.conditions-dialog { width:min(640px,94vw); max-width:94vw; max-height:88vh; max-height:88dvh; overflow:auto; padding:0; border:0; border-radius:14px; color:var(--ink); }
-.conditions-dialog::backdrop { background:rgb(10 28 24 / 48%); }
-.conditions-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:18px clamp(16px,3vw,26px); border-bottom:1px solid var(--line); }
-.conditions-heading .entry-kicker { margin:0 0 6px; }
-.conditions-heading h2 { font-size:22px; }
-.conditions-close { flex-shrink:0; min-height:40px; }
-.conditions-body { padding:16px clamp(16px,3vw,26px) 22px; }
-.conditions-body > p { margin-top:0; }
-.conditions-body .entry-fields { margin:12px 0 4px; }
-.list-home-actions {display:flex;gap:8px;padding:10px 10px 18px;}
-.list-home-actions button {flex:1;font-size:12px;min-height:38px;}
-.list-home-actions button[aria-pressed=true] {color:var(--accent);background:var(--accent-soft);border-color:var(--accent);}
+
 .compare-tray {position:absolute;left:12px;right:12px;bottom:16px;z-index:1000;background:var(--paper);padding:14px 18px;border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 16px #172f2b26;max-width:800px;margin:0 auto;}
-.compare-tray-heading,.compare-tray-actions {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
-.compare-tray-heading span {font-size:12px;color:var(--accent);margin-left:8px;}
-.compare-tray-heading > button {border:0;font-size:12px;}
-.compare-tray-items {display:flex;gap:7px;flex-wrap:wrap;margin:10px 0;}
-.compare-tray-items > span {display:flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;}
-.compare-tray-items button {border:0;padding:4px 8px;min-width:30px;}
+
 .compare-differences {display:flex;align-items:center;gap:8px;margin:16px 0;}
 .comparison-save {display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:22px;border-top:1px solid var(--line);padding-top:20px;}
 .comparison-save label {display:grid;gap:6px;flex:1;min-width:160px;}
@@ -462,14 +437,14 @@ thead th { color:var(--muted); font-size:12px; }
   .entry-choices strong {font-size:21px;}
   .entry-fields {grid-template-columns:1fr;}
   .compare-tray {padding:10px;bottom:8px;left:8px;right:8px;}
-  .compare-tray-items {max-height:96px;overflow:auto;}
-  .compare-tray-actions > button {flex:1;}
-  .compare-tray-actions small {display:none;}
+
   .panel-head .jipfit-brand small {display:none;}
   .panel-head .jipfit-brand img {width:30px;height:30px;}
   .panel-head .jipfit-brand {font-size:20px;gap:6px;}
 }
-@media(pointer:coarse) {.list-home-actions button,.forecast-periods button,.compare-tray-items button {min-height:44px;}}
+@media(pointer:coarse) {
+  .forecast-periods button {min-height:44px;}
+}
 .local-preview #root {display:flex;flex-direction:column;height:100dvh;}
 .local-preview .app {height:auto;flex:1;min-height:0;}
 .app-shell > .entry-page {min-height:0;flex:1;}
@@ -480,8 +455,7 @@ thead th { color:var(--muted); font-size:12px; }
 .session-welcome { display:flex; align-items:center; gap:3px; color:var(--muted); font-size:13px; }
 .session-welcome strong { display:inline-block; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); }
 .session-actions button { min-height:40px; white-space:nowrap; }
-.top-actions { flex-wrap:wrap; justify-content:flex-end; }
-.top-actions .session-welcome { min-height:44px; background:var(--paper); border-radius:22px; padding:0 12px; box-shadow:0 2px 8px #1b2f281a; }
+
 .entry-page > header .jipfit-brand { font-size:36px; gap:12px; letter-spacing:-1px; }
 .entry-page > header .jipfit-brand img { width:64px; height:64px; }
 .entry-page > header .jipfit-brand small { font-size:17px; letter-spacing:0; font-weight:600; }
@@ -490,7 +464,6 @@ thead th { color:var(--muted); font-size:12px; }
   .entry-page > header .jipfit-brand img { width:50px; height:50px; }
   .entry-page > header .jipfit-brand small { font-size:14px; }
   .entry-page > header .session-actions { flex:1 1 100%; justify-content:flex-start; }
-  .top-actions .session-welcome { display:none; }
 }
 
 /* My JipFit: aligned sections, compact cards and full-width memo editing. */
@@ -528,7 +501,9 @@ thead th { color:var(--muted); font-size:12px; }
 .note-editor textarea { width:100%; min-height:84px; resize:vertical; font-size:13px; line-height:1.7; padding:10px; }
 .note-editor > button { justify-self:end; min-height:36px; font-size:12px; padding:6px 12px; }
 .account-note-text { margin:8px 0 0; white-space:pre-wrap; font-size:13px; line-height:1.7; }
-@media(pointer:coarse) { .account-card-actions button,.note-editor > button,.account-session-buttons button,.account-memo-details summary { min-height:44px; } }
+@media(pointer:coarse) {
+  .account-card-actions button,.note-editor > button,.account-session-buttons button,.account-memo-details summary { min-height:44px; }
+}
 
 /* Make JipFit's current-to-future comparison visible before the detailed table. */
 .entry-value-strip { display:flex; gap:12px 24px; flex-wrap:wrap; margin:24px 0 6px; padding:16px 18px; border-radius:12px; background:var(--accent-soft); color:var(--ink); }
@@ -617,18 +592,12 @@ thead th { color:var(--muted); font-size:12px; }
 .rentals button, .rentals select { min-height:38px; }
 .rentals button[aria-pressed="true"] { background:var(--accent); color:white; border-color:var(--accent); }
 .rentals label { display:inline-flex; gap:8px; align-items:center; margin:4px 0; font-weight:600; }
-.rentals .rentals-notice { padding:8px 10px; border-left:3px solid var(--accent); background:var(--accent-soft); color:var(--ink); }
-.rentals-risk { margin-top:12px; padding:12px; background:var(--soft); border-radius:8px; }
-.rentals-risk h4 { margin:0; padding:0; border:0; }
-.rentals-risk h5 { margin:10px 0 4px; padding-top:10px; border-top:1px solid var(--line); font-size:14px; }
-.rentals-risk strong { font-size:15px; }
-.rentals-risk-badge { display:inline-block; margin:3px 0 3px 6px; padding:2px 6px; border-radius:6px; font-weight:700; background:#ffead7; color:#803514; }
-.rentals-risk-badge[data-neutral="true"] { background:var(--paper); color:var(--muted); }
+
 .rentals summary { cursor:pointer; color:var(--accent); font-weight:600; padding:10px 0; }
 .rentals ul { margin:0; padding:0; list-style:none; }
 .rentals li { padding:8px 0; border-bottom:1px solid var(--line); }
 .rentals li strong { display:block; margin-top:2px; }
-.rentals-badge { display:inline-block; margin-left:6px; padding:1px 6px; background:var(--soft); border-radius:6px; font-size:12px; }
+
 .rentals [role="alert"] { color:var(--warn); }
 
 .outlook-tabs { grid-template-columns:repeat(3,minmax(0,1fr)); }
@@ -637,9 +606,6 @@ thead th { color:var(--muted); font-size:12px; }
 .scenario-drawer { margin-top:12px; }
 .scenario-drawer summary { min-height:40px; padding:8px 0; color:var(--accent); font-weight:700; cursor:pointer; }
 .outlook-tabs button { padding-inline:3px; word-break:keep-all; }
-.personal-link { display:inline-flex; align-items:center; color:var(--accent); text-decoration:none; font-weight:700; }
-.panel-menu .personal-link { font-size:12px; padding:4px; }
-@media (max-width:959px) { .top-bar-actions .personal-link { display:none; } }
 
 .complex-detail [role="tabpanel"] { container-type: inline-size; display:grid; gap:12px; }
 .complex-detail [role="tabpanel"][hidden] { display:none; }
@@ -812,15 +778,7 @@ thead th { color:var(--muted); font-size:12px; }
 }
 
 /* 1단계: 상세 다이어트 · 전세 만기 결론 · 리스트 비교 · 빠른 필터 칩 */
-.forecast-hero { display:grid; gap:6px; padding:14px 16px; border-radius:12px; background:var(--accent-soft); }
-.forecast-hero .hero-label { font-size:12px; color:var(--muted); }
-.forecast-hero .hero-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 8px; margin:0; font-variant-numeric:tabular-nums; }
-.forecast-hero .hero-line > span { font-size:17px; font-weight:700; }
-.forecast-hero .hero-line i { font-style:normal; color:var(--muted); }
-.forecast-hero .hero-line strong { font-size:25px; color:var(--accent); }
-.forecast-hero .hero-line b { font-size:15px; }
-.forecast-hero .hero-range { margin:0; font-size:13px; }
-.forecast-hero .hero-base { font-size:11px; color:var(--muted); }
+
 .reference-note { margin:0; font-size:12px; color:var(--muted); word-break:keep-all; }
 .info-mark { border-bottom:1px dotted var(--muted); cursor:help; font-weight:700; }
 .forecast-drawer { font-size:13px; }
@@ -842,10 +800,12 @@ thead th { color:var(--muted); font-size:12px; }
 .home-side .compare-toggle[aria-pressed=true] { color:var(--accent); background:var(--accent-soft); border-color:var(--accent); }
 .home-side .favorite-toggle { padding:4px 0; font-size:15px; }
 .home-side .favorite-toggle[aria-pressed=true] { color:#c0392b; }
-@media(pointer:coarse) { .home-side button { min-height:44px; } }
+@media(pointer:coarse) {
+  .home-side button { min-height:44px; }
+}
 
 .tray-summary { margin:6px 0 8px; font-size:12px; }
-.tray-summary .tray-conclusion { margin:0 0 6px; font-weight:700; font-size:13px; word-break:keep-all; }
+
 .tray-summary table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
 .tray-summary th, .tray-summary td { padding:3px 6px; text-align:left; border-top:1px solid var(--line); }
 .tray-summary thead th { border-top:0; font-size:12px; }
@@ -855,9 +815,6 @@ thead th { color:var(--muted); font-size:12px; }
 .quick-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .quick-chips .chip { background:var(--paper); box-shadow:0 1px 4px #1b2f2826; }
 .quick-chips .chip[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
-.quick-popup { top:92px; width:340px; padding:12px 14px; }
-.quick-popup .filter-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-@media(max-width:650px) { .quick-popup { width:100%; } }
 
 .map-layers { position:absolute; top:12px; right:12px; z-index:1000; display:grid; gap:6px; justify-items:end; max-width:min(220px,60%); }
 .map-layers .layer-count { margin:0; padding:5px 11px; border-radius:14px; background:var(--accent); color:#fff; font-size:12px; font-weight:800; box-shadow:0 2px 8px #1b2f2833; }
@@ -866,14 +823,18 @@ thead th { color:var(--muted); font-size:12px; }
 .layer-toggle input { margin:0; width:15px; height:15px; accent-color:var(--accent); }
 .layer-toggle:has(input:disabled) { opacity:.55; cursor:not-allowed; }
 .layer-toggle:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
-@media(max-width:959px) { .map-layers { top:8px; right:8px; } .layer-toggle { min-height:40px; } }
+@media(max-width:959px) {
+  .map-layers { top:8px; right:8px; } .layer-toggle { min-height:40px; }
+}
 
 /* 2단계: 모드 토글 · 전세 만기 화면 */
 .mode-toggle { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
 .mode-toggle button { border:0; border-radius:0; min-height:36px; padding:4px 12px; font-size:13px; font-weight:700; background:var(--paper); }
 .mode-toggle button[aria-pressed=true] { background:var(--accent); color:#fff; }
 .mode-short { display:none; }
-@media(max-width:1279px) { .mode-long { display:none; } .mode-short { display:inline; } .mode-toggle button { padding:4px 9px; } }
+@media(max-width:1279px) {
+  .mode-long { display:none; } .mode-short { display:inline; } .mode-toggle button { padding:4px 9px; }
+}
 .mode-overlay { position:absolute; inset:0; z-index:2000; overflow:auto; background:var(--paper); }
 .jp-personal.embedded { padding-top:clamp(12px,3vw,28px); }
 /* 좁은 데스크톱(960~1279px): 검색줄을 둘째 줄로 내려 검색창과 칩이 한 줄에 놓이게 한다 */
@@ -896,8 +857,6 @@ thead th { color:var(--muted); font-size:12px; }
   .jipfit-brand small { display:none; }
   .mode-toggle button { min-height:34px; padding:3px 8px; font-size:12px; }
 }
-
-/* === UI-A 시작: 지도·목록·필터 === */
 
 /* A-1: list basis labels and the pin's small basis line */
 .complex-list .home-price, .complex-list .home-meta { font-variant-numeric:tabular-nums; }
@@ -1065,12 +1024,6 @@ thead th { color:var(--muted); font-size:12px; }
   .app[data-sheet="full"] .map-box > .map-status { bottom:calc(var(--sheet-bottom) + var(--sheet-height) + 8px); }
 }
 
-/* === UI-A 끝 === */
-/* 구역 사이 간격 1 — 지우지 않는다 */
-/* 구역 사이 간격 2 — 지우지 않는다 */
-/* 구역 사이 간격 3 — 지우지 않는다 */
-/* === UI-B 시작: 단지 상세 === */
-
 .complex-detail { padding-bottom:calc(16px + env(safe-area-inset-bottom, 0px)); }
 .complex-detail .detail-head { padding:8px 12px 6px; }
 .complex-detail .detail-top { justify-content:flex-start; gap:6px; min-width:0; margin-bottom:4px; }
@@ -1158,11 +1111,6 @@ thead th { color:var(--muted); font-size:12px; }
   .complex-detail .detail-actions button { min-height:44px; }
 }
 
-/* === UI-B 끝 === */
-/* 구역 사이 간격 1 — 지우지 않는다 */
-/* 구역 사이 간격 2 — 지우지 않는다 */
-/* 구역 사이 간격 3 — 지우지 않는다 */
-/* === UI-C 시작: 차트·비교 === */
 /* C-2: selected-month summary, series toggles, trade volume and chart labels */
 .chart-summary { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper); }
 .chart-summary-month { display:flex; align-items:baseline; gap:8px; color:var(--muted); font-size:12px; }
@@ -1205,5 +1153,3 @@ thead th { color:var(--muted); font-size:12px; }
 @media(pointer:coarse) {
   .chart-toggle { min-height:44px; }
 }
-
-/* === UI-C 끝 === */

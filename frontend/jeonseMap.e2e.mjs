@@ -286,7 +286,7 @@ async function verify(page, report) {
   const price = value => (value / 10000).toFixed(1) + "억";
   assert.equal(await card.locator("strong").innerText(),
     price(range.low_price_manwon) + " ~ " + price(range.high_price_manwon));
-  await card.getByText("실측 포함률 약 " + Math.round(range.coverage_pct) + "%").waitFor();
+  await card.getByText("과거 검증 포함률 약 " + Math.round(range.coverage_pct) + "%").waitFor();
   await page.getByRole("img", {name: /24개월 후 매매가 범위/}).waitFor();
   await overflowCheck(detailPane);
   await card.scrollIntoViewIfNeeded();
