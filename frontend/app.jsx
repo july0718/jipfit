@@ -780,7 +780,8 @@ function App() {
               <button type="button" onClick={() => setConditionScope(null)}>지도 범위로 보기</button></p>}
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
             <AppliedFilters filters={filters} setFilters={setFilters}/>
-            <DistrictSummary district={summaryDistrict} districts={districts} narrow={narrow}/>
+            <DistrictSummary district={summaryDistrict} districts={districts} narrow={narrow}
+              active={!entryScreen && (panel.open || !narrow)}/>
             {showBadges && !filters.onlyReady && <p className="list-note" role="status">
               변화율 표시 중 · 예측 가능한 단지만 보여요</p>}
             <ComplexList dongName={dongLock?.dong} items={visibleList} shown={shown} onMore={() => setShown(n => n + LIST_STEP)}

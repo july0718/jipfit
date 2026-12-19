@@ -253,11 +253,11 @@ thead th { color:var(--muted); font-size:12px; }
 .cluster-pin, .cluster-pin *, .district-pin, .district-pin *, .facility-marker { user-select:none; -webkit-user-select:none; }
 .district-pin { display:grid; place-items:center; width:76px; height:34px; padding:0; border:1.2px solid var(--accent); border-radius:12px; background:var(--paper); color:var(--accent); box-shadow:var(--shadow); white-space:nowrap; cursor:pointer; }
 .district-pin:hover { border-width:2px; background:var(--accent-soft); }
-/* I: a cluster is a pale green circle, opaque enough to hide the map's own labels behind its number; the pressable box is at least 44px */
+/* I: a cluster is a translucent green circle, so the map stays visible; a pale outline keeps its number readable; the pressable box is at least 44px */
 .cluster-circle { position:relative; display:grid; place-items:center; padding:0; border:0; border-radius:50%; background:transparent; box-shadow:none; color:var(--ink); font-size:14px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-.cluster-circle::before { content:""; position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); border-radius:50%; background:rgb(161 203 188 / .92); transform:translate(-50%,-50%); pointer-events:none; }
-.cluster-circle.hovered::before, .cluster-circle:hover::before { background:rgb(112 176 155 / .96); }
-.cluster-circle b { position:relative; font-size:inherit; font-weight:700; }
+.cluster-circle::before { content:""; position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); border-radius:50%; background:rgb(4 120 87 / .35); transform:translate(-50%,-50%); pointer-events:none; }
+.cluster-circle.hovered::before, .cluster-circle:hover::before { background:rgb(4 120 87 / .55); }
+.cluster-circle b { position:relative; font-size:inherit; font-weight:800; text-shadow:0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff, 0 0 5px #fff; }
 .cluster-circle.big { font-size:16px; }
 .district-pin b { color:var(--accent); }
 .district-pin.with-count { width:auto; min-width:104px; height:auto; padding:4px 10px; line-height:1.2; }
@@ -568,7 +568,11 @@ thead th { color:var(--muted); font-size:12px; }
 .district-row-name small.positive { color:var(--up); } .district-row-name small.negative { color:var(--down); }
 .district-row-value { display:flex; align-items:center; gap:6px; }
 .district-row-value strong { font-size:18px; line-height:1.2; font-weight:700; font-variant-numeric:tabular-nums; }
-.district-rank { padding:1px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-size:12px; font-weight:700; }
+.district-rank, .district-rank-space { box-sizing:border-box; min-width:40px; text-align:center; }
+.district-rank { visibility:hidden; padding:1px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-size:12px; font-weight:700; }
+.district-rank.shown { visibility:visible; animation:district-rank-in .28s cubic-bezier(.2,1.6,.4,1); }
+@keyframes district-rank-in { from { opacity:0; transform:scale(.5); } to { opacity:1; transform:none; } }
+@media(prefers-reduced-motion:reduce) { .district-rank.shown { animation:none; } }
 .district-bar { position:relative; grid-column:1 / -1; height:14px; margin:0 7px; }
 .district-bar::before { content:""; position:absolute; left:0; right:0; top:4px; height:6px; border-radius:3px; background:var(--line-strong); }
 .district-bar-median { position:absolute; top:1px; width:2px; height:12px; margin-left:-1px; background:var(--muted); }

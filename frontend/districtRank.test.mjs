@@ -103,6 +103,22 @@ test("expanded card shows head, rows, rank badge, range and the basis text", () 
   assert.doesNotMatch(html, /추천|강세|좋음|전망/);
 });
 
+test("the 1-year forecast average has the same bar but never a rank", () => {
+  const withForecast = seoul.map((item, i) => ({...item, summary: {...item.summary, forecast_return_12m: [8.41, 12.6, 11][i]}}));
+  const html = render({district: withForecast[0], districts: withForecast, narrow: false});
+  const row = html.split('<div class="district-row">').at(-1).split("<details")[0];
+  assert.match(row, /1년 예측/);
+  assert.match(row, /단지 예측 평균/);
+  assert.match(row, /\+8\.41%/);
+  assert.match(row, /class="district-bar"/);
+  assert.match(row, /\+12\.60%/);
+  assert.doesNotMatch(row, /\d위/);
+  assert.match(html, /순위를 붙이지 않았습니다/);
+  assert.match(html, /방향을 가늠하는 참고로만 보세요/);
+  assert.equal((html.match(/class="district-bar"/g)).length, 4);
+  assert.doesNotMatch(render({district: seoul[0], districts: seoul}), /1년 예측/, "an older API has no such row");
+});
+
 test("narrow card starts as one line with aria-expanded false", () => {
   const html = render({district: seoul[0], districts: seoul, narrow: true});
   assert.match(html, /동대문구 · 매매 1년 \+14\.59% · 서울 1위/);

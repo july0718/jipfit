@@ -154,8 +154,8 @@ test("the circle rules exist in style.css: translucent green, no border or shado
   const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
   for (const name of ["cluster-circle", "cluster-circle.big", "cluster-circle.hovered", "cluster-circle::before"])
     assert.ok(css.includes("." + name), "." + name + " has a rule");
-  assert.match(css, /\.cluster-circle::before \{[^}]*rgb\(161 203 188 \/ \.92\)/);
-  assert.match(css, /\.cluster-circle\.hovered::before[^{]*\{[^}]*rgb\(112 176 155 \/ \.96\)/);
+  assert.match(css, /\.cluster-circle::before \{[^}]*rgb\(4 120 87 \/ \.35\)/);
+  assert.match(css, /\.cluster-circle\.hovered::before[^{]*\{[^}]*rgb\(4 120 87 \/ \.55\)/);
   assert.match(css, /\.cluster-circle \{[^}]*border:0;[^}]*box-shadow:none;[^}]*color:var\(--ink\);[^}]*font-size:14px;[^}]*font-weight:700;[^}]*tabular-nums/);
   assert.match(css, /\.app-shell, \.app-shell button, \.app-shell svg \{ user-select:none;/, "dragging never selects the screen's text");
   assert.match(css, /\.cluster-circle\.big \{ font-size:16px; \}/);
