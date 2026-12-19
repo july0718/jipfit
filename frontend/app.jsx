@@ -20,6 +20,7 @@ import SearchBar from "./SearchBar";
 import { Brand, Entry, AccountActions, CompareTray, preferenceFilters } from "./Experience";
 import FilterPanel, { FilterBar } from "./FilterPanel";
 import MapLayers from "./MapLayers";
+import SideRail, { railCurrent } from "./SideRail";
 import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
@@ -42,6 +43,9 @@ const REFRESH_MS = 5 * 60 * 1000;
 const REGION_HOLD = 0.003;
 const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "내 집핏", filter: "조건으로 찾기"};
 const NARROW_MEDIA = "(max-width: 959px)";
+const ROOMY_MEDIA = "(min-width: 1280px)";
+const isRoomyNow = () => typeof window !== "undefined" && typeof window.matchMedia === "function" &&
+  window.matchMedia(ROOMY_MEDIA).matches;
 const isNarrowNow = () => typeof window !== "undefined" && typeof window.matchMedia === "function" &&
   window.matchMedia(NARROW_MEDIA).matches;
 
@@ -137,6 +141,9 @@ function App() {
   const [pinned, setPinned] = useState(initialGu || "광진구");
   const [selection, setSelection] = useState(null);
   const [narrow, setNarrow] = useState(isNarrowNow);
+  const [roomy, setRoomy] = useState(isRoomyNow);
+  // 왼쪽 메뉴: 960px 이상은 접힘(72px) ↔ 펼침(168px), 미만은 서랍. 펼침 여부는 저장하지 않는다.
+  const [railOpen, setRailOpen] = useState(false);
   const [panel, setPanel] = useState(() => ({view: "list", open: !isNarrowNow()}));
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState("count");
@@ -190,10 +197,17 @@ function App() {
     const query = window.matchMedia(NARROW_MEDIA);
     const onWidthChange = event => {
       setNarrow(event.matches);
+      setRailOpen(false);
       setPanel(previous => ({...previous, open: !event.matches}));
     };
+    const roomyQuery = window.matchMedia(ROOMY_MEDIA);
+    const onRoomyChange = event => { setRoomy(event.matches); setRailOpen(false); };
     query.addEventListener?.("change", onWidthChange);
-    return () => query.removeEventListener?.("change", onWidthChange);
+    roomyQuery.addEventListener?.("change", onRoomyChange);
+    return () => {
+      query.removeEventListener?.("change", onWidthChange);
+      roomyQuery.removeEventListener?.("change", onRoomyChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -510,6 +524,18 @@ function App() {
   const closeFilters = useCallback(() => {
     setPanel(previous => ({...previous, view: "list", open: true}));
   }, []);
+  const closeRail = useCallback(() => setRailOpen(false), []);
+  // 메뉴 항목. 겹쳐 뜨는 메뉴(960~1279px, 서랍)는 항목을 고르면 접힌다.
+  const railSelect = key => {
+    if (narrow || !roomy) setRailOpen(false);
+    if (key === "performance") { if (!performanceOpen) openPerformance(); return; }
+    setMode(key === "renewal" ? "renewal" : "sale");
+    if (key === "filters") openFilters();
+    else if (key === "home") {
+      if (selection) closeDetail();
+      else showView("list");
+    }
+  };
   const focusSearch = useCallback(() => {
     setSearchOpen(true);
     requestAnimationFrame(() => searchRef.current?.focusSearch());
@@ -678,25 +704,17 @@ function App() {
       onAccount={() => {leaveEntry(); showView("account");}}/>}
     <header className="top-bar" hidden={entryScreen}>
       <div className="top-bar-start">
-        <button type="button" className="menu-button" aria-label={narrow ? (panel.open ? "하단 시트 요약으로 접기" : "하단 시트 전체 펼치기")
-          : (panel.open ? "목록 패널 접기" : "목록 패널 펼치기")}
-          aria-expanded={panel.open} aria-controls="side-panel"
-          onClick={() => setPanel(p => ({...p, open: !p.open}))}>☰</button>
+        <button type="button" className="menu-button" aria-label={railOpen ? "메뉴 접기" : "메뉴 펼치기"}
+          aria-expanded={railOpen} aria-controls="side-rail"
+          onClick={() => setRailOpen(open => !open)}>☰</button>
         <Brand onClick={returnToEntry}/>
       </div>
       <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
         {!entryScreen && <SearchBar ref={searchRef} districts={districts} region={region} complexesOf={complexesOf} load={load}
           onPickDistrict={pickDistrict} onPickDong={pickDong}
-          onPickComplex={complex => goTo(complex.complex_id)}/>}
+          onPickComplex={complex => { setMode("sale"); goTo(complex.complex_id); }}/>}
       </div>
       <div className="top-bar-actions">
-        <div className="mode-toggle" role="group" aria-label="화면 모드">
-          {[["sale", "매매·예측", "매매"], ["renewal", "전세 만기 진단", "전세 만기"]].map(([value, label, short]) =>
-            <button type="button" key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>
-              <span className="mode-long">{label}</span><span className="mode-short">{short}</span></button>)}
-        </div>
-        <button type="button" className="top-bar-button" onClick={openFilters}>조건으로 찾기</button>
-        <button type="button" className="top-bar-button" onClick={openPerformance}>예측 성능</button>
         <div className="top-account"><AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
           active={panel.open && panel.view === "account"}/></div>
         <button type="button" className="top-icon search-toggle" aria-label={searchOpen ? "검색 접기" : "검색 펼치기"}
@@ -711,7 +729,9 @@ function App() {
         </button>
       </div>
     </header>
-    <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={compared.length > 0 ? "true" : "false"}>
+    <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={compared.length > 0 ? "true" : "false"} data-rail={railOpen ? "open" : "closed"}>
+    <SideRail expanded={railOpen} overlay={narrow || !roomy} current={railCurrent({mode, performanceOpen, view: panel.view})}
+      onSelect={railSelect} onClose={closeRail}/>
     {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
     <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.view === "filter" ? " filter-view" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <button type="button" className="sheet-handle" aria-label={panel.open ? "하단 시트 요약으로 접기" : "하단 시트 전체 펼치기"}
@@ -724,12 +744,8 @@ function App() {
         <div className="panel-head">
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
-          <div className={"panel-menu" + (panel.view !== "account" ? " list-menu" : "")} role="group" aria-label="메뉴">
-            <button type="button" onClick={openFilters}>조건으로 찾기</button>
-            <button type="button" onClick={openPerformance}>예측 성능</button>
-          </div>
-          <button type="button" className="panel-collapse" aria-label="패널 접기"
-            onClick={() => setPanel(p => ({...p, open: false}))}>접기</button>
+          <button type="button" className="panel-close" aria-label="패널 닫기"
+            onClick={() => setPanel(p => ({...p, open: false}))}><span aria-hidden="true">×</span></button>
         </div>
         <div className="panel-body">
           <div ref={listPaneRef} className={paneClass("list")}>

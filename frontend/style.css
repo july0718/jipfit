@@ -29,7 +29,6 @@ thead th { color:var(--muted); font-size:12px; }
 .top-bar-search { flex:1 1 auto; min-width:0; display:flex; justify-content:center; }
 .top-bar-search .search-bar { width:100%; max-width:660px; }
 .top-bar-actions { flex:none; display:flex; align-items:center; gap:8px; }
-.top-bar-button { height:40px; border-radius:20px; padding:0 14px; font-weight:700; white-space:nowrap; }
 .top-account .session-actions { flex-wrap:nowrap; }
 .top-icon { display:none; place-items:center; width:40px; height:40px; padding:0; border:0; border-radius:50%; background:transparent; }
 .top-icon svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
@@ -48,8 +47,6 @@ thead th { color:var(--muted); font-size:12px; }
 .panel-view { position:absolute; inset:0; overflow:auto; padding:12px 14px 28px; }
 .panel-view.inactive { visibility:hidden; }
 .map-area { position:relative; z-index:30; flex:1; min-width:0; min-height:0; }
-
-.panel-menu { display:none; }
 
 .toast { position:absolute; left:50%; bottom:98px; transform:translateX(-50%); z-index:1001; margin:0; width:max-content; max-width:92%; padding:8px 14px; border-radius:8px; background:#172f2be8; color:#fff; }
 
@@ -333,14 +330,12 @@ thead th { color:var(--muted); font-size:12px; }
 @media (max-width:959px) {
   .top-bar { flex-wrap:wrap; height:auto; min-height:56px; padding:0 10px; row-gap:0; }
   .top-bar-start { flex:1 1 auto; }
-  .top-bar-button, .top-account { display:none; }
+  .top-account { display:none; }
   .top-icon { display:grid; }
   .top-bar-search { display:none; order:3; flex:1 0 100%; padding:0 0 8px; }
   .top-bar-search.open { display:flex; }
   .top-bar-search .search-bar { max-width:none; }
   .panel-head { flex-wrap:wrap; row-gap:6px; }
-  .panel-menu { display:flex; gap:6px; flex:1 0 100%; order:5; }
-  .panel-menu button { font-size:12px; padding:4px 8px; }
   .app { flex-direction:column-reverse; }
   .side-panel { flex:0 0 52%; width:100%; border-right:0; border-top:1px solid var(--line); }
   .side-panel.closed { top:auto; right:0; height:52%; transform:translateY(101%); }
@@ -828,14 +823,7 @@ thead th { color:var(--muted); font-size:12px; }
 }
 
 /* 2단계: 모드 토글 · 전세 만기 화면 */
-.mode-toggle { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-.mode-toggle button { border:0; border-radius:0; min-height:36px; padding:4px 12px; font-size:13px; font-weight:700; background:var(--paper); }
-.mode-toggle button[aria-pressed=true] { background:var(--accent); color:#fff; }
-.mode-short { display:none; }
-@media(max-width:1279px) {
-  .mode-long { display:none; } .mode-short { display:inline; } .mode-toggle button { padding:4px 9px; }
-}
-.mode-overlay { position:absolute; inset:0; z-index:2000; overflow:auto; background:var(--paper); }
+.mode-overlay { position:absolute; inset:0 0 0 var(--rail-w,0px); z-index:2000; overflow:auto; background:var(--paper); }
 .jp-personal.embedded { padding-top:clamp(12px,3vw,28px); }
 /* 좁은 데스크톱(960~1279px): 검색줄을 둘째 줄로 내려 검색창과 칩이 한 줄에 놓이게 한다 */
 @media (min-width:960px) and (max-width:1279px) {
@@ -855,7 +843,6 @@ thead th { color:var(--muted); font-size:12px; }
   .top-bar-start { flex:0 0 auto; }
   .top-bar-actions { margin-left:auto; gap:4px; }
   .jipfit-brand small { display:none; }
-  .mode-toggle button { min-height:34px; padding:3px 8px; font-size:12px; }
 }
 
 /* A-1: list basis labels and the pin's small basis line */
@@ -933,24 +920,19 @@ thead th { color:var(--muted); font-size:12px; }
   .side-panel.filter-view .panel-head, .side-panel.filter-view .sheet-handle, .side-panel.filter-view .sheet-summary { display:none; }
 }
 
-/* A-4: one fixed 56px top bar on desktop; narrow desktops move secondary actions to the list menu */
+/* A-4: one fixed top bar on desktop (48px since F) */
 @media (min-width:960px) {
-  .top-bar { height:56px; min-height:56px; padding-top:0; padding-bottom:0; flex-wrap:nowrap; gap:10px; }
+  .top-bar { height:48px; min-height:48px; padding-top:0; padding-bottom:0; flex-wrap:nowrap; gap:10px; }
   .top-bar-start { flex:0 0 auto; }
   .top-bar-search { order:0; flex:1 1 0; min-width:0; padding:0; justify-content:center; }
   .top-bar-search .search-bar { display:block; width:100%; max-width:660px; min-width:0; }
-  .panel-menu { display:none; }
 }
 @media (min-width:960px) and (max-width:1279px) {
   .top-bar { gap:8px; padding-inline:12px; }
   .top-bar-actions { gap:6px; }
-  .top-bar-actions > .top-bar-button { display:none; }
-  .top-bar .mode-toggle button { padding:4px 8px; }
   .top-bar-search .search-bar { max-width:none; }
   .bar-region { padding:0 10px; }
   .search-field { gap:6px; padding:0 4px 0 8px; }
-  .panel-menu.list-menu { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-  .panel-menu.list-menu button { min-height:32px; padding:4px 8px; font-size:12px; white-space:nowrap; }
 }
 
 /* A-6: the compare tray is one 64px row; its chips scroll before its fixed actions do */
@@ -1173,7 +1155,6 @@ thead th { color:var(--muted); font-size:12px; }
 
 /* E-5: the full mobile sheet reaches the top bar; tray, map tools and the detail menu row step aside */
 @media (max-width:959px) {
-  .side-panel.detail .panel-menu { display:none; }
   .app[data-sheet="full"] { --sheet-bottom:0px; }
   .app[data-sheet="full"] .side-panel:not(.closed) { top:8px; bottom:0; height:auto; }
   .app[data-sheet="full"] .compare-tray,
@@ -1184,3 +1165,39 @@ thead th { color:var(--muted); font-size:12px; }
 
 /* E-1: the number inside each end badge stays white (the chart text colour would hide it) */
 .price-chart .comparison-end-number text, .comparison-end-number text { fill:#fff; font-size:10px; font-weight:700; }
+
+/* F: left rail, 48px top bar, panel close button, drawer below 960px */
+.app { --rail-w:0px; }
+.side-rail { position:relative; flex:0 0 var(--rail-w); width:var(--rail-w); z-index:2100; }
+.side-rail-list { margin:0; padding:8px 0; list-style:none; display:grid; align-content:start; gap:2px; background:var(--paper); }
+.rail-item { display:flex; width:100%; min-height:44px; align-items:center; gap:12px; padding:0 18px; border:0; border-radius:0; background:transparent; color:var(--ink); font-size:14px; font-weight:700; text-align:left; white-space:nowrap; }
+.rail-item svg { flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.rail-item:hover { background:var(--accent-soft); }
+.rail-item[aria-current=page] { background:var(--accent-soft); color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
+.rail-backdrop { display:none; }
+@media (min-width:960px) {
+  .app { --rail-w:72px; }
+  .top-bar { gap:10px; }
+  .menu-button { width:36px; height:36px; }
+  .search-bar .bar { height:40px; }
+  .session-actions button { min-height:36px; }
+  .side-rail { transition:flex-basis .2s ease, width .2s ease; border-right:1px solid var(--line); background:var(--paper); }
+  .side-rail-list { position:absolute; top:0; bottom:0; left:0; width:100%; overflow:hidden; border-right:1px solid var(--line); }
+  .rail-item { flex-direction:column; justify-content:center; gap:3px; height:64px; padding:0 4px; font-size:11px; text-align:center; white-space:normal; word-break:keep-all; line-height:1.2; }
+  .side-rail.expanded .rail-item { flex-direction:row; justify-content:flex-start; gap:12px; height:48px; padding:0 18px; font-size:14px; text-align:left; white-space:nowrap; }
+  .panel-close { width:32px; height:32px; padding:0; font-size:20px; line-height:1; }
+}
+@media (min-width:1280px) {
+  .app[data-rail="open"] { --rail-w:168px; }
+}
+@media (min-width:960px) and (max-width:1279px) {
+  .side-rail.expanded .side-rail-list { width:168px; box-shadow:4px 0 16px #172f2b33; }
+}
+@media (max-width:959px) {
+  .panel-close { display:none; }
+  .side-rail { position:fixed; top:0; bottom:0; left:0; width:min(280px,82vw); flex:none; z-index:2200; transform:translateX(-101%); visibility:hidden; transition:transform .2s ease, visibility 0s .2s; background:var(--paper); box-shadow:6px 0 24px #172f2b40; }
+  .side-rail.expanded { transform:none; visibility:visible; transition-delay:0s; }
+  .side-rail-list { padding-top:16px; }
+  .rail-item { min-height:48px; font-size:15px; }
+  .rail-backdrop { display:block; position:fixed; inset:0; z-index:2150; background:#172f2b66; }
+}

@@ -114,8 +114,10 @@ test("the filter stays inside the panel and becomes full-screen below 960px", ()
   const app = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
   assert.match(app, /panel\.view === "filter" \? " filter-view"/);
   assert.match(css, /@media \(max-width:959px\) \{[\s\S]*?\.app \.side-panel\.filter-view \{[^}]*position:fixed;[^}]*inset:0;[^}]*height:100dvh/s);
-  assert.match(css, /@media \(min-width:960px\) \{[\s\S]*?\.top-bar \{[^}]*height:56px;[^}]*min-height:56px/s);
-  assert.match(css, /@media \(min-width:960px\) and \(max-width:1279px\) \{[\s\S]*?\.top-bar-actions > \.top-bar-button \{ display:none; \}[\s\S]*?\.panel-menu\.list-menu \{ display:flex;/s);
+  assert.match(css, /@media \(min-width:960px\) \{[\s\S]*?\.top-bar \{[^}]*height:48px;[^}]*min-height:48px/s);
+  // F-2: the menu entries left the top bar and the panel head; the left rail carries them.
+  assert.doesNotMatch(css, /\.top-bar-button|\.panel-menu|\.mode-toggle/);
+  assert.doesNotMatch(app, /className="top-bar-button"|className="panel-menu|className="mode-toggle"/);
 });
 
 test("the compare tray is one numbered line and no longer loads or prints a comparison table", () => {
