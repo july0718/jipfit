@@ -33,7 +33,7 @@ test("24-month sale card joins the one-year forecast to the interval even below 
   assert.match(card, /aria-pressed="true">24개월/);
   assert.match(card, /12\.3억 ~ 17\.4억/);
   assert.match(card, /-10\.0% ~ \+20\.0%/);
-  assert.match(card, /참고용 · 실측 포함률 약 64%/);
+  assert.match(card, /과거 검증 포함률 약 64%/);
   assert.match(card, /1,500건/);
   assert.doesNotMatch(card, /W2|80%|forecast-reasons|forecast-table|후 예상 가격/);
   const shortCard = render(ForecastCard, {home: {}, data: {...data, explanation: null}, months: 12});

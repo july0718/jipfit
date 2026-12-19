@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { median, tradeSummary } from "./tradeSummary.mjs";
+import { median, tradeExtremes, tradeSummary } from "./tradeSummary.mjs";
 
 const TODAY = new Date(Date.UTC(2026, 11, 3)); // 2026-12-03
 const trade = (contract_date, price_manwon, extra = {}) => ({contract_date, price_manwon, ...extra});
@@ -99,4 +99,94 @@ test("month shifts clamp to the end of shorter months", () => {
   const may31 = new Date(Date.UTC(2026, 4, 31));
   // 3 months before 05-31 is 02-28 (clamped), not 03-03
   assert.equal(tradeSummary(many("2026-02-28", 100000, 3), may31).recentMedian, 100000);
+});
+
+// B-4: single-trade extremes for the selected period (not monthly medians).
+test("tradeExtremes finds the single highest and lowest valid trades", () => {
+  const rows = [
+    trade("2026-11-01", 100000),
+    trade("2026-11-20", 120000),
+    trade("2026-11-25", 95000),
+    trade("2026-11-26", 200000, {is_cancelled: true}),
+    trade("2026-11-27", 90000, {is_cancelled: true}),
+    trade("2026-11-28", 0),
+    trade("2026-11-29", null)
+  ];
+  assert.deepEqual(tradeExtremes(rows), {
+    high: {price: 120000, date: "2026-11-20", index: 1},
+    low: {price: 95000, date: "2026-11-25", index: 2}
+  });
+});
+
+test("tradeExtremes marks a repeated price only on its most recent trade", () => {
+  const rows = [
+    trade("2026-09-01", 120000),  // old high
+    trade("2026-11-20", 120000),  // latest high
+    trade("2026-10-05", 120000),  // middle high
+    trade("2026-08-01", 90000),   // old low
+    trade("2026-11-01", 95000),
+    trade("2026-11-10", 90000)    // latest low
+  ];
+  const extremes = tradeExtremes(rows);
+  assert.deepEqual(extremes.high, {price: 120000, date: "2026-11-20", index: 1});
+  assert.deepEqual(extremes.low, {price: 90000, date: "2026-11-10", index: 5});
+  assert.notEqual(extremes.high.index, extremes.low.index);
+});
+
+test("tradeExtremes breaks a same-date price tie by row order (the API lists newer trades first)", () => {
+  const rows = [
+    trade("2026-11-20", 120000),  // same day and price, newer trade id comes first
+    trade("2026-11-19", 95000),
+    trade("2026-11-20", 120000)
+  ];
+  const extremes = tradeExtremes(rows);
+  assert.equal(extremes.high.index, 0);
+  assert.equal(extremes.low.index, 1);
+});
+
+test("tradeExtremes is null with fewer than two valid trades", () => {
+  assert.equal(tradeExtremes([]), null);
+  assert.equal(tradeExtremes(null), null);
+  assert.equal(tradeExtremes([trade("2026-11-20", 120000)]), null);
+  // cancelled and non-positive rows cannot stand in for the missing second trade
+  assert.equal(tradeExtremes([
+    trade("2026-11-20", 120000),
+    trade("2026-11-19", 95000, {is_cancelled: true}),
+    trade("2026-11-18", 0),
+    trade("2026-11-17", null)
+  ]), null);
+});
+
+test("tradeExtremes is null when the highest and lowest single prices are equal", () => {
+  assert.equal(tradeExtremes([trade("2026-11-20", 100000), trade("2026-11-10", 100000)]), null);
+  // a cancelled higher trade does not split the tie
+  assert.equal(tradeExtremes([
+    trade("2026-11-20", 100000), trade("2026-11-10", 100000),
+    trade("2026-11-21", 120000, {is_cancelled: true})
+  ]), null);
+});
+
+test("tradeExtremes has no time window of its own; it uses every row it is given", () => {
+  const rows = [trade("2019-03-04", 80000), trade("2026-11-20", 120000), trade("2026-11-10", 95000)];
+  const extremes = tradeExtremes(rows);
+  assert.deepEqual(extremes.low, {price: 80000, date: "2019-03-04", index: 0});
+  assert.deepEqual(extremes.high, {price: 120000, date: "2026-11-20", index: 1});
+});
+
+test("tradeExtremes is pure and leaves the 1-year count to tradeSummary", () => {
+  const rows = [
+    {...trade("2026-11-20T00:00:00", 120000), floor: 3},
+    trade("2026-11-10", 95000),
+    trade("2026-11-05", 130000, {is_cancelled: true}),
+    trade("2025-12-03", 100000)
+  ];
+  const before = structuredClone(rows);
+  const first = tradeExtremes(rows);
+  assert.deepEqual(first, {
+    high: {price: 120000, date: "2026-11-20", index: 0},
+    low: {price: 95000, date: "2026-11-10", index: 1}
+  });
+  assert.deepEqual(tradeExtremes(rows), first);
+  assert.deepEqual(rows, before);
+  assert.equal(tradeSummary(rows, TODAY).count1y, 3); // 2025-12-03 is the inclusive boundary; the cancelled trade is not counted
 });
