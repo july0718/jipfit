@@ -296,6 +296,9 @@ thead th { color:var(--muted); font-size:12px; }
 .map-hover-card .hover-facility { display:flex; align-items:flex-start; gap:10px; }
 .map-hover-card .hover-facility img { flex:none; width:32px; height:32px; }
 .map-hover-card .hover-distance { display:block; margin-top:4px; }
+.hover-hint { position:fixed; right:auto; bottom:auto; z-index:3000; margin:0; overflow:visible; max-width:min(264px,calc(100vw - 16px)); font-family:var(--font); }
+.chart-hit circle { fill:none; stroke:none; }
+.chart-hit:hover circle { stroke:#191F28; stroke-width:1.4; }
 @keyframes hover-card-in { from { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .map-hover-card { animation:none; } }
 .map-zoom { position:absolute; right:12px; top:50%; display:grid; gap:4px; z-index:4; }

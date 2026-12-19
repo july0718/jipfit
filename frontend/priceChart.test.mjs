@@ -150,7 +150,7 @@ test("trade volume uses the shared month axis and states its maximum without inv
   assert.match(html, />거래량\(건\)<\/text>/);
   assert.match(html, />최댓값 2건<\/text>/);
   assert.equal(count(html, /<rect class="volume-bar/g), 3);
-  assert.match(html, /2024-02 거래량 2건/);
+  assert.match(html, /2024-02&quot;[^>]*거래&quot;,&quot;2건&quot;/);
   assert.match(html, /viewBox="0 0 460 245"/);
   const empty = render(ForecastTimeline, {rows: [], forecast: data, months: 6});
   assert.doesNotMatch(empty, /volume-bars|volume-bar|거래량\(건\)/);
@@ -208,8 +208,8 @@ test("the comparison chart can index every series to the first common traded mon
   assert.match(indexed, /aria-pressed="true">공통 시작월=100<\/button>/);
   assert.match(indexed, /공통 시작월 2024-01=100/);
   assert.match(indexed, /공통 시작월=2024-01을 100으로 환산/);
-  assert.match(indexed, /가단지 33평 · 2024-03 · 12억 원 · 120\.0/);
-  assert.match(indexed, /나단지 33평 · 2024-03 · 19억 원 · 95\.0/);
+  assert.match(indexed, /가단지 33평&quot;[^>]*2024-03 월 중앙값&quot;,&quot;12억 원&quot;[^>]*&quot;120\.0&quot;/);
+  assert.match(indexed, /나단지 33평&quot;[^>]*2024-03 월 중앙값&quot;,&quot;19억 원&quot;[^>]*&quot;95\.0&quot;/);
   assert.doesNotMatch(indexed, /NaN/);
 });
 
@@ -268,4 +268,12 @@ test("the chart draws trades, forecast and labels in turn, and stands still with
   assert.match(css, /\.draw-history \{ animation:chart-draw 1s ease-out backwards; \}/);
   assert.match(css, /\.draw-forecast \{ animation:chart-draw \.6s ease-out \.95s backwards; \}/);
   assert.match(css, /prefers-reduced-motion:reduce\) \{ :is\(\.draw-history,\.draw-forecast,\.draw-label,\.volume-bars rect\) \{ animation:none; \}/);
+});
+
+test("a month with trades and a forecast says both, and a one-year point keeps its caution", () => {
+  const html = render(ForecastTimeline, {rows: [trade("2026-12-05", 100000), trade("2027-06-05", 110000)], forecast: data, months: 12});
+  const cards = [...html.matchAll(/class="chart-hit" data-hint="([^"]+)"/g)].map(m => JSON.parse(m[1].replaceAll("&quot;", '"')));
+  assert.ok(cards.length >= 3);
+  assert.ok(cards.some(card => card.rows.some(([label]) => label === "월 중앙값")));
+  assert.ok(cards.filter(card => /12개월/.test(card.title)).every(card => card.note));
 });

@@ -36,6 +36,9 @@ import {
   unitAreaLabel,
   unitTypeLines
 } from "./display.mjs";
+import { hint } from "./HoverHint";
+
+const BASE_GAP_HINT = "변동률은 예측 기준 가격 대비입니다. 최근 실거래 한 건과 다를 수 있어요.";
 
 export async function readApi(url, signal) {
   const response = await fetch(url, { signal, cache: "no-store" });
@@ -230,7 +233,7 @@ export function ForecastCard({ home, data: raw, error, retry, months, setMonths,
     {data && !range && selectedForecast && <>
       {selectedIsOneYear && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       <p className="reference-note">
-        <span className="info-mark" tabIndex={0} title="변동률은 예측 기준 가격 대비입니다. 최근 실거래 한 건과 다를 수 있어요.">ⓘ 기준가 차이</span>{" "}
+        <span className="info-mark" tabIndex={0} role="note" aria-label={"기준가 차이. " + BASE_GAP_HINT} {...hint(BASE_GAP_HINT)}>ⓘ 기준가 차이</span>{" "}
         변동률은 예측 기준 가격 {formatWon(data.reference_price_manwon)}({data.as_of} 기준) 대비입니다.</p>
     </>}
   </section>;
