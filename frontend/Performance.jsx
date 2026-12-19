@@ -2,19 +2,48 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { DEFAULT_SORT, HORIZONS, activeHorizons, districtRows, formatCount, formatPercent, formatPp,
   hasLiveResults, liveStatus, nextSort, PERFORMANCE_SUMMARY_NOTE, readReport, sortRows, summaryRows, trendChart,
-  trendTable } from "./performance.mjs";
+  trendTable, intervalValues, priceRows } from "./performance.mjs";
 
-const COLORS = {3: "#087e74", 6: "#994b19", 12: "#5952a4", 24: "#1f6fb2", 36: "#2d8659", 48: "#8c4a9c", 60: "#b03a2e"};
+const COLORS = {3: "#087e74", 6: "#994b19", 12: "#5952a4"};
 const METRICS = [
   ["scored", "채점 표본", formatCount],
   ["mae_pp", "MAE", formatPp],
   ["bias_pp", "Bias", formatPp],
   ["direction_pct", "방향 적중률", formatPercent]
 ];
-const SUMMARY = [...METRICS, ["coverage_pct", "커버리지", formatPercent], ["flat_mae_pp", "비교: 가격 그대로 MAE", formatPp]];
+const SUMMARY = [...METRICS, ["coverage_pct", "채점 가능 비율", formatPercent],
+  ["interval80_coverage_pct", "80% 구간 포함률", value => value == null ? "자료 부족" : formatPercent(value)],
+  ["interval80_n", "구간 N", formatCount], ["flat_mae_pp", "비교: 가격 그대로 MAE", formatPp]];
+
+function ModelVersion({ sha }) {
+  return typeof sha === "string" && sha ? <code title={sha}>{sha.slice(0, 12)}</code> : "자료 부족";
+}
+
+function PriceSummary({ source, official = false }) {
+  const title = official ? "과거 공식 검증분" : "실서비스 확정분";
+  return <section className="performance-price">
+    <h3>{title}</h3>
+    <table aria-label={title + " 가격 오차율"}>
+      <thead><tr><th>만기</th><th>평균<br/>MAPE</th><th>중앙값<br/>MedAPE</th><th>유효 N</th></tr></thead>
+      <tbody>{priceRows(source, official).map(row =>
+        <React.Fragment key={[row.horizon, row.model, row.start, row.end, row.asOf].join("/")}>
+          <tr className="price-values"><th scope="row">{row.horizon}개월</th>
+            <td>{row.mean}</td><td>{row.median}</td><td>{row.count}</td></tr>
+          <tr className="price-source"><td colSpan="4">
+            <span>기준월 {row.start && row.end ? row.start + "~" + row.end : "자료 부족"}</span>
+            <span>평가 기준 {row.asOf || "자료 부족"}</span>
+            <span>모델 <ModelVersion sha={row.model}/></span>
+          </td></tr>
+        </React.Fragment>)}</tbody>
+    </table>
+    <p>가격 오차율 = |예측가 − 실현가| ÷ 실현가 × 100. MAPE는 평균, MedAPE는 중앙값이며 낮을수록 가격 차이가 작습니다.</p>
+  </section>;
+}
 
 const Scroll = ({ label, children }) =>
   <div className="performance-scroll" role="region" aria-label={label} tabIndex="0">{children}</div>;
+
+const period = run => run.test_start && run.test_end ? run.test_start + "~" + run.test_end : "자료 부족";
 
 function MetricTable({ caption, rows, showModel = false }) {
   const hasDrift = rows.some(row => row.drift_mae_pp != null);
@@ -23,7 +52,7 @@ function MetricTable({ caption, rows, showModel = false }) {
     <thead><tr><th>기간</th>{showModel && <th>모델</th>}{columns.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
     <tbody>{rows.map(row => <tr key={row.horizon + (row.model_sha256 || "")}>
       <th scope="row">{row.horizon >= 12 && row.horizon % 12 === 0 ? (row.horizon / 12) + "년" : row.horizon + "개월"}</th>
-      {showModel && <td><code>{row.model_sha256.slice(0, 8)}</code></td>}
+      {showModel && <td><ModelVersion sha={row.model_sha256}/></td>}
       {columns.map(([key, , format]) => <td key={key}>{format(row[key])}</td>)}
     </tr>)}</tbody></table></Scroll>;
 }
@@ -33,7 +62,7 @@ function Trend({ trend }) {
   const chart = trendChart(trend.by_month);
   if (!chart) return <p>기준월별 추세에 표시할 값이 없습니다.</p>;
   return <figure className="price-chart">
-    <figcaption>기준월별 MAE (%p) · 기준월 {trend.test_start}~{trend.test_end}</figcaption>
+    <figcaption>기준월별 MAE (%p) · 기준월 {period(trend)}</figcaption>
     <svg viewBox={"0 0 " + chart.width + " " + chart.height} role="img" aria-label="기준월별 3·6·12개월 예측의 MAE 추세">
       {chart.yTicks.map(tick => <g key={tick.value}>
         <line x1={chart.left} x2={chart.width - chart.right} y1={tick.y} y2={tick.y} stroke="#d5dfdd"/>
@@ -86,7 +115,8 @@ function Live({ live }) {
   const severalModels = new Set(live.by_horizon.map(row => row.model_sha256)).size > 1;
   return <>
     <p>{liveStatus(live)}</p>
-    {hasLiveResults(live) && <MetricTable caption="실시간 추적 결과" rows={live.by_horizon} showModel={severalModels}/>}
+    {hasLiveResults(live) && <MetricTable caption="실시간 추적 결과"
+      rows={live.by_horizon.map(row => ({...row, ...intervalValues(row)}))} showModel={severalModels}/>}
   </>;
 }
 
@@ -95,7 +125,8 @@ function Definitions({ indexed }) {
     <dt>MAE</dt><dd>예측 상승률과 실제 상승률의 차이(절댓값)의 평균입니다. 작을수록 정확합니다.</dd>
     <dt>Bias</dt><dd>예측 상승률 − 실제 상승률의 평균입니다. 음수는 실제보다 낮게 예측했다는 뜻입니다.</dd>
     <dt>방향 적중률</dt><dd>예측과 실제의 상승·하락 방향이 같은 비율입니다.</dd>
-    <dt>커버리지</dt><dd>예측 대상 중 결과 기간에 거래가 있어 채점한 비율입니다.</dd>
+    <dt>채점 가능 비율</dt><dd>예측 대상 중 결과 기간에 거래가 있어 채점한 비율입니다.</dd>
+    <dt>80% 구간 포함률</dt><dd>예측 당시의 하한·상한과 실현값이 모두 확인된 표본(구간 N) 중 실현값이 양 끝을 포함한 구간 안에 든 비율입니다.</dd>
     <dt>비교: 가격 그대로</dt><dd>가격이 변하지 않는다(상승률 0%)고 본 단순 기준의 오차입니다.</dd>
     <dt>결과 확정</dt><dd>실제값은 목표 월과 그 앞 2개월의 월별 ㎡당 거래가 중앙값의 중앙값입니다. 신고 지연을 감안해
       목표 월에서 2개월이 지난 뒤(기준월 + 예측 기간 + 2개월) 채점합니다.</dd>
@@ -108,12 +139,14 @@ function Definitions({ indexed }) {
 function Report({ report }) {
   const { backtest: { official, trend }, live, current_model: model } = report;
   return <>
-    <p>이 수치는 2025-04까지의 자료로만 학습한 과거 시점 모델로 잰 결과입니다. 지금 사이트의 모델(학습 기준 {model.cutoff})의
-      성능은 아래 ‘실시간 추적’에 쌓입니다.</p>
+    <PriceSummary source={live}/>
+    <PriceSummary source={official} official/>
     <h3>기간별 요약</h3>
+    <p>과거 검증 모델의 학습 기준은 {official?.model_cutoff || "자료 부족"}입니다.
+      현재 모델(학습 기준 {model.cutoff || "자료 부족"})의 성능은 아래 ‘실시간 추적’에 쌓입니다.</p>
     <p className="performance-summary-note">{PERFORMANCE_SUMMARY_NOTE}</p>
     {official ? <MetricTable rows={summaryRows(official.by_horizon)}
-        caption={"과거 검증 · 기준월 " + official.test_start + "~" + official.test_end}/>
+        caption={"과거 검증 · 기준월 " + period(official)}/>
       : <p>과거 검증 결과가 아직 없습니다.</p>}
     <h3>기준월별 추세</h3>
     <Trend trend={trend}/>

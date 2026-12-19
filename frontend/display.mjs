@@ -1,3 +1,5 @@
+import { isPublicMonth, publicReturns } from "./publicForecast.mjs";
+
 // Pure display rules: pyeong labels, filter bands, horizons and money. No DOM, no requests.
 export const PYEONG_M2 = 3.305785;
 const EMPTY = "—";
@@ -137,17 +139,9 @@ export const oneYearCautionFor = forecast =>
 // The return shown for a row: the selected horizon when it has one, otherwise the longest period that does
 // (an area group may only have a 3-month forecast). Sorting still uses the selected horizon alone.
 export function pickReturn(returns, horizon) {
-  if (!returns || typeof returns !== "object") return null;
-  const valueAt = months => {
-    const value = returns[months] ?? returns[String(months)];
-    return value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
-  };
-  const selected = valueAt(horizon);
-  if (selected != null) return {months: Number(horizon), value: selected};
-  const available = Object.keys(returns).map(Number)
-    .filter(months => Number.isFinite(months) && valueAt(months) != null)
-    .sort((a, b) => b - a);
-  return available.length ? {months: available[0], value: valueAt(available[0])} : null;
+  const values = publicReturns(returns);
+  const months = Object.hasOwn(values, horizon) ? Number(horizon) : Number(Object.keys(values).at(-1));
+  return isPublicMonth(months) ? {months, value: values[months]} : null;
 }
 
 export const horizonLabel = months =>
@@ -167,14 +161,18 @@ export function targetWindow(asOf, months) {
   return first + "~" + (first.slice(0, 4) === last.slice(0, 4) ? last.slice(5) : last);
 }
 
-const GROUP_LABELS = [["short", "단기"], ["mid", "중기"], ["long", "장기"]];
-export const groupOf = forecast => forecast.horizon_group ||
-  (forecast.months <= 6 ? "short" : forecast.months <= 24 ? "mid" : "long");
+const GROUP_LABELS = [["short", "단기"], ["mid", "중기"]];
+export const groupOf = forecast => !isPublicMonth(forecast?.months) ? null :
+  forecast.months === 3 ? "short" : "mid";
+
+export function forecastPeriodLabel(forecast) {
+  const group = GROUP_LABELS.find(([key]) => key === groupOf(forecast));
+  return group ? groupLabel(group[1], [forecast]) : "";
+}
 
 function groupLabel(label, forecasts) {
   const months = [...new Set(forecasts.map(f => f.months))].sort((a, b) => a - b);
-  const years = months.every(m => m % 12 === 0);
-  return label + " " + (years ? months.map(m => m / 12) : months).join("·") + (years ? "년" : "개월");
+  return label + " " + months.join("·") + "개월";
 }
 
 export function horizonGroups(forecasts) {
@@ -235,6 +233,7 @@ export function schoolReferenceRows(info) {
 }
 
 export function horizonExplanation(explanation, months) {
+  if (!isPublicMonth(months)) return null;
   const horizon = explanation?.horizons?.find(item => item.months === months);
   if (!horizon) return null;
   const factors = horizon.factors.filter(f => f.key !== "correction")

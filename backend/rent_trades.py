@@ -68,6 +68,11 @@ def ensure_tables(db):
 def parse_row(item, district, month):
     """One <item> as a rent_trades row. An unexpected shape raises instead of storing a guess."""
     row = {node.tag: (node.text or "").strip() for node in item}
+    return parse_fields(row, district, month)
+
+
+def parse_fields(row, district, month):
+    """Parse the original fields from XML or the unchanged rent_trades.raw document."""
     try:
         # The area element is excluUseAr in the sale API; exclUseAr also appears in published examples.
         area = Decimal(row.get("excluUseAr") or row["exclUseAr"])
@@ -92,7 +97,7 @@ def lacks_area(item):
     return node is not None and not (node.text or "").strip()
 
 
-def parse_page(content):
+def parse_page(content, *, expected_page=None):
     """(items, total count) of one response page."""
     root = ET.fromstring(content)
     # The portal answers key and quota problems in its own envelope.
@@ -101,6 +106,12 @@ def parse_page(content):
         raise QuotaExceeded("Daily call quota reached")
     if code not in {"000", "00", "0000"}:
         raise RentResponseError(f"MOLIT rent response error (code {code})")
+    if expected_page is not None:
+        numbers = root.findall("body/pageNo")
+        if len(numbers) != 1 or (numbers[0].text or "").strip() != str(expected_page):
+            raise RentResponseError("Unexpected rent page number")
+        if len(root.findall("body/totalCount")) != 1:
+            raise RentResponseError("Unexpected rent total count")
     return root.findall("body/items/item"), int(root.findtext("body/totalCount"))
 
 
@@ -110,7 +121,7 @@ class Client:
     def __init__(self, key, limit=None):
         self.key, self.limit, self.calls = key, limit, 0
 
-    def page(self, district, month, number):
+    def page(self, district, month, number, *, verify_page=False):
         query = urlencode(dict(serviceKey=self.key, LAWD_CD=district, DEAL_YMD=month, pageNo=number,
                                numOfRows=PAGE_SIZE))
 
@@ -119,7 +130,7 @@ class Client:
                 raise QuotaExceeded(f"Call limit of this run reached ({self.limit})")
             self.calls += 1
             with urlopen(ENDPOINT + "?" + query, timeout=45) as response:
-                return parse_page(response.read())
+                return parse_page(response.read(), expected_page=number if verify_page else None)
 
         try:
             # HTTP 429 halves the rate and is tried again; only a 429 that persists stops the run.

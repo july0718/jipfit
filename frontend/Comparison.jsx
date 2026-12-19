@@ -5,6 +5,7 @@ import { comparisonHighlights } from "./housingAnalysis.mjs";
 import { formatPp, pastError, readReportOnce } from "./performance.mjs";
 import { readTrades } from "./staticData";
 import { facilityFields, readApi, readForecast } from "./ComplexDetail";
+import { isPublicMonth, sanitizeForecast } from "./publicForecast.mjs";
 import {
   ONE_YEAR_FORECAST_CAUTION, MEDIUM_CONFIDENCE_BADGE, formatChange, formatWon, groupPyeongLabel,
   hasOneYearForecast, horizonLabel, isMediumConfidence, isOneYearHorizon, targetMonth, tradePyeongLabel
@@ -21,7 +22,7 @@ function useComparedHome(item) {
     Promise.all([readTrades(item.complex_id, item.area_group, controller.signal), read("/api/complex"), readForecast(params, controller.signal)])
       .then(([rows, detail, forecast]) => {
         const trades = rows.filter(r => !r.is_cancelled);
-        if (!controller.signal.aborted) setResult({ item, attempt, detail, forecast, trades, count: trades.length, latest: trades[0] });
+        if (!controller.signal.aborted) setResult({ item, attempt, detail, forecast: sanitizeForecast(forecast), trades, count: trades.length, latest: trades[0] });
       }).catch(err => {
         if (!controller.signal.aborted) setResult({ item, attempt, error: err.message });
       });
@@ -31,7 +32,8 @@ function useComparedHome(item) {
     retry: () => setAttempt(n => n + 1) };
 }
 
-export default function Comparison({ items, months, setMonths, remove, close, save, busy, error, signedIn = false, saveLimit = 4 }) {
+export default function Comparison({ items, months: requested, setMonths, remove, close, save, busy, error, signedIn = false, saveLimit = 4 }) {
+  const months = isPublicMonth(requested) ? requested : 6;
   const dialog = useRef(null);
   const [onlyDifferent, setOnlyDifferent] = useState(false);
   const [name, setName] = useState("관심 후보 비교");
@@ -58,8 +60,7 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
     ...facilityFields.map(([label, show]) => [label, d => show(d.item.facilities)]),
     ["예측 기준 가격", d => d.forecast ? <>{formatWon(d.forecast.reference_price_manwon)}<small>{d.forecast.as_of} 기준</small></> : "산정값 없음"],
     [horizonLabel(months) + " 후 예상가격", (_, f) => f ? formatWon(f.price_manwon) : "예측 없음"],
-    ["예측 기준 대비 변화율", (_, f) => f ? formatChange(f.return_percent) +
-      (f.months >= 24 && f.cagr_percent != null ? ` (연평균 ${formatChange(f.cagr_percent)})` : "") : "—"],
+    ["예측 기준 대비 변화율", (_, f) => f ? formatChange(f.return_percent) : "—"],
     ["기준가 대비 예상 차액", (d, f) => f ? formatWon(f.price_manwon - d.forecast.reference_price_manwon) : "—"],
     ["이 면적군 유효 거래", d => d.count.toLocaleString("ko-KR") + "건"],
   ];

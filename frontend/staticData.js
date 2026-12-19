@@ -1,3 +1,5 @@
+import { publicReturns } from "./publicForecast.mjs";
+
 // The name dates from the static-JSON era; every reader below calls the live /api/* routes.
 const homesCache = new Map();
 let catalogPromise;
@@ -60,6 +62,8 @@ async function loadDistrict(name) {
   ]);
   return rows.map(row => ({
     ...row,
+    ...(row.returns && {returns: publicReturns(row.returns)}),
+    ...(row.sort_returns && {sort_returns: publicReturns(row.sort_returns)}),
     ...(items[row.complex_id] && {facilities: items[row.complex_id]}),
     ...(sources.length && {facility_sources: sources})
   }));

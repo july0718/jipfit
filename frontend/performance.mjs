@@ -1,6 +1,5 @@
 // Pure calculations of the "예측 성능" dialog: formatting, table rows, sorting and chart coordinates.
-export const HORIZONS = [3, 6, 12];
-export const ALL_HORIZONS = [3, 6, 12, 24, 36, 48, 60];
+export const HORIZONS = Object.freeze([3, 6, 12]);
 export const DEFAULT_SORT = {key: "mae_pp", ascending: true};
 const EMPTY = "—";
 
@@ -9,10 +8,24 @@ export const PERFORMANCE_SUMMARY_NOTE =
   "3·6개월 예측은 과거 검증의 모든 기간에서 '가격 그대로'와 '최근 추세 연장'보다 오차가 작았습니다. " +
   "1년 예측은 2016~2020 같은 꾸준한 시기에는 더 정확했지만, 시장 방향이 바뀐 2021~2025에는 단순 추세 연장보다 오차가 컸습니다.";
 
-export function activeHorizons(rows) {
-  const seen = new Set((rows || []).map(row => Number(row.horizon)).filter(Number.isFinite));
-  const extra = ALL_HORIZONS.filter(h => seen.has(h) && !HORIZONS.includes(h));
-  return extra.length ? ALL_HORIZONS.filter(h => HORIZONS.includes(h) || seen.has(h)) : HORIZONS;
+export const activeHorizons = () => HORIZONS;
+const publicRows = rows => Array.isArray(rows) ? rows.filter(row => HORIZONS.includes(row?.horizon)) : [];
+
+// Filter before caching, including fields that can affect chart axes and live status.
+export function publicReport(report) {
+  const {official, trend} = report?.backtest ?? {};
+  const live = report?.live ?? {};
+  return {
+    current_model: report?.current_model ?? {},
+    backtest: {
+      official: official && {...official, by_horizon: publicRows(official.by_horizon),
+        by_district: publicRows(official.by_district)},
+      trend: trend && {...trend, by_month: publicRows(trend.by_month)}
+    },
+    live: {...live, by_horizon: publicRows(live.by_horizon),
+      next_result: Object.fromEntries(HORIZONS.filter(h => live.next_result?.[h] != null)
+        .map(h => [h, live.next_result[h]]))}
+  };
 }
 
 export async function readReport(signal) {
@@ -21,7 +34,7 @@ export async function readReport(signal) {
     const error = await response.json().catch(() => ({}));
     throw new Error(typeof error.detail === "string" ? error.detail : "서버에 연결할 수 없습니다.");
   }
-  return response.json();
+  return publicReport(await response.json());
 }
 
 let cachedReport;
@@ -40,7 +53,7 @@ export function resetReportCache() {
 
 export function pastError(report, months) {
   const rows = report?.backtest?.official?.by_horizon;
-  if (!Array.isArray(rows)) return null;
+  if (!HORIZONS.includes(Number(months)) || !Array.isArray(rows)) return null;
   const hit = rows.find(row => Number(row.horizon) === Number(months) && row.model === "seoul");
   return hit && !missing(hit.mae_pp) ? Number(hit.mae_pp) : null;
 }
@@ -56,6 +69,37 @@ export const formatPp = value => missing(value) ? EMPTY : oneDecimal(value) + "%
 export const formatPercent = value => missing(value) ? EMPTY : oneDecimal(value) + "%";
 export const formatCount = value => missing(value) ? EMPTY : Number(value).toLocaleString("ko-KR");
 
+const insufficient = "자료 부족";
+const validN = n => Number.isSafeInteger(n) && n > 0;
+
+export function intervalValues(row) {
+  const {interval80_n: n, interval80_coverage_pct: pct} = row ?? {};
+  return validN(n) && Number.isFinite(pct) && pct >= 0 && pct <= 100
+    ? {interval80_n: n, interval80_coverage_pct: pct}
+    : {interval80_n: null, interval80_coverage_pct: null};
+}
+
+// Keep each server aggregate intact. Never combine models or derive price errors from MAE.
+export function priceRows(source, official = false) {
+  const rows = publicRows(source?.by_horizon).filter(row => !official || row.model === "seoul");
+  return HORIZONS.flatMap(horizon => {
+    const matches = rows.filter(row => row.horizon === horizon);
+    return (matches.length ? matches : [{}]).map(row => {
+      const {price_n: n, price_mape_pct: mean, price_medape_pct: median} = row;
+      const ok = row.price_status === "ok" && validN(n) &&
+        [mean, median].every(value => Number.isFinite(value) && value >= 0);
+      const status = row.price_status === "pending" ? "집계 대기" : insufficient;
+      return {
+        horizon, model: row.model_sha256 ?? source?.model_sha256,
+        start: row.price_start ?? source?.test_start, end: row.price_end ?? source?.test_end,
+        asOf: row.price_as_of ?? source?.as_of,
+        mean: ok ? formatPercent(mean) : status, median: ok ? formatPercent(median) : status,
+        count: formatCount(validN(n) || n === 0 ? n : null)
+      };
+    });
+  });
+}
+
 // One row per horizon: the model's figures beside the MAE of leaving the price unchanged (and drift when present).
 export function summaryRows(byHorizon) {
   return activeHorizons(byHorizon).map(horizon => {
@@ -69,6 +113,7 @@ export function summaryRows(byHorizon) {
       bias_pp: seoul?.bias_pp ?? null,
       direction_pct: seoul?.direction_pct ?? null,
       coverage_pct: seoul?.coverage_pct ?? null,
+      ...intervalValues(seoul),
       flat_mae_pp: find("flat")?.mae_pp ?? null,
       ...(drift ? {drift_mae_pp: drift.mae_pp ?? null} : {})
     };
@@ -76,7 +121,7 @@ export function summaryRows(byHorizon) {
 }
 
 export const districtRows = (byDistrict, horizon) =>
-  byDistrict.filter(row => row.horizon === horizon && row.model === "seoul");
+  publicRows(byDistrict).filter(row => row.horizon === horizon && row.model === "seoul");
 
 export const nextSort = (current, key) =>
   current.key === key ? {key, ascending: !current.ascending} : {key, ascending: true};
@@ -97,7 +142,7 @@ export function monthNumber(month) {
   return year * 12 + value - 1;
 }
 
-const seoulMonths = byMonth => byMonth.filter(row => row.model === "seoul" && !missing(row.mae_pp));
+const seoulMonths = byMonth => publicRows(byMonth).filter(row => row.model === "seoul" && !missing(row.mae_pp));
 
 export function trendTable(byMonth) {
   const rows = seoulMonths(byMonth);
@@ -139,10 +184,10 @@ export function trendChart(byMonth, {width = 480, height = 220, left = 44, right
   };
 }
 
-export const hasLiveResults = live => live.by_horizon.some(row => row.eligible > 0);
+export const hasLiveResults = live => publicRows(live.by_horizon).some(row => row.eligible > 0);
 
 export function liveStatus(live) {
   if (!live.first_month) return "다음 일간 갱신(매일 06:00)부터 예측을 기록합니다.";
-  const next = live.next_result["3"];
+  const next = live.next_result?.["3"];
   return live.first_month + "부터 기록 중" + (next ? " · 첫 3개월 결과 " + next : "");
 }

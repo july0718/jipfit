@@ -62,7 +62,7 @@ ADDED_TABLES = {"complex_facilities", "complex_unit_types", "complex_supply_chec
 # part of the complex, so they are neither archived nor deleted.
 KEPT_TABLES = {"forecast_snapshots", "forecast_snapshot_horizons", "forecast_outcomes"}
 # Optional offline-collected tables created on demand; cleaned up when present in the database.
-OPTIONAL_TABLES = {"complex_building_info"}
+OPTIONAL_TABLES = {"complex_building_info", "rental_trades"}
 
 
 def read_targets(path):

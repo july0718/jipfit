@@ -71,3 +71,24 @@ CREATE TABLE IF NOT EXISTS forecast_outcomes (
     evaluated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (month, complex_id, area_group, horizon)
 );
+
+-- Reproduced by price_metrics.official_prices from the pinned Seoul holdout.
+-- No updates to existing runs or metrics. No historical issued intervals exist.
+CREATE TABLE IF NOT EXISTS forecast_official_prices (
+    model_sha256 text NOT NULL, model_cutoff text NOT NULL,
+    test_start text NOT NULL, test_end text NOT NULL, as_of text NOT NULL,
+    horizon smallint NOT NULL CHECK (horizon IN (3, 6, 12)),
+    eligible int NOT NULL, price_n int NOT NULL,
+    mae_pp float8 NOT NULL, bias_pp float8 NOT NULL,
+    price_mape_pct float8 NOT NULL, price_medape_pct float8 NOT NULL,
+    PRIMARY KEY (model_sha256, model_cutoff, test_start, test_end, as_of, horizon)
+);
+INSERT INTO forecast_official_prices
+SELECT 'a14c58a98323f0e39c609f95599590be5c6211018425f84ddeb5c27e8bc5f8fc',
+       '2025-04', '2025-04', '2025-09', '2026-11', v.*
+FROM (VALUES
+    (3, 30717, 23255, 7.77339465829616, -5.469443137642889, 6.855390991919019, 5.0162658924541),
+    (6, 30717, 21901, 11.157039273468916, -9.083980193864896, 9.24103857640866, 7.453110186269098),
+    (12, 30717, 22051, 16.24943201515914, -14.217674997756708, 12.622801890694838, 11.83448621680198)
+) AS v
+ON CONFLICT DO NOTHING;

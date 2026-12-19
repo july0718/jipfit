@@ -3,6 +3,7 @@
 Cases that need scikit-learn or FastAPI are skipped without them.
 """
 import importlib.util
+from hashlib import sha256
 import math
 import os
 from pathlib import Path
@@ -117,7 +118,11 @@ class FormatTwoTests(unittest.TestCase):
 
     def load(self, artifact):
         joblib.dump(artifact, self.path)
-        with patch.object(inference, "MODEL_PATH", self.path):
+        approval = dict(sha256=sha256(self.path.read_bytes()).hexdigest(),
+                        cutoff=artifact["cutoff"], model_version=artifact["model_version"])
+        with patch.object(inference, "MODEL_PATH", self.path), \
+             patch.object(inference, "APPROVED_MODEL", approval), \
+             patch.object(inference, "_manifest_current", return_value=approval):
             return inference.load_model(), inference.model_fingerprint()
 
     def test_a_matching_artifact_loads(self):
@@ -229,7 +234,10 @@ class PredictResponseTests(unittest.TestCase):
             self.assertAlmostEqual(item["return_percent"], forecast["return_percent"], places=9)
             self.assertTrue(item["sentences"][0].endswith(f"뒤 예상 변화율은 {item['return_percent']:+.1f}%입니다."))
         self.assertEqual(response["model_version"], "joint_curve_allhistory@2026-11")
-        self.assertEqual({key: response[key] for key in served}, served)
+        # Only the public group label differs from the model's eligibility grouping.
+        expected = [{**item, "horizon_group": "short" if item["months"] == 3 else "mid"}
+                    for item in served["forecasts"]]
+        self.assertEqual({key: response[key] for key in served}, {**served, "forecasts": expected})
         self.assertTrue(all(math.isfinite(item["price_manwon"]) for item in response["forecasts"]))
 
     def test_a_month_inside_the_training_period_is_not_recalculated(self):

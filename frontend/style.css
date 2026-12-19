@@ -554,3 +554,58 @@ thead th { color:var(--muted); font-size:12px; }
 .district-summary h3 { margin:0; font-size:14px; }
 .district-summary .latest-trade-line strong { font-size:14px; font-weight:600; }
 .district-summary b { font-weight:700; }
+
+/* Price errors, long-term assumptions and rental history */
+.performance-price table { table-layout:fixed; overflow-wrap:anywhere; }
+.performance-price thead { background:#f1f6f5; }
+.performance-price th, .performance-price td { padding:7px 8px; }
+.performance-price .price-values > * { font-weight:700; border-bottom:0; padding-bottom:2px; }
+.performance-price .price-source td { text-align:left; padding-top:0; }
+.performance-price .price-source span { display:inline-block; margin-right:12px; }
+.performance-price .price-source, .performance-price p { color:var(--muted); font-size:13px; line-height:1.6; }
+.performance-price p { margin:8px 0; word-break:keep-all; }
+@media (max-width:480px) {
+  .performance-price th, .performance-price td { padding-inline:2px; }
+  .performance-price .price-values { font-size:13px; }
+  .performance-price .price-source { font-size:12px; }
+}
+
+.outlook-tabs, .scenario form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0; }
+.outlook-tabs button, .scenario button { min-height:42px; border:1px solid var(--line); font-weight:700; }
+.outlook-tabs [aria-selected=true] { color:white; background:var(--accent); }
+.outlook-tabs button:last-child[aria-selected=true], .scenario button { color:white; background:#66448e; }
+.scenario, .holding-conditions { margin:12px 0; border:1px solid var(--line); padding:12px; border-radius:12px; }
+.scenario { background:#faf7ff; border-color:#e3d8f1; }
+.scenario label { display:grid; gap:4px; min-width:0; }
+.scenario input { width:100%; min-width:0; padding:8px; font-size:16px; }
+.scenario button { grid-column:1/-1; }
+.scenario table { table-layout:fixed; width:100%; }
+.scenario th, .scenario td { white-space:normal; overflow-wrap:anywhere; padding:8px 2px; text-align:center; }
+.scenario td:nth-last-child(-n+2) { color:#593780; font-weight:700; }
+.scenario [role=alert] { color:#942534; }
+.holding-conditions dl { display:grid; grid-template-columns:auto 1fr; gap:8px 14px; }
+.holding-conditions dd { margin:0; overflow-wrap:anywhere; }
+.holding-conditions small { display:block; }
+
+/* Complex detail — rental contracts */
+.rentals { margin:16px 0; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--paper); font-size:13px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.rentals h3 { margin:0; font-size:16px; }
+.rentals h4 { margin:14px 0 4px; padding-top:12px; border-top:1px solid var(--line); font-size:14px; }
+.rentals p { margin:5px 0; line-height:1.6; }
+.rentals > [role="group"] { display:flex; flex-wrap:wrap; gap:6px 10px; margin:10px 0; }
+.rentals button, .rentals select { min-height:38px; }
+.rentals button[aria-pressed="true"] { background:var(--accent); color:white; border-color:var(--accent); }
+.rentals label { display:inline-flex; gap:8px; align-items:center; margin:4px 0; font-weight:600; }
+.rentals .rentals-notice { padding:8px 10px; border-left:3px solid var(--accent); background:var(--accent-soft); color:var(--ink); }
+.rentals-risk { margin-top:12px; padding:12px; background:var(--soft); border-radius:8px; }
+.rentals-risk h4 { margin:0; padding:0; border:0; }
+.rentals-risk h5 { margin:10px 0 4px; padding-top:10px; border-top:1px solid var(--line); font-size:14px; }
+.rentals-risk strong { font-size:15px; }
+.rentals-risk-badge { display:inline-block; margin:3px 0 3px 6px; padding:2px 6px; border-radius:6px; font-weight:700; background:#ffead7; color:#803514; }
+.rentals-risk-badge[data-neutral="true"] { background:var(--paper); color:var(--muted); }
+.rentals summary { cursor:pointer; color:var(--accent); font-weight:600; padding:10px 0; }
+.rentals ul { margin:0; padding:0; list-style:none; }
+.rentals li { padding:8px 0; border-bottom:1px solid var(--line); }
+.rentals li strong { display:block; margin-top:2px; }
+.rentals-badge { display:inline-block; margin-left:6px; padding:1px 6px; background:var(--soft); border-radius:6px; font-size:12px; }
+.rentals [role="alert"] { color:var(--warn); }

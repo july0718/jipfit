@@ -9,7 +9,9 @@ RUN if [ "$LAB" = "1" ]; then apt-get update && apt-get install -y --no-install-
 ENV OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 COPY indexed_reference.py backfill_history.py import_coordinates.py districts.py district_summary.py refresh.py automatic_metadata.py lifecycle_results.py lifecycle_inbox.py molit.py features.py fetch_macro.py macro_features.py ./
 COPY apply_lifecycle_baseline.py delete_complexes.py lifecycle_admin.py facilities.py station_openings.py planned_stations.py rent_trades.py macro_series.py supply_release_dates.csv redevelopment.py building_ledger.py reb_stats.py ./
-COPY forecast_tracking.py import_backtest.py performance_report.py ./
+COPY forecast_tracking.py import_backtest.py performance_report.py price_metrics.py public_forecast.py ./
+COPY rental_api.py rentals.py rental_ingest.py ./
+COPY db/rental_trades.sql db/
 COPY lifecycle_check/*.py lifecycle_check/
 COPY data/school_reference.json data/future_info.json data/
 COPY facilities_seed/ facilities_seed/

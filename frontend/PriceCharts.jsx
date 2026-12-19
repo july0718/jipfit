@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { adjacentForecastMonths, hasContinuousBand, sanitizeForecast } from "./publicForecast.mjs";
 import {
   ONE_YEAR_FORECAST_CAUTION, changeClass, formatChange, formatEok, formatWon, groupPyeongLabel,
   hasOneYearForecast, horizonLabel, oneYearCautionFor, targetMonth
@@ -28,7 +29,8 @@ function monthlyPrices(rows) {
 }
 
 // Combined timeline: historical monthly median dots + dashed forecast line from as_of.
-export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast }) {
+export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast }) {
+  const forecast = useMemo(() => sanitizeForecast(rawForecast), [rawForecast]);
   const [picked, setPicked] = useState(null);
 
   useEffect(() => { setPicked(null); }, [forecast]);
@@ -36,6 +38,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
   const history = useMemo(() => monthlyPrices(rows), [rows]);
 
   const basePoint = forecast ? {
+    months: 0,
     time: monthNum(forecast.as_of),
     price: Number(forecast.reference_price_manwon),
     label: forecast.as_of
@@ -48,7 +51,6 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
       months: Number(f.months),
       price: Number(f.price_manwon),
       returnPercent: f.return_percent,
-      cagrPercent: f.cagr_percent,
       lowPrice: f.low_price_manwon,
       highPrice: f.high_price_manwon,
       label: targetMonth(forecast.as_of, f.months),
@@ -56,11 +58,9 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
     }));
   }, [forecast, basePoint?.time]);
 
-  const quantileBand = useMemo(() => futurePoints
-    .filter(p => p.lowPrice != null && p.highPrice != null)
-    .map(p => ({time: p.time, lower: Number(p.lowPrice), upper: Number(p.highPrice)})), [futurePoints]);
-  const hasQuantiles = quantileBand.length === futurePoints.length && quantileBand.length > 0;
-  const activeBand = hasQuantiles ? quantileBand : [];
+  const hasQuantiles = hasContinuousBand(futurePoints);
+  const activeBand = hasQuantiles ? futurePoints.map(p =>
+    ({time: p.time, lower: p.lowPrice, upper: p.highPrice})) : [];
 
   const forecastLine = basePoint ? [basePoint, ...futurePoints] : [];
   const allTimes = [...history.map(p => p.time), ...forecastLine.map(p => p.time)];
@@ -119,7 +119,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
             <title>{p.label} ({p.count}건) · {formatWon(p.price)}</title>
           </circle>
         </g>)}
-        {forecastLine.map((p, i) => i > 0 && <line key={"fl-" + p.time}
+        {forecastLine.map((p, i) => i > 0 && adjacentForecastMonths(forecastLine[i - 1].months, p.months) && <line key={"fl-" + p.time}
           x1={x(forecastLine[i - 1].time)} y1={y(forecastLine[i - 1].price / 10000)}
           x2={x(p.time)} y2={y(p.price / 10000)} stroke="#087e74" strokeWidth="2.2" strokeDasharray="5 4"/>)}
         {basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
@@ -149,8 +149,6 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
           <span className={changeClass(selectedPoint.returnPercent)}>
             {formatChange(selectedPoint.returnPercent)}
           </span>
-          {selectedPoint.months >= 24 && selectedPoint.cagrPercent != null &&
-            <> (연평균 {formatChange(selectedPoint.cagrPercent)})</>}
           {selectedPoint.lowPrice != null && selectedPoint.highPrice != null &&
             <> · 80% 예측 범위 {formatEok(selectedPoint.lowPrice)}~{formatEok(selectedPoint.highPrice)}</>}
         </p>
@@ -166,9 +164,9 @@ const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
 
 function comparedSeries(column) {
   const history = monthlyPrices(column.data?.trades || []);
-  const fc = column.data?.forecast;
+  const fc = sanitizeForecast(column.data?.forecast);
   const future = fc && Number(fc.reference_price_manwon) > 0 ? [
-    {time: monthNum(fc.as_of), price: Number(fc.reference_price_manwon), label: fc.as_of, isBase: true},
+    {months: 0, time: monthNum(fc.as_of), price: Number(fc.reference_price_manwon), label: fc.as_of, isBase: true},
     ...fc.forecasts.map(f => ({
       time: monthNum(fc.as_of) + Number(f.months),
       months: Number(f.months),
@@ -228,7 +226,7 @@ export function ComparisonChart({ columns }) {
           </circle>
         </g>)}
         {future.map((p, j) => <g key={"f-" + p.time}>
-          {j > 0 && <line
+          {j > 0 && adjacentForecastMonths(future[j - 1].months, p.months) && <line
             x1={x(future[j - 1].time)} y1={y(yVal(future[j - 1], basePrice))}
             x2={x(p.time)} y2={y(yVal(p, basePrice))} stroke={colors[i]} strokeWidth="2" strokeDasharray="5 4"/>}
           <circle cx={x(p.time)} cy={y(yVal(p, basePrice))} r={p.isBase ? "2.5" : "3.5"}

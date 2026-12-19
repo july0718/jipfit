@@ -1,6 +1,7 @@
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
+import json
 import logging
 import math
 import os
@@ -19,6 +20,13 @@ from model_contract import (HORIZONS, artifact_horizons, artifact_quantiles, eli
 from sequence_inputs import from_records
 
 MODEL_PATH = Path(__file__).with_name("joint_model.joblib")
+MANIFEST_PATH = Path(__file__).with_name("model_manifest.json")
+# Independent release approval. Editing the manifest alone cannot promote another file.
+APPROVED_MODEL = {
+    "sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+    "cutoff": "2026-12",
+    "model_version": "joint_curve@2026-12-20261203",
+}
 EXPLAIN_BASELINE_PATH = Path(__file__).with_name("model_explain_baseline.json")   # explain.BASELINE_FILE
 log = logging.getLogger(__name__)
 # W5d (6구간, model-lab reports/W5dg): the 3-month forecast also serves area groups with 2 trades in the last 12
@@ -26,11 +34,33 @@ log = logging.getLogger(__name__)
 SERVING_H3_MIN_COUNT12 = 2
 
 
+class ModelApprovalError(ValueError):
+    pass
+
+
+def _manifest_current():
+    return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))["current"]
+
+
+def approved_bytes():
+    """Check the actual bytes on every access, including cache hits and updater retries."""
+    try:
+        current = _manifest_current()
+        content = MODEL_PATH.read_bytes()
+        identity = {key: current[key] for key in ("sha256", "cutoff", "model_version")}
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise ModelApprovalError("Model approval unavailable") from exc
+    if identity != APPROVED_MODEL or sha256(content).hexdigest() != identity["sha256"]:
+        raise ModelApprovalError("Model approval mismatch")
+    return content
+
+
 def load_model():
-    artifact = validate_artifact(joblib.load(MODEL_PATH))
+    artifact = validate_artifact(joblib.load(BytesIO(approved_bytes())))
     if set(artifact.get("scope", ())) != set(DISTRICTS):
         raise ValueError("The production HGB artifact must cover all 25 Seoul districts")
     model = artifact["model"]
+    model.serving_cutoff = APPROVED_MODEL["cutoff"]
     model.serving_min_count12, model.serving_mid_min_count12 = eligibility_of(artifact)
     model.serving_h3_min_count12 = min(SERVING_H3_MIN_COUNT12, model.serving_min_count12)
     return model
@@ -102,13 +132,19 @@ def mask_unserved(values, served):
     return values
 
 
-@lru_cache(maxsize=1)
 def model_fingerprint():
-    """SHA-256, training cutoff and version of the production artifact, read once per process."""
-    content = MODEL_PATH.read_bytes()
+    """Verify before consulting the cache. Never expose the cached dict for mutation."""
+    return _fingerprint(approved_bytes()).copy()
+
+
+@lru_cache(maxsize=1)
+def _fingerprint(content):
     artifact = joblib.load(BytesIO(content))
     return {"sha256": sha256(content).hexdigest(), "cutoff": str(artifact["cutoff"]),
             "model_version": model_version(artifact)}
+
+
+model_fingerprint.cache_clear = _fingerprint.cache_clear
 
 
 def indexed_reference_enabled():

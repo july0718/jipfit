@@ -16,12 +16,18 @@ from districts import DISTRICTS
 from features import horizon_target_ppm, monthly_ppm, target_ppm, valid_trades
 from inference import HORIZONS, forecast_many, indexed_reference_enabled, load_model, model_fingerprint, report_unserved, servable
 from model_contract import ALL_HORIZONS
+from inference import approved_bytes
 
 ROOT = Path(__file__).resolve().parent
 
 
-@lru_cache(maxsize=1)
 def production_model():
+    approved_bytes()
+    return _cached_model()
+
+
+@lru_cache(maxsize=1)
+def _cached_model():
     return load_model()
 
 
@@ -57,7 +63,10 @@ def save_snapshots(db, model, fingerprint):
         JOIN area_groups a ON a.complex_id = m.complex_id AND a.area_group = m.area_group
         ORDER BY m.complex_id, m.area_group
     """)
-    rows = [row for row in rows if row["complex_id"].split(" ")[1] in codes]
+    # Only serving models carry the approved cutoff. Leave older records untouched.
+    cutoff = getattr(model, "serving_cutoff", "")
+    rows = [row for row in rows if row["complex_id"].split(" ")[1] in codes
+            and (row.get("month") or "") >= cutoff]
     # A row without a required value leaves no snapshot; the others are saved.
     candidates = rows
     rows = servable(model, candidates)
@@ -132,11 +141,12 @@ def save_snapshots(db, model, fingerprint):
             DELETE FROM forecast_snapshots s
             USING district_input_months d
             WHERE s.month = d.month AND split_part(s.complex_id, ' ', 2) = d.district
+              AND s.month >= %s
               AND NOT EXISTS (SELECT 1 FROM model_inputs m
                               JOIN area_groups a ON a.complex_id = m.complex_id AND a.area_group = m.area_group
                               WHERE m.month = s.month AND m.complex_id = s.complex_id
                                 AND m.area_group = s.area_group)
-        """)
+        """, (cutoff,))
         # A row that is still in the inputs but cannot be served now (e.g. a required value is empty) must not keep
         # the snapshot an earlier run of the same month saved for it.
         if rejected:
@@ -242,8 +252,19 @@ def save_outcomes(db):
 def snapshot_forecasts():
     """Record today's served forecasts; a failure joins the daily retry."""
     try:
+        model, fingerprint = production_model(), model_fingerprint()
         with psycopg.connect(connect_timeout=8) as db:
-            count = save_snapshots(db, production_model(), model_fingerprint())
+            # Existing long rows share the mutable snapshot header and cascade on deletion.
+            # Never overwrite that header or remove a research row on a production refresh.
+            if db.execute("""
+                SELECT 1 FROM forecast_snapshot_horizons h
+                JOIN district_input_months d ON d.month = h.month
+                    AND d.district = split_part(h.complex_id, ' ', 2)
+                WHERE h.horizon NOT IN (3, 6, 12) LIMIT 1
+            """).fetchone():
+                raise ValueError("Existing research snapshot requires review")
+            count = save_snapshots(db, model, fingerprint)
+            approved_bytes()  # Roll back if the artifact changed while computing the batch.
         print(f"Forecast snapshot: {count} area groups.", flush=True)
         return []
     except Exception as exc:

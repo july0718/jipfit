@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 import { ForecastTimeline } from "./PriceCharts";
+import { HoldingConditions, OutlookTabs } from "./LongTerm";
+import { Rentals } from "./Rentals";
+import { sanitizeForecast } from "./publicForecast.mjs";
 import { readTrades } from "./staticData";
 import { tradeSummary } from "./tradeSummary.mjs";
 import { TRADE_PAGE_SIZE, tradePage, tradePageCount } from "./tradePaging.mjs";
@@ -17,6 +20,7 @@ import {
   formatEok,
   formatWon,
   changeClass,
+  forecastPeriodLabel,
   groupPyeongLabel,
   hasOneYearForecast,
   horizonExplanation,
@@ -47,7 +51,7 @@ export async function readApi(url, signal) {
 
 export async function readForecast(params, signal) {
   try {
-    return await readApi("/api/predict?" + params, signal);
+    return sanitizeForecast(await readApi("/api/predict?" + params, signal));
   } catch (error) {
     if (error.status === 404 && error.message === "선택한 단지와 면적군의 모델 입력이 없습니다.") return null;
     throw error;
@@ -176,7 +180,8 @@ function SchoolReference({ info }) {
   </>;
 }
 
-export function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
+export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
+  const data = useMemo(() => sanitizeForecast(raw), [raw]);
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
 
@@ -223,7 +228,7 @@ export function ForecastCard({ home, data, error, retry, lastSyncAt, report, onO
       </div>
       <div className="forecast-periods" aria-label="미래 전망 기간">{data.forecasts.map(f =>
         <button type="button" key={f.months} aria-pressed={months === f.months}
-          onClick={() => setMonths(f.months)}>{horizonLabel(f.months)} 후</button>)}</div>
+          onClick={() => setMonths(f.months)}>{forecastPeriodLabel(f)}</button>)}</div>
       {selectedForecast && <div className="forecast-summary" aria-live="polite">
         <span>{horizonLabel(months)} 후 예상 가격 · {targetMonth(data.as_of, months)}</span>
         <strong>{formatWon(selectedForecast.price_manwon)}</strong>
@@ -264,17 +269,18 @@ export function ForecastCard({ home, data, error, retry, lastSyncAt, report, onO
             <td>{formatWon(f.price_manwon)}</td>
             <td className={changeClass(f.return_percent)}>
               <span>{formatChange(f.return_percent)}</span>
-              {f.months >= 24 && f.cagr_percent != null &&
-                <small>연평균 {formatChange(f.cagr_percent)}</small>}
             </td>
             {hasInterval && <td>{f.low_price_manwon != null && f.high_price_manwon != null
-              ? formatEok(f.low_price_manwon) + "~" + formatEok(f.high_price_manwon) : "—"}</td>}
+              ? formatEok(f.low_price_manwon) + "~" + formatEok(f.high_price_manwon) : "자료 부족"}</td>}
           </tr>)}</tbody>
         </table>
       </div>
       {hasOneYearForecast(rows) &&
         <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       </details>
+      <p className="past-error-line">80%는 모델이 설정한 명목 범위입니다. 실제 포함률은 검증 결과에서 확인하세요.
+        {data.forecasts.some(f => f.low_price_manwon == null || f.high_price_manwon == null) &&
+          " 유효한 상한과 하한이 모두 확인되지 않은 기간은 범위를 표시하지 않습니다."}</p>
       {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
       {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
       <div className="forecast-caveat">
@@ -320,7 +326,12 @@ function TradeSummary({ rows }) {
   </>;
 }
 
-export default function ComplexDetail({
+export default function ComplexDetail(props) {
+  const { complex_id, area_group } = props.home;
+  return <DetailContent key={JSON.stringify([complex_id, area_group])} {...props}/>;
+}
+
+function DetailContent({
   complex,
   home,
   onChangeGroup,
@@ -339,7 +350,9 @@ export default function ComplexDetail({
   noteSlot
 }) {
   const { detail } = useComplexInfo(complex.complex_id);
-  const { data: forecast, error: forecastError, retry: retryForecast } = forecastState;
+  const { data, error: forecastError, retry: retryForecast } = forecastState;
+  const forecast = useMemo(() => sanitizeForecast(data), [data]);
+  const [longTerm, setLongTerm] = useState(false);
   const explanation = forecast?.explanation;
   const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
 
@@ -413,9 +426,11 @@ export default function ComplexDetail({
       {partialNotice && <p className="partial-notice">일부 주택형 공급면적 미확인</p>}
     </div>
 
-    <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
-      lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
-      months={forecastMonths} setMonths={setForecastMonths}/>
+    <OutlookTabs longTerm={longTerm} onChange={setLongTerm}>
+      <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
+        lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
+        months={forecastMonths} setMonths={setForecastMonths}/>
+    </OutlookTabs>
 
     {trades && <TradeSummary rows={trades}/>}
 
@@ -433,13 +448,16 @@ export default function ComplexDetail({
         {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
     </details>
 
-    <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
+    {!longTerm && <><h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p></>}
     <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
       {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
         aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
     </div>
 
-    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>
+    {!longTerm && <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>}
+
+    <HoldingConditions complex={complex}/>
+    <Rentals complexId={home.complex_id} areaGroup={home.area_group}/>
 
     <section className="trade-history" aria-label="실거래 이력">
       <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EXCLUSIVE_BANDS, MEDIUM_CONFIDENCE_BADGE, MEDIUM_CONFIDENCE_NOTE, ONE_YEAR_FORECAST_CAUTION, PRICE_BANDS,
   PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok, formatWon, groupPyeongLabel,
-  hasOneYearForecast, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
+  forecastPeriodLabel, hasOneYearForecast, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
   isMediumConfidence, isOneYearHorizon, markerGroup, markerPyeongLabel, oneYearCautionFor, perPyeong, pickReturn, pyeongBasis,
   schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel, unitTypeLines } from "./display.mjs";
 
@@ -111,16 +111,20 @@ test("horizons are named by years when whole and carry their target months", () 
 
 test("period tabs reflect the available horizons, including a single mid horizon", () => {
   const groups = (...months) => horizonGroups(months.map(months => ({months})));
-  assert.equal(groups(3, 6), null);
-  assert.deepEqual(groups(3, 6, 12).map(g => g.label), ["단기 3·6개월", "중기 1년"]);
-  assert.deepEqual(groups(6, 24, 12).map(g => g.label), ["단기 6개월", "중기 1·2년"]);
+  assert.equal(groups(3, 24, 36), null);
+  assert.deepEqual(groups(3, 6).map(g => g.label), ["단기 3개월", "중기 6개월"]);
+  assert.deepEqual(groups(3, 6, 12).map(g => g.label), ["단기 3개월", "중기 6·12개월"]);
+  assert.deepEqual(groups(6, 24, 12).map(g => g.label), ["중기 6·12개월"]);
   assert.deepEqual(groups(6, 7, 12, 24, 25, 36).map(g => [g.key, g.forecasts.map(f => f.months)]),
-    [["short", [6]], ["mid", [7, 12, 24]], ["long", [25, 36]]]);
+    [["mid", [6, 12]]]);
 });
 
-test("API groups take precedence over month boundaries for tabs and rows", () => {
-  assert.equal(horizonGroups([{months: 12, horizon_group: "short"}]), null);
-  assert.deepEqual(horizonGroups([{months: 6, horizon_group: "mid"}]).map(g => g.key), ["mid"]);
+test("period buttons and groups ignore legacy API classifications and research horizons", () => {
+  const rows = [3, 6, 12, 24, 36, 48, 60].map(months => ({months, horizon_group: months === 3 ? "mid" : "short"}));
+  assert.deepEqual(rows.map(forecastPeriodLabel), ["단기 3개월", "중기 6개월", "중기 12개월", "", "", "", ""]);
+  assert.deepEqual(horizonGroups(rows).map(g => [g.key, g.forecasts.map(f => f.months)]),
+    [["short", [3]], ["mid", [6, 12]]]);
+  assert.equal(horizonGroups([rows[2]])[0].label, "중기 12개월");
 });
 
 test("amounts and changes follow the compact and full formats", () => {

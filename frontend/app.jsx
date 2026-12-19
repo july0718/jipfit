@@ -9,6 +9,7 @@ import { highlightPins } from "./mapHighlights.mjs";
 import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { DistrictSummary, sortComplexes } from "./ComplexList";
+import { isPublicMonth, publicComparisonProfile } from "./publicForecast.mjs";
 import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
@@ -73,7 +74,9 @@ function App() {
   const [report, setReport] = useState(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const account = useAccount();
+  const rawAccount = useAccount();
+  const profile = useMemo(() => publicComparisonProfile(rawAccount.profile), [rawAccount.profile]);
+  const account = {...rawAccount, profile};
   const pendingAccountAction = useRef(null);
   const previousUsername = useRef(null);
   useEffect(() => {
@@ -259,7 +262,7 @@ function App() {
     return next;
   }, [mapped, mapView, conditionScope, sort, horizon, effectiveFilters, listLoading]);
   const horizons = useMemo(() => [...new Set(mapped.flatMap(c => c.groups.flatMap(g =>
-    Object.keys(g.returns || {}).map(Number))))].sort((a, b) => a - b), [mapped]);
+    Object.keys(g.returns || {}).map(Number).filter(isPublicMonth))))].sort((a, b) => a - b), [mapped]);
   useEffect(() => {
     if (horizons.length && !horizons.includes(horizon)) setHorizon(horizons.includes(6) ? 6 : horizons[0]);
   }, [horizons]);
@@ -388,6 +391,7 @@ function App() {
   }, [load]);
   const selectSaved = useCallback(item => goTo(item.complex_id, item.area_group), [goTo]);
   const openSavedComparison = useCallback((items, months) => {
+    if (!isPublicMonth(months)) return;
     setCompared(items);
     setHorizon(months);
     openCompare();
