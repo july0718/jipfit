@@ -163,3 +163,25 @@ export async function loadActivities(id, areas, selected, signal, publish) {
     await request(rest.slice(i, i + 64), true);
   }
 }
+
+// 만원 단위 금액을 "8억 5,000만원" 형태로 바꾼다. 입력이 없거나 0 이하이면 빈 문자열이다.
+export function koreanAmount(manwon) {
+  const value = Math.round(Number(manwon));
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const eok = Math.floor(value / 10000), man = value % 10000;
+  const parts = [];
+  if (eok) parts.push(formatter.format(eok) + "억");
+  if (man) parts.push(formatter.format(man) + "만");
+  return parts.join(" ") + "원";
+}
+
+// 재계약 가정액과 현재 신규 시세를 비교하는 한 문장 결론. 비교할 수 없으면 null.
+export function renewalConclusion(scenario, median) {
+  if (!Number.isFinite(scenario) || !Number.isFinite(median) || median <= 0) return null;
+  const diff = scenario - median;
+  const head = "5% 인상 시(" + koreanAmount(scenario) + ") 현재 신규 시세(" + koreanAmount(median) + ")";
+  if (Math.abs(diff) <= median * 0.01) return {tone: "similar", text: head + "와 비슷한 수준입니다."};
+  return diff > 0
+    ? {tone: "higher", text: head + "보다 " + koreanAmount(diff) + " 비쌉니다 — 재계약 시 보증금 동결·인하 협상 여지가 있습니다."}
+    : {tone: "lower", text: head + "보다 " + koreanAmount(-diff) + " 낮습니다 — 인상 가정액이 현재 시세 안에 있습니다."};
+}

@@ -618,7 +618,7 @@ function App() {
               favoriteOf={favoriteOf} onToggleFavorite={toggleFavorite}/>
           </div>
           {selection && <div key={selection.complexId} className={paneClass("detail")}>
-            {home ? <ComplexDetail initialArea={selection.initialArea} complex={selectedComplex} home={home} onBack={closeDetail}
+            {home ? <ComplexDetail initialArea={selection.initialArea} initialMonths={horizon} onMonthsChange={setHorizon} complex={selectedComplex} home={home} onBack={closeDetail}
                 onChangeGroup={areaGroup => setSelection({complexId: selection.complexId, areaGroup})}
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
                 forecastState={forecastState}
@@ -651,7 +651,7 @@ function App() {
       {!panel.open && <button type="button" className={"panel-handle" + (compared.length > 0 ? " with-tray" : "")}
         onClick={() => setPanel(p => ({...p, open: true}))}>{panel.view === "list" ? "목록" : PANEL_TITLES[panel.view]} ›</button>}
       {compared.length > 0 && <CompareTray items={compared} remove={removeCompared}
-        clear={() => setCompared([])} open={openCompare}/>}
+        clear={() => setCompared([])} open={openCompare} months={horizon}/>}
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}

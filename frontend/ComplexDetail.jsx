@@ -143,8 +143,8 @@ function Contribution({ factor }) {
 function ForecastExplanation({ explanation, months }) {
   const horizon = horizonExplanation(explanation, months);
   if (!horizon) return null;
-  return <details className="forecast-explanation forecast-reasons">
-    <summary>왜 이렇게 예상했나요?</summary>
+  return <section className="forecast-explanation forecast-reasons drawer-section">
+    <h4>왜 이렇게 예상했나요?</h4>
     <dl>
       <div><dt>{horizonLabel(months)} 후 평상시 예측</dt><dd>{formatChange(horizon.reference_percent)}</dd></div>
       {horizon.factors.map(factor => <Contribution key={factor.key} factor={factor}/>)}
@@ -155,7 +155,7 @@ function ForecastExplanation({ explanation, months }) {
     {explanation.regime && <strong>지역 국면 · {explanation.regime}</strong>}
     {explanation.regime_sentence && <p>{explanation.regime_sentence}</p>}
     {explanation.note && <small>{explanation.note}</small>}
-  </details>;
+  </section>;
 }
 
 const SCHOOL_ANALYSIS_NOTE = "같은 구 안에서 학군 상위 단지는 가격이 27~37% 높았지만, 이후 1년 상승률 차이는 해마다 달랐습니다(2019~2024 분석).";
@@ -164,8 +164,8 @@ function SchoolReference({ info }) {
   const rows = schoolReferenceRows(info);
   if (!rows) return null;
   return <>
-  <details className="forecast-explanation forecast-reasons school-reference">
-    <summary>학군 참고 정보</summary>
+  <section className="forecast-explanation forecast-reasons school-reference drawer-section">
+    <h4>학군 참고 정보</h4>
     <p>예측에 쓰지 않은 참고 정보입니다. 재수 비율은 공시 '기타' 기준 추정치로, 실제 재수율과 다를 수 있습니다.</p>
     <strong>같은 구의 가까운 중학교 · 특목고·자사고 진학률</strong>
     <dl>{rows.schools.map(({ name, distance, rate }) =>
@@ -175,7 +175,7 @@ function SchoolReference({ info }) {
     <dl>{rows.group.map(({ label, rate, rank }) =>
       <div key={label}><dt>{label}</dt><dd>{rate} · {rank}위</dd></div>)}</dl>
     <small>{info.source}</small>
-  </details>
+  </section>
   <small className="school-reference-note">{SCHOOL_ANALYSIS_NOTE}</small>
   </>;
 }
@@ -189,6 +189,25 @@ function Range24Summary({ range }) {
     <p className="confidence-badge">참고용 · 실측 포함률 약 {Math.round(range.coverage_pct)}%</p>
     <p className="confidence-note">실측 포함률은 과거 검증 사례 {range.validation_n.toLocaleString("ko-KR")}건 중 실제 가격이 제시한 범위에 들어온 비율이에요.
       24개월 뒤에는 시장 변화로 불확실성이 커져 실제 거래 가격이 이 범위를 벗어날 수 있어요.</p>
+  </div>;
+}
+
+function Hero({ home, data, forecast, months }) {
+  const price = home.marker_price_manwon;
+  const hasRange = forecast.low_price_manwon != null && forecast.high_price_manwon != null;
+  return <div className="forecast-hero" aria-live="polite">
+    <span className="hero-label">{horizonLabel(months)} 후 예상 · {targetMonth(data.as_of, months)}</span>
+    <p className="hero-line">
+      <span>{price ? formatEok(price) : "—"}</span>
+      <i aria-hidden="true">→</i>
+      <strong>{formatEok(forecast.price_manwon)}</strong>
+      <b className={changeClass(forecast.return_percent)}>({formatChange(forecast.return_percent)} · {horizonLabel(months)})</b>
+    </p>
+    {hasRange && <p className="hero-range">80% 예상 범위 <b>{formatEok(forecast.low_price_manwon)} ~ {formatEok(forecast.high_price_manwon)}</b></p>}
+    <small className="hero-base">
+      {price ? "현재가 = 최근 실거래가 " + [home.last_contract_date, markerPyeongLabel(home)].filter(Boolean).join(" · ")
+        : "최근 실거래가 없음 · 유효 거래 없음"}
+    </small>
   </div>;
 }
 
@@ -215,105 +234,104 @@ export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report
     : report
       ? "과거 오차 집계 준비 중" + (report.live?.first_month ? ` · 실시간 추적 ${report.live.first_month}부터 기록` : "")
       : null;
+  const selectedIsOneYear = Boolean(selectedForecast && isOneYearHorizon(selectedForecast.months));
 
   return <section className="forecast-card" aria-label="매매가 예측">
-    <div className="latest-trade-line">
-      <span>최근 실거래가</span>
-      {home.marker_price_manwon
-        ? <><strong>{formatEok(home.marker_price_manwon)}</strong>
-            <small>{[home.last_contract_date, markerPyeongLabel(home)].filter(Boolean).join(" · ")}</small></>
-        : <small>유효 거래 없음</small>}
-    </div>
-
-    {data === null ? <p className="forecast-empty">
-      선택한 면적군의 예측을 제공할 수 없어요. 거래가 부족하거나 모델 입력이 없는 경우에 해당할 수 있어요. 과거 거래는 계속 확인할 수 있어요.
-    </p> : error ? <p role="alert">
+    {data === null ? <>
+      <div className="latest-trade-line">
+        <span>최근 실거래가</span>
+        {home.marker_price_manwon
+          ? <><strong>{formatEok(home.marker_price_manwon)}</strong>
+              <small>{[home.last_contract_date, markerPyeongLabel(home)].filter(Boolean).join(" · ")}</small></>
+          : <small>유효 거래 없음</small>}
+      </div>
+      <p className="forecast-empty">
+        선택한 면적군의 예측을 제공할 수 없어요. 거래가 부족하거나 모델 입력이 없는 경우에 해당할 수 있어요. 과거 거래는 계속 확인할 수 있어요.
+      </p></> : error ? <p role="alert">
       예측 요청 실패 · {error} <button type="button" onClick={retry}>다시 예측</button>
     </p> : !data ? <p className="forecast-loading">예측값을 계산하고 있습니다.</p> : <>
-      {!range && isMediumConfidence(data) && <>
-        <p className="confidence-badge" role="note">{MEDIUM_CONFIDENCE_BADGE}</p>
-        <p className="confidence-note" role="note">{MEDIUM_CONFIDENCE_NOTE}</p>
-      </>}
-      <div className="reference">
-        <span>예측 기준 가격 · {data.as_of} 기준</span>
-        <strong>{formatWon(data.reference_price_manwon)}</strong>
-        <small>가격 전망을 계산하는 출발점</small>
-      </div>
       <div className="forecast-periods" aria-label="미래 전망 기간">{data.forecasts.map(f =>
         <button type="button" key={f.months} aria-pressed={months === f.months}
           onClick={() => setMonths(f.months)}>{forecastPeriodLabel(f)}</button>)}
         {data.range_24 && <button type="button" aria-pressed={months === 24}
           onClick={() => setMonths(24)}>24개월</button>}
       </div>
-      {range ? <Range24Summary range={range}/> : <>
-      {selectedForecast && <div className="forecast-summary" aria-live="polite">
-        <span>{horizonLabel(months)} 후 예상 가격 · {targetMonth(data.as_of, months)}</span>
-        <strong>{formatWon(selectedForecast.price_manwon)}</strong>
-        <small>예측 기준 대비 {formatChange(selectedForecast.return_percent)} · {formatWon(selectedForecast.price_manwon - data.reference_price_manwon)}</small>
-        {isOneYearHorizon(selectedForecast.months) &&
-          <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
-      </div>}
-      {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
-      <SchoolReference info={data.explanation?.school_reference}/>
-      <FutureInfo info={data.explanation?.future_info}/>
-      <details className="forecast-explanation"><summary>최근 실거래가와 예측 기준 가격은 왜 다른가요?</summary>
-        <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
-      </details>
-
-      <details className="forecast-all-periods"><summary>전체 기간의 예상 가격 보기</summary>
-      {groups && <div className="horizon-tabs" role="tablist" aria-label="예측 기간 구분">
-        <button type="button" role="tab" aria-selected={groupKey === "all"}
-          onClick={() => setGroupKey("all")}>전체</button>
-        {groups.map(tab => <button key={tab.key} type="button" role="tab"
-          aria-selected={groupKey === tab.key} onClick={() => setGroupKey(tab.key)}>{tab.label}</button>)}
-      </div>}
-
-      <div className="forecast-table-wrap">
-        <table className="forecast-table">
-          <thead><tr>
-            <th>기간</th>
-            <th>대상 연월</th>
-            <th>예상가</th>
-            <th>모델 기준가 대비</th>
-            {hasInterval && <th>80% 예측 범위</th>}
-          </tr></thead>
-          <tbody>{rows.map(f => <tr key={f.months}>
-            <th scope="row">{horizonLabel(f.months)}</th>
-            <td className="target-cell">
-              <span>{targetMonth(data.as_of, f.months)}</span>
-              <small>{targetWindow(data.as_of, f.months)} 거래 기준</small>
-            </td>
-            <td>{formatWon(f.price_manwon)}</td>
-            <td className={changeClass(f.return_percent)}>
-              <span>{formatChange(f.return_percent)}</span>
-            </td>
-            {hasInterval && <td>{f.low_price_manwon != null && f.high_price_manwon != null
-              ? formatEok(f.low_price_manwon) + "~" + formatEok(f.high_price_manwon) : "자료 부족"}</td>}
-          </tr>)}</tbody>
-        </table>
-      </div>
-      {hasOneYearForecast(rows) &&
-        <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
-      </details>
-      <p className="past-error-line">80%는 모델이 설정한 명목 범위입니다. 실제 포함률은 검증 결과에서 확인하세요.
-        {data.forecasts.some(f => f.low_price_manwon == null || f.high_price_manwon == null) &&
-          " 유효한 상한과 하한이 모두 확인되지 않은 기간은 범위를 표시하지 않습니다."}</p>
-      {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
-      {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
-      <div className="forecast-caveat">
-        <p className="past-error-line">{targetMonth(data.as_of, -2)} 계약 거래까지 반영{data.calculated_at ? " · 계산 " + seoulTime(data.calculated_at) : ""}</p>
-        <p className="past-error-line">과거 실거래, 금리, 구별 지수로 만든 통계 모델의 추정치입니다.{" "}
-          {onOpenPerformance && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}</p>
-        <p className="past-error-line">실제 거래 가격을 보장하지 않으며 투자 권유가 아닙니다.</p>
-      </div>
+      {!range && isMediumConfidence(data) && <>
+        <p className="confidence-badge" role="note">{MEDIUM_CONFIDENCE_BADGE}</p>
+        <p className="confidence-note" role="note">{MEDIUM_CONFIDENCE_NOTE}</p>
+      </>}
+      {range ? <Range24Summary range={range}/> : selectedForecast && <>
+        <Hero home={home} data={data} forecast={selectedForecast} months={months}/>
+        {selectedIsOneYear && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
+        <p className="reference-note">
+          <span className="info-mark" tabIndex={0} title="변동률은 예측 기준 가격 대비입니다. 최근 실거래 한 건과 다를 수 있어요.">ⓘ 기준가 차이</span>{" "}
+          변동률은 예측 기준 가격 {formatWon(data.reference_price_manwon)}({data.as_of} 기준) 대비입니다.</p>
       </>}
     </>}
 
-    <div className="forecast-meta">
-      <small>{lastSyncAt ? "거래 동기화 " + seoulTime(lastSyncAt) + " (한국시간)" : "거래 동기화 기록 없음"}</small>
-      {onOpenPerformance && !data && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}
-    </div>
-    {!range && data?.model_version && <small className="model-version">모델 {data.model_version}</small>}
+    <details className="forecast-drawer">
+      <summary>예측 근거 · 검증 · 고지</summary>
+      {data && !range && <>
+        {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
+        <SchoolReference info={data.explanation?.school_reference}/>
+        <FutureInfo info={data.explanation?.future_info}/>
+        <section className="drawer-section forecast-explanation">
+          <h4>최근 실거래가와 예측 기준 가격은 왜 다른가요?</h4>
+          <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
+        </section>
+        <section className="drawer-section forecast-all-periods">
+          <h4>전체 기간의 예상 가격</h4>
+          {groups && <div className="horizon-tabs" role="tablist" aria-label="예측 기간 구분">
+            <button type="button" role="tab" aria-selected={groupKey === "all"}
+              onClick={() => setGroupKey("all")}>전체</button>
+            {groups.map(tab => <button key={tab.key} type="button" role="tab"
+              aria-selected={groupKey === tab.key} onClick={() => setGroupKey(tab.key)}>{tab.label}</button>)}
+          </div>}
+          <div className="forecast-table-wrap">
+            <table className="forecast-table">
+              <thead><tr>
+                <th>기간</th>
+                <th>대상 연월</th>
+                <th>예상가</th>
+                <th>모델 기준가 대비</th>
+                {hasInterval && <th>80% 예측 범위</th>}
+              </tr></thead>
+              <tbody>{rows.map(f => <tr key={f.months}>
+                <th scope="row">{horizonLabel(f.months)}</th>
+                <td className="target-cell">
+                  <span>{targetMonth(data.as_of, f.months)}</span>
+                  <small>{targetWindow(data.as_of, f.months)} 거래 기준</small>
+                </td>
+                <td>{formatWon(f.price_manwon)}</td>
+                <td className={changeClass(f.return_percent)}>
+                  <span>{formatChange(f.return_percent)}</span>
+                </td>
+                {hasInterval && <td>{f.low_price_manwon != null && f.high_price_manwon != null
+                  ? formatEok(f.low_price_manwon) + "~" + formatEok(f.high_price_manwon) : "자료 부족"}</td>}
+              </tr>)}</tbody>
+            </table>
+          </div>
+          {/* 상단 배너가 12개월 선택 때 이미 보여 주므로, 다른 기간을 고른 경우에만 표에서 한 번 알린다. */}
+          {!selectedIsOneYear && hasOneYearForecast(rows) &&
+            <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
+        </section>
+        <p className="past-error-line">80%는 모델이 설정한 명목 범위입니다. 실제 포함률은 검증 결과에서 확인하세요.
+          {data.forecasts.some(f => f.low_price_manwon == null || f.high_price_manwon == null) &&
+            " 유효한 상한과 하한이 모두 확인되지 않은 기간은 범위를 표시하지 않습니다."}</p>
+        {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
+        {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
+        <div className="forecast-caveat">
+          <p className="past-error-line">{targetMonth(data.as_of, -2)} 계약 거래까지 반영{data.calculated_at ? " · 계산 " + seoulTime(data.calculated_at) : ""}</p>
+          <p className="past-error-line">과거 실거래, 금리, 구별 지수로 만든 통계 모델의 추정치입니다.</p>
+          <p className="past-error-line">실제 거래 가격을 보장하지 않으며 투자 권유가 아닙니다.</p>
+        </div>
+      </>}
+      <div className="forecast-meta">
+        <small>{lastSyncAt ? "거래 동기화 " + seoulTime(lastSyncAt) + " (한국시간)" : "거래 동기화 기록 없음"}</small>
+        {onOpenPerformance && <button type="button" className="link-button" onClick={onOpenPerformance}>예측 근거 보기</button>}
+      </div>
+      {!range && data?.model_version && <small className="model-version">모델 {data.model_version}</small>}
+    </details>
   </section>;
 }
 
@@ -351,7 +369,7 @@ export default function ComplexDetail(props) {
 }
 
 function DetailContent({
-  tab, setTab, initialArea,
+  tab, setTab, initialArea, initialMonths, onMonthsChange,
   complex,
   home,
   onChangeGroup,
@@ -378,10 +396,15 @@ function DetailContent({
 
   const [years, setYears] = useState(3);
   const [page, setPage] = useState(0);
-  const [forecastMonths, setForecastMonths] = useState(12);
+  // 지도·목록에서 고른 기간을 이어받고, 24개월(목록에 없는 기간)만 상세 안에서 따로 둔다.
+  const [forecastMonths, setForecastMonthsLocal] = useState(initialMonths || 6);
+  const setForecastMonths = months => {
+    setForecastMonthsLocal(months);
+    if (months !== 24) onMonthsChange?.(months);
+  };
   useEffect(() => {
     if (forecastMonths === 24 && forecast?.range_24) return;
-    if (forecast && !forecast.forecasts.some(f => f.months === forecastMonths)) setForecastMonths(forecast.forecasts[0]?.months || 12);
+    if (forecast && !forecast.forecasts.some(f => f.months === forecastMonths)) setForecastMonthsLocal(forecast.forecasts[0]?.months || 6);
   }, [forecast, forecastMonths]);
   const visibleForecast = useMemo(() => forecast ? {...forecast,
     forecasts: forecast.forecasts.filter(f => f.months <= forecastMonths)} : forecast, [forecast, forecastMonths]);
@@ -456,7 +479,16 @@ function DetailContent({
         months={forecastMonths} setMonths={setForecastMonths}/>
     </OutlookTabs>
 
-    {tab === 0 && trades && <TradeSummary rows={trades}/>}
+    {tab === 0 && <>
+    <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
+    <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
+      {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
+        aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
+    </div>
+
+    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast} months={forecastMonths}/>
+    {trades && <TradeSummary rows={trades}/>}
+    </>}
     {tab === 2 && <HoldingConditions complex={complex}/>}
 
     <details className="detail-facilities">
@@ -474,14 +506,6 @@ function DetailContent({
     </details>
 
     {tab === 0 && <>
-    <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
-    <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
-      {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
-        aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
-    </div>
-
-    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast} months={forecastMonths}/>
-
     <section className="trade-history" aria-label="실거래 이력">
       <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>
       {tradesError ? <p role="alert">{tradesError} <button type="button" onClick={retryTrades}>다시 조회</button></p>

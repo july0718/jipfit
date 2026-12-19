@@ -130,3 +130,19 @@ test("Pages permits GET only for rentals", async t => {
   assert.equal(mock.mock.callCount(), 1);
   assert.equal(String(mock.mock.calls[0].arguments[0]), "https://api.example.org" + url);
 });
+
+import {koreanAmount, renewalConclusion} from "./rentals.mjs";
+test("koreanAmount formats 만원 input as 억 text and blanks invalid input", () => {
+  assert.equal(koreanAmount(85000), "8억 5,000만원");
+  assert.equal(koreanAmount(100000), "10억원");
+  assert.equal(koreanAmount(9250), "9,250만원");
+  for (const bad of ["", 0, -1, NaN, "abc"]) assert.equal(koreanAmount(bad), "");
+});
+test("renewalConclusion branches by gap and refuses missing data", () => {
+  const high = renewalConclusion(89250, 80000);
+  assert.equal(high.tone, "higher");
+  assert.match(high.text, /8억 9,250만원.*8억원.*9,250만원 비쌉니다.*협상 여지/);
+  assert.equal(renewalConclusion(70000, 80000).tone, "lower");
+  assert.equal(renewalConclusion(80400, 80000).tone, "similar");
+  assert.equal(renewalConclusion(80000, null), null);
+});
