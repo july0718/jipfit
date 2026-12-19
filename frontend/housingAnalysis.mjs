@@ -120,3 +120,120 @@ export function comparisonHighlights(rows) {
   }
   return result;
 }
+
+// ---- Comparison radar: a fixed 0~10 scale, never relative to the other compared complexes ----
+// `ten` is the value that scores 10, `zero` the value that scores 0; in between the score is linear,
+// except the trade volume, which follows log(1+n)/log(25).
+export const RADAR_AXES = [
+  {key: "age", label: "신축", ten: "0년", zero: "40년 이상", rule: "직선"},
+  {key: "station", label: "지하철", ten: "200m 이하", zero: "1,000m 이상", rule: "직선"},
+  {key: "elementary", label: "초등학교", ten: "100m 이하", zero: "700m 이상", rule: "직선"},
+  {key: "middle", label: "중학교", ten: "200m 이하", zero: "1,200m 이상", rule: "직선"},
+  {key: "volume", label: "거래량", ten: "24건 이상", zero: "0건", rule: "log(1+n)/log(25)"}
+];
+export const RADAR_MIN_AXES = 3;
+
+const clampScore = score => Math.max(0, Math.min(10, score));
+// 10 at or below `best`, 0 at or above `worst`, straight in between. Unknown or non-positive values have no score.
+export function distanceScore(value, best, worst) {
+  const number = Number(value);
+  if (value == null || value === "" || !Number.isFinite(number) || number < 0) return null;
+  return clampScore(10 * (worst - number) / (worst - best));
+}
+export const ageScore = years => distanceScore(years, 0, 40);
+export const stationScore = meters => distanceScore(meters, 200, 1000);
+export const elementaryScore = meters => distanceScore(meters, 100, 700);
+export const middleScore = meters => distanceScore(meters, 200, 1200);
+export function volumeScore(count) {
+  const number = Number(count);
+  if (count == null || count === "" || !Number.isFinite(number) || number < 0) return null;
+  return clampScore(10 * Math.log(1 + number) / Math.log(25));
+}
+
+// Valid (not cancelled) trades dated within the 12 months up to and including `today`.
+export function recentTradeCount(trades, today = new Date()) {
+  const end = new Date(today), start = new Date(today);
+  start.setFullYear(start.getFullYear() - 1);
+  const iso = date => date.toISOString().slice(0, 10);
+  const [from, to] = [iso(start), iso(end)];
+  return (trades || []).filter(row => !row.is_cancelled && Number(row.price_manwon) > 0 &&
+    typeof row.contract_date === "string" && row.contract_date.slice(0, 10) > from && row.contract_date.slice(0, 10) <= to).length;
+}
+
+// One entry per axis in RADAR_AXES order: {key, label, raw, score, text}. A missing raw value has score null
+// and text "자료 없음"; it is never drawn as 0. `tradeCount` is null while the trades are unknown.
+export function radarValues({built, facilities, tradeCount}, today = new Date()) {
+  const year = Number(built) > 0 ? Number(today.getFullYear()) - Number(built) : null;
+  const meters = value => Number.isFinite(Number(value)) && value != null ? Number(value) : null;
+  const station = meters(facilities?.station?.[2]);
+  const elementary = meters(schoolAt(facilities, "초등학교")?.[2]);
+  const middle = meters(schoolAt(facilities, "중학교")?.[2]);
+  const count = tradeCount == null ? null : Number(tradeCount);
+  const fmt = value => Math.round(value).toLocaleString("ko-KR") + "m";
+  const raws = [
+    [year == null ? null : Math.max(0, year), ageScore, () => Number(built) + "년"],
+    [station, stationScore, () => "역 " + fmt(station)],
+    [elementary, elementaryScore, () => "학교 " + fmt(elementary)],
+    [middle, middleScore, () => "학교 " + fmt(middle)],
+    [count, volumeScore, () => "거래 " + count.toLocaleString("ko-KR") + "건"]
+  ];
+  return RADAR_AXES.map(({key, label}, i) => {
+    const [raw, score, text] = raws[i];
+    const value = raw == null ? null : score(raw);
+    return {key, label, raw, score: value, text: value == null ? "자료 없음" : text()};
+  });
+}
+
+// A shape is drawn only from at least three scored axes.
+export const radarDrawable = values => values.filter(value => value.score != null).length >= RADAR_MIN_AXES;
+
+// Vertex of axis `index` of `count` at `score` (0~10); axis 0 points up and the rest follow clockwise.
+export function radarPoint(index, count, score, cx, cy, radius) {
+  const angle = -Math.PI / 2 + index * 2 * Math.PI / count;
+  const length = radius * clampScore(score) / 10;
+  return [cx + length * Math.cos(angle), cy + length * Math.sin(angle)];
+}
+
+// ---- Comparison price distribution: the same price bins for every complex ----
+const BIN_WIDTHS = [5000, 10000, 20000, 50000]; // 0.5, 1, 2 and 5 eok in manwon
+export const DISTRIBUTION_MAX_BINS = 8;
+export const DISTRIBUTION_FEW = 5;
+
+// Valid trades from the three years up to and including `today`.
+export function tradesWithinYears(trades, years, today = new Date()) {
+  const start = new Date(today);
+  start.setFullYear(start.getFullYear() - years);
+  const from = start.toISOString().slice(0, 10), to = new Date(today).toISOString().slice(0, 10);
+  return (trades || []).filter(row => !row.is_cancelled && Number(row.price_manwon) > 0 &&
+    typeof row.contract_date === "string" && row.contract_date.slice(0, 10) > from && row.contract_date.slice(0, 10) <= to);
+}
+
+// `lists` holds the compared complexes' recent trades (null while unknown). The bin width is the smallest of
+// 0.5·1·2·5 eok that keeps the whole range at 8 bins or fewer. Returns null without any trade at all.
+export function priceDistribution(lists) {
+  const prices = lists.flatMap(rows => (rows || []).map(row => Number(row.price_manwon)));
+  if (!prices.length) return null;
+  const low = Math.min(...prices), high = Math.max(...prices);
+  const width = BIN_WIDTHS.find(w => Math.floor(high / w) - Math.floor(low / w) + 1 <= DISTRIBUTION_MAX_BINS) ??
+    BIN_WIDTHS[BIN_WIDTHS.length - 1];
+  const first = Math.floor(low / width), total = Math.floor(high / width) - first + 1;
+  const bins = Array.from({length: total}, (_, i) => ({from: (first + i) * width, to: (first + i + 1) * width}));
+  const series = lists.map(rows => {
+    if (rows == null) return null;
+    const counts = bins.map(() => 0);
+    for (const row of rows) counts[Math.floor(Number(row.price_manwon) / width) - first]++;
+    const peak = Math.max(0, ...counts);
+    return {counts, total: rows.length, peak, few: rows.length < DISTRIBUTION_FEW};
+  });
+  return {width, bins, series};
+}
+
+// Which entries hold the best value. Fewer than two known values, or all the same, mark nothing.
+// `better` is "high" (newer, larger) or "low" (closer).
+export function bestIndexes(values, better) {
+  const known = values.map(Number).map((value, i) => values[i] == null || !Number.isFinite(value) ? null : value);
+  const present = known.filter(value => value != null);
+  if (present.length < 2 || new Set(present).size === 1) return [];
+  const target = better === "low" ? Math.min(...present) : Math.max(...present);
+  return known.flatMap((value, i) => value === target ? [i] : []);
+}

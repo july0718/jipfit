@@ -530,7 +530,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline(props) {
   return Number(props.saleBase) > 0 ? <DepositTimeline {...props}/> : <PriceTimeline {...props}/>;
 });
 
-const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
+export const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
 
 function comparisonSeries(column) {
   const history = monthlySeries(column.data?.trades || []).filter(p => p.count > 0 && p.price != null);
@@ -550,7 +550,7 @@ function comparisonSeries(column) {
 }
 
 // Each ranked color also has a different point shape, so the series never rely on color alone.
-function ComparisonPoint({ index, x, y, r, color, hollow = false }) {
+export function ComparisonPoint({ index, x, y, r, color, hollow = false }) {
   const paint = {fill: hollow ? "#fff" : color, stroke: hollow ? color : "none", strokeWidth: hollow ? 1.5 : 0};
   if (index % 4 === 0) return <circle cx={x} cy={y} r={r} {...paint}/>;
   if (index % 4 === 1) return <rect x={x - r} y={y - r} width={r * 2} height={r * 2} rx={r * 0.22} {...paint}/>;
@@ -558,7 +558,7 @@ function ComparisonPoint({ index, x, y, r, color, hollow = false }) {
   return <path d={`M${x} ${y - r}L${x + r} ${y + r}L${x - r} ${y + r}Z`} {...paint}/>;
 }
 
-export function ComparisonChart({ columns, initialMode = "price" }) {
+export function ComparisonChart({ columns, initialMode = "price", hideCaution = false }) {
   const [mode, setMode] = useState(initialMode === "index" ? "index" : "price");
   const series = useMemo(() => columns.map(comparisonSeries), [columns]);
   const base = commonBase(series.map(s => s.history));
@@ -660,7 +660,7 @@ export function ComparisonChart({ columns, initialMode = "price" }) {
     <small>{effectiveMode === "index"
       ? `${base.label}의 월 중앙값을 100으로 두고 실거래와 예측을 같은 기준으로 환산했습니다.`
       : "실선은 월별 실거래 중앙값, 점선은 모델 기준가에서 각 기간 예측가까지의 추이입니다."}</small>
-    {series.some(s => hasOneYearForecast(s.future)) &&
+    {!hideCaution && series.some(s => hasOneYearForecast(s.future)) &&
       <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
   </figure>;
 }

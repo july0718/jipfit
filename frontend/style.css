@@ -1273,3 +1273,114 @@ thead th { color:var(--muted); font-size:12px; }
   .app[data-tray="false"][data-sheet="summary"] .coordinate-map .map-zoom { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--pill-height) + 10px); }
   .app[data-tray="false"][data-sheet="summary"] .map-box > .map-status { bottom:calc(var(--sheet-summary-height) + var(--sheet-safe) + 8px + var(--pill-height) + 8px); }
 }
+
+/* === UI-G 시작: 비교 화면 — 오각형·가격 위치·분포 === */
+.series-number { display:inline-flex; align-items:center; justify-content:center; width:1.35em; height:1.35em; margin-right:.3em; border-radius:50%; color:#fff; font-size:.8em; font-weight:700; font-variant-numeric:tabular-nums; vertical-align:middle; }
+.compare-glance { display:grid; gap:20px; margin-top:20px; padding-top:18px; border-top:1px solid var(--line); }
+.radar-block { display:grid; gap:16px; grid-template-columns:minmax(0,340px) minmax(0,1fr); align-items:start; }
+.radar-figure { display:grid; gap:6px; justify-items:center; }
+.radar-figure > svg { width:100%; max-width:340px; height:auto; }
+.radar-legend { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:0; padding:0; list-style:none; }
+.radar-legend button { display:inline-flex; align-items:center; gap:4px; min-height:36px; padding:0 10px; font-size:12px; }
+.radar-legend button[aria-pressed=true] { border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+.radar-legend svg { width:30px; height:14px; }
+.compare-dialog .radar-values th, .compare-dialog .radar-values td, .compare-dialog .radar-standards th, .compare-dialog .radar-standards td { min-width:0; }
+.radar-values { width:100%; min-width:0; font-size:13px; font-variant-numeric:tabular-nums; }
+.radar-values th, .radar-values td { padding:5px 8px; text-align:left; }
+.radar-note, .radar-basis { margin:8px 0 0; font-size:12px; }
+.radar-standards { margin-top:6px; font-size:12px; }
+.radar-standards summary { min-height:44px; display:flex; align-items:center; cursor:pointer; color:var(--accent); }
+.radar-standards table { min-width:0; font-size:12px; }
+.price-positions ul { margin:0; padding:0; list-style:none; }
+.position-key { display:flex; flex-wrap:wrap; gap:4px 14px; margin:0 0 6px; font-size:12px; }
+.key-dot, .key-ring, .key-diamond { display:inline-block; width:10px; height:10px; margin-right:2px; background:var(--muted); }
+.key-dot { border-radius:50%; }
+.key-ring { border-radius:50%; background:#fff; border:2px solid var(--muted); box-sizing:border-box; }
+.key-diamond { transform:rotate(45deg) scale(.8); }
+.position-row { display:grid; grid-template-columns:minmax(7em,11em) minmax(0,1fr); align-items:center; gap:8px; min-height:34px; }
+.position-row.dim { opacity:.35; }
+.position-name { overflow-wrap:anywhere; font-size:13px; font-weight:700; }
+.position-row > svg { width:100%; max-width:420px; height:auto; }
+.position-axis > svg { max-width:420px; }
+.position-none { grid-column:2; margin-top:-6px; }
+.price-distribution { margin-top:22px; }
+.price-distribution h3 { margin:0 0 4px; font-size:16px; }
+.distribution-basis { margin:0 0 10px; font-size:12px; }
+.distribution-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:16px; }
+.distribution-column h4 { margin:0 0 6px; font-size:13px; }
+.distribution-column ol { margin:0; padding:0; list-style:none; display:grid; gap:3px; }
+.distribution-column li { display:grid; grid-template-columns:5.6em minmax(0,1fr) 3em 2.6em; align-items:center; gap:6px; font-size:12px; font-variant-numeric:tabular-nums; }
+.dist-bar { height:12px; background:var(--soft); border-radius:3px; overflow:hidden; }
+.dist-bar i { display:block; height:100%; min-width:0; }
+.dist-count { text-align:right; }
+.dist-peak { color:var(--accent); font-size:11px; }
+.distribution-few { margin:0 0 6px; font-size:12px; color:var(--warn); }
+@media (max-width:959px) {
+  .radar-block { grid-template-columns:minmax(0,1fr); }
+  .radar-figure > svg { max-width:320px; }
+  .position-row { grid-template-columns:minmax(0,1fr); gap:2px; }
+  .position-none { grid-column:1; margin-top:0; }
+  .position-axis > span { display:none; }
+  .distribution-grid { grid-template-columns:minmax(0,1fr); }
+  .radar-legend button { min-height:44px; }
+}
+/* G: one fixed row, fixed complex cards, three tabs, the save dialog and the best-value mark */
+.compare-top .compare-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; padding:8px clamp(14px,3vw,30px); }
+.compare-bar h2 { flex:1 1 auto; margin:0; font-size:17px; white-space:nowrap; }
+.compare-bar h2 span { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; }
+.compare-periods { display:flex; gap:4px; }
+.compare-periods button, .compare-save-open { min-height:44px; padding:0 12px; font-size:13px; }
+.compare-periods button { min-width:56px; }
+.compare-periods button[aria-pressed=true] { color:#fff; background:var(--accent); border-color:var(--accent); font-weight:700; }
+.compare-bar .compare-close { min-width:44px; min-height:44px; padding:0; font-size:22px; line-height:1; }
+.compare-body > .compare-toolbar { display:block; padding:0 0 10px; }
+.compare-dialog .radar-values, .compare-dialog .radar-standards table { min-width:0; }
+.compare-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px; padding:0 clamp(14px,3vw,30px) 10px; }
+.compare-card { position:relative; min-width:0; min-height:96px; padding:6px 10px 8px; border:1px solid var(--line); border-left:4px solid var(--series); border-radius:10px; background:var(--paper); cursor:pointer; }
+.compare-card.dim { opacity:.45; }
+.compare-card.active { box-shadow:0 0 0 2px var(--series); }
+.compare-card p { margin:0; line-height:1.4; }
+.compare-card-head { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.compare-card-head h4 { min-width:0; margin:0; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.compare-card-remove { flex:none; width:28px; height:28px; min-height:0; padding:0; border:0; background:transparent; color:var(--muted); font-size:18px; line-height:1; }
+.compare-card-area { margin:0; font-size:12px; }
+.compare-card-path { margin:0; font-size:12px; line-height:1.4; font-variant-numeric:tabular-nums; }
+.compare-card-path > span { display:block; white-space:nowrap; }
+.compare-card-path b { color:var(--ink); font-size:13px; }
+.compare-card-change { margin:1px 0 0; font-size:12px; }
+.compare-card-change strong { font-variant-numeric:tabular-nums; }
+.compare-card-badge { display:inline; font-size:11px; }
+.compare-card-state { margin:0; font-size:12px; }
+.compare-card-short { display:none; }
+.compare-tabs { display:flex; gap:4px; margin:0 0 14px; border-bottom:1px solid var(--line); }
+.compare-tabs button { min-height:44px; padding:0 18px; border:0; border-bottom:3px solid transparent; border-radius:0; background:transparent; font-weight:700; color:var(--muted); }
+.compare-tabs button[aria-selected=true] { color:var(--accent); border-bottom-color:var(--accent); }
+.compare-panel .compare-glance { margin-top:0; padding-top:0; border-top:0; }
+.compare-body > .forecast-caution { margin:0 0 12px; }
+.compare-evidence { margin-top:20px; padding-top:12px; border-top:1px solid var(--line); }
+.compare-evidence > p { margin:0; font-size:13px; }
+.compare-notes summary { display:flex; align-items:center; min-height:44px; cursor:pointer; color:var(--accent); font-size:12px; }
+.compare-notes p { margin:6px 0; font-size:12px; line-height:1.7; }
+.compare-save-dialog { width:min(420px,92vw); padding:18px; border:0; border-radius:14px; color:var(--ink); }
+.compare-save-dialog::backdrop { background:rgb(10 28 24 / 48%); }
+.compare-save-dialog .comparison-save { margin:0; padding:0; border:0; }
+.compare-save-dialog h3 { flex-basis:100%; margin:0; font-size:16px; }
+.compare-save-dialog button { min-height:44px; }
+.compare-best { font-weight:800; color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
+.compare-dialog .compare-scroll { margin-top:8px; }
+@media (max-width:959px) {
+  .compare-bar { flex-wrap:nowrap; gap:6px; padding:6px 12px; }
+  .compare-title-long { display:none; }
+  .compare-bar h2 { font-size:15px; }
+  .compare-periods { gap:3px; }
+  .compare-periods button, .compare-save-open { padding:0 8px; min-width:44px; }
+  .compare-cards { grid-template-columns:minmax(0,1fr); gap:3px; padding:0 12px 6px; }
+  .compare-card { display:flex; align-items:center; gap:6px; min-height:44px; padding:0 0 0 8px; }
+  .compare-card-head { flex:1 1 auto; min-width:0; }
+  .compare-card-area, .compare-card-path, .compare-card-change, .compare-card-state { display:none; }
+  .compare-card-short { display:block; flex:none; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .compare-card-remove { width:44px; height:44px; }
+  .compare-tabs button { flex:1 1 0; padding:0 6px; }
+  .compare-summary { font-size:11px; }
+}
+/* === UI-G 끝 === */

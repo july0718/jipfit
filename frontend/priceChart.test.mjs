@@ -251,3 +251,13 @@ test("a traded month keeps its median when no forecast month is selected", () =>
   assert.match(plain.split('<div class="chart-toggles"')[0], /월 중앙값<\/dt><dd>/);
   assert.doesNotMatch(plain.split('<div class="chart-toggles"')[0], /거래 없음/);
 });
+
+test("the comparison chart draws the one-year caution itself unless the screen draws it once for the page", () => {
+  const columns = [compareColumn("가단지", 100000, [trade("2024-01-10", 100000), trade("2024-02-10", 101000)],
+    [{months: 6, price_manwon: 105000}, {months: 12, price_manwon: 108000}])];
+  const own = render(ComparisonChart, {columns});
+  const hidden = render(ComparisonChart, {columns, hideCaution: true});
+  assert.equal(count(own, /class="forecast-caution"/g), 1);
+  assert.equal(count(hidden, /class="forecast-caution"/g), 0);
+  assert.equal(count(hidden, /class="comparison-end-number"/g), 1);
+});

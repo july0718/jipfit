@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { comparisonHighlights, EMPTY_FILTERS, activeFilters, matchingComplex, changePercent, searchComplexes, searchRegions }
-  from "./housingAnalysis.mjs";
+import { comparisonHighlights, EMPTY_FILTERS, activeFilters, matchingComplex, changePercent, searchComplexes, searchRegions,
+  RADAR_AXES, ageScore, stationScore, elementaryScore, middleScore, volumeScore, radarValues, radarDrawable, radarPoint,
+  recentTradeCount, tradesWithinYears, priceDistribution, bestIndexes } from "./housingAnalysis.mjs";
 
 const small = {area_group: 60, representative_area: 59.98, marker_price_manwon: 152500, predictable: true,
   pyeong_min: 22, pyeong_max: 23};
@@ -122,4 +123,94 @@ test("four-candidate comparisons preserve tied observed leaders", () => {
   const result = comparisonHighlights(rows);
   assert.match(result[0], /A · B의/);
   assert.match(result[1], /B · D의/);
+});
+
+const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-9, value + " != " + expected);
+
+test("radar scores use fixed ends and straight lines, so other complexes never move a score", () => {
+  assert.deepEqual(RADAR_AXES.map(axis => axis.label), ["신축", "지하철", "초등학교", "중학교", "거래량"]);
+  for (const [score, best, worst, mid] of [[ageScore, 0, 40, 20], [stationScore, 200, 1000, 600],
+    [elementaryScore, 100, 700, 400], [middleScore, 200, 1200, 700]]) {
+    near(score(best), 10); near(score(worst), 0); near(score(mid), 5);
+    near(score(best - 1 > 0 ? best - 1 : 0), 10); near(score(worst + 500), 0);
+    assert.equal(score(null), null); assert.equal(score(undefined), null); assert.equal(score(""), null);
+    assert.equal(score(-1), null); assert.equal(score(NaN), null);
+  }
+  near(stationScore(320), 8.5); near(ageScore(10), 7.5);
+  near(volumeScore(0), 0); near(volumeScore(24), 10); near(volumeScore(100), 10);
+  near(volumeScore(4), 10 * Math.log(5) / Math.log(25));
+  assert.ok(volumeScore(1) > 0 && volumeScore(1) < volumeScore(2));
+  assert.equal(volumeScore(null), null); assert.equal(volumeScore(-3), null);
+});
+
+test("a missing axis has no score and no 0 point, and under three scored axes nothing is drawn", () => {
+  const today = new Date("2026-12-20T00:00:00Z");
+  const full = radarValues({built: 2008, tradeCount: 14, today,
+    facilities: {station: ["역", "2호선", 320], schools: [["가초", "초등학교", 242], ["나중", "중학교", 900]]}}, today);
+  assert.deepEqual(full.map(v => v.text), ["2008년", "역 320m", "학교 242m", "학교 900m", "거래 14건"]);
+  assert.ok(full.every(v => v.score != null) && radarDrawable(full));
+  near(full[0].score, 10 * (40 - 18) / 40);
+  const none = radarValues({built: 0, facilities: {}, tradeCount: null}, today);
+  assert.ok(none.every(v => v.score === null && v.text === "자료 없음"));
+  assert.equal(radarDrawable(none), false);
+  const two = radarValues({built: 2020, facilities: {station: ["역", "1호선", 100]}, tradeCount: null}, today);
+  assert.equal(two.filter(v => v.score != null).length, 2);
+  assert.equal(radarDrawable(two), false);
+  const zeroTrades = radarValues({built: 2020, facilities: {station: ["역", "1호선", 100]}, tradeCount: 0}, today);
+  assert.equal(zeroTrades[4].score, 0); assert.equal(zeroTrades[4].text, "거래 0건"); assert.equal(radarDrawable(zeroTrades), true);
+  const future = radarValues({built: 2030, facilities: {}, tradeCount: 1}, today);
+  assert.equal(future[0].score, 10);
+});
+
+test("radar vertices start at the top, go clockwise, and stay on the drawing area", () => {
+  const [x0, y0] = radarPoint(0, 5, 10, 160, 150, 95);
+  near(x0, 160); near(y0, 55);
+  const [cx, cy] = radarPoint(2, 5, 0, 160, 150, 95);
+  near(cx, 160); near(cy, 150);
+  for (let i = 0; i < 5; i++) for (const score of [0, 3.3, 10, 14, -2]) {
+    const [x, y] = radarPoint(i, 5, score, 160, 150, 95);
+    assert.ok(Number.isFinite(x) && Number.isFinite(y) && x >= 65 && x <= 255 && y >= 55 && y <= 245, i + ":" + score);
+  }
+});
+
+test("recent trades are the valid ones inside the last 12 months and 3 years", () => {
+  const today = new Date("2026-12-20T00:00:00Z");
+  const row = (contract_date, extra = {}) => ({contract_date, price_manwon: 100000, is_cancelled: false, ...extra});
+  const rows = [row("2026-12-20"), row("2026-12-21"), row("2025-12-20"), row("2025-12-21"), row("2024-01-01"),
+    row("2026-06-01", {is_cancelled: true}), row("2026-06-02", {price_manwon: 0}), {price_manwon: 1000}];
+  assert.equal(recentTradeCount(rows, today), 2);
+  assert.equal(recentTradeCount(null, today), 0);
+  assert.equal(tradesWithinYears(rows, 3, today).length, 4);
+  assert.equal(tradesWithinYears(rows, 3, today).every(r => !r.is_cancelled), true);
+});
+
+test("the price distribution gives every complex the same bins, at most eight, and marks the busiest", () => {
+  const rows = prices => prices.map(price_manwon => ({price_manwon, contract_date: "2026-01-01"}));
+  const small = priceDistribution([rows([100000, 104000, 112000]), rows([108000])]);
+  assert.equal(small.width, 5000);
+  assert.equal(small.bins.length, 3);
+  assert.equal(small.bins[0].from, 100000);
+  assert.deepEqual(small.series[0].counts.reduce((a, b) => a + b), 3);
+  assert.equal(small.series[0].few, true);
+  const wide = priceDistribution([rows([60000, 100000, 150000]), rows([250000])]);
+  assert.equal(wide.width, 50000);
+  assert.equal(wide.bins.length, 5);
+  const mid = priceDistribution([rows([100000, 150000, 190000]), rows([60000])]);
+  assert.equal(mid.width, 20000); // 0.5억 gives 27 bins, 1억 gives 14, 2억 gives 7
+  assert.equal(mid.bins.length, 7);
+  assert.equal(priceDistribution([[], null]), null);
+  const partial = priceDistribution([rows([100000, 100000, 100000, 100000, 100000, 120000]), null]);
+  assert.equal(partial.series[1], null);
+  assert.equal(partial.series[0].few, false);
+  assert.equal(partial.series[0].peak, 5);
+  assert.equal(partial.series[0].counts.reduce((a, b) => a + b), 6);
+});
+
+test("the best value is marked only when two or more known values differ", () => {
+  assert.deepEqual(bestIndexes([2008, 2015, 2015], "high"), [1, 2]);
+  assert.deepEqual(bestIndexes([320, 150, 400], "low"), [1]);
+  assert.deepEqual(bestIndexes([1000, 1000], "high"), []);
+  assert.deepEqual(bestIndexes([1000, undefined], "high"), []);
+  assert.deepEqual(bestIndexes([1000], "low"), []);
+  assert.deepEqual(bestIndexes([null, 500, 300, NaN], "low"), [2]);
 });
