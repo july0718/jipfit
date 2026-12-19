@@ -756,7 +756,7 @@ function App() {
           </div>
           <div className={paneClass("filter")}>
             <FilterPanel filters={filters} setFilters={setFilters} districts={districts} scope={conditionScope}
-              onScope={applyConditionScope} count={visibleList.length} loading={listLoading || jeonseLoading} onClose={closeFilters}/>
+              onScope={applyConditionScope} count={visibleList.length} zoomedOut={zoomedOut} loading={listLoading || jeonseLoading} onClose={closeFilters}/>
           </div>
           {selection && <div key={selection.complexId} className={paneClass("detail")}>
             {home ? <ComplexDetail initialArea={selection.initialArea} initialMonths={horizon} onMonthsChange={setHorizon} complex={selectedComplex} home={home} onBack={closeDetail}

@@ -1153,3 +1153,34 @@ thead th { color:var(--muted); font-size:12px; }
 @media(pointer:coarse) {
   .chart-toggle { min-height:44px; }
 }
+
+/* E: polish after merging the three UI sessions */
+/* E-2: 24-month card and comparison forecast price never break inside a number or a unit */
+.price-overview .forecast-summary > span { white-space:nowrap; }
+.price-overview .forecast-summary strong { font-size:20px; line-height:1.3; word-break:keep-all; overflow-wrap:normal; }
+.price-overview .forecast-summary small { word-break:keep-all; overflow-wrap:normal; }
+.outlook-candidate { padding:14px; }
+.outlook-price-path .outlook-future { padding:12px 10px; }
+.outlook-price-path .outlook-future dd { font-size:15px; white-space:nowrap; word-break:keep-all; }
+.outlook-price-path .outlook-future dd small { white-space:normal; }
+
+/* E-4: the quick chips wrap on desktop and scroll sideways without a scrollbar on narrow screens */
+.filter-bar-chips { scrollbar-width:none; }
+.filter-bar-chips::-webkit-scrollbar { display:none; }
+@media (min-width:960px) {
+  .filter-bar-chips { flex-wrap:wrap; overflow:visible; }
+}
+
+/* E-5: the full mobile sheet reaches the top bar; tray, map tools and the detail menu row step aside */
+@media (max-width:959px) {
+  .side-panel.detail .panel-menu { display:none; }
+  .app[data-sheet="full"] { --sheet-bottom:0px; }
+  .app[data-sheet="full"] .side-panel:not(.closed) { top:8px; bottom:0; height:auto; }
+  .app[data-sheet="full"] .compare-tray,
+  .app[data-sheet="full"] .map-zoom,
+  .app[data-sheet="full"] .map-layers { display:none; }
+  .app[data-sheet="full"] .toast { bottom:calc(var(--sheet-safe) + 16px); z-index:1300; }
+}
+
+/* E-1: the number inside each end badge stays white (the chart text colour would hide it) */
+.price-chart .comparison-end-number text, .comparison-end-number text { fill:#fff; font-size:10px; font-weight:700; }

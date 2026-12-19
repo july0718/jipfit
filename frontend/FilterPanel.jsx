@@ -87,11 +87,11 @@ export function FilterBar({ filters, setFilters, onOpen }) {
   const toggleQuick = key => setFilters(previous => ({...previous, ...quickChipPatch(previous, key, year)}));
   return <div className="filter-bar">
     <div className="filter-bar-chips" role="group" aria-label="빠른 조건">
+      <button type="button" className="chip" data-active={chips.length > 0} onClick={open}>상세 필터 {chips.length}</button>
       <button type="button" className="chip" data-active={hasBudget(f)} onClick={open}>예산</button>
       <button type="button" className="chip" data-active={hasSize(f)} onClick={open}>면적</button>
       {QUICK_CHIPS.map(chip => <button key={chip.key} type="button" className="chip"
         aria-pressed={quickChipState(f, chip.key, year)} onClick={() => toggleQuick(chip.key)}>{chip.label}</button>)}
-      <button type="button" className="chip" data-active={chips.length > 0} onClick={open}>상세 필터 {chips.length}</button>
     </div>
     {chips.length > 0 && <div className="filter-bar-applied" role="group" aria-label="켠 조건">
       {chips.map(chip => <button key={chip.key} type="button" className="chip" aria-label={chip.label + " 조건 해제"}
@@ -110,9 +110,11 @@ function NumberField({ label, field, filters, onChange, step = "1", invalid = fa
 }
 
 export default function FilterPanel({ filters, setFilters, districts = [], scope = null, onScope, count = 0, loading = false,
-  onClose }) {
+  zoomedOut = false, onClose }) {
   const f = {...EMPTY_FILTERS, ...filters};
   const total = Number.isFinite(Number(count)) ? Number(count) : 0;
+  // The map range has no complexes to count while the map is zoomed out; that is not a filter result.
+  const needsZoom = zoomedOut && scope == null && total === 0;
   const error = priceError(f);
   const set = (key, value) => setFilters(previous => ({...previous, [key]: value}));
   const toggle = (line, key) => setFilters(previous => toggleBand(previous, line, key));
@@ -216,11 +218,12 @@ export default function FilterPanel({ filters, setFilters, districts = [], scope
     </div>
     <div className="filter-footer">
       {loading ? <p className="filter-loading" role="status">단지를 불러오는 중…</p>
+        : needsZoom ? <p className="filter-zero" role="status">지도를 확대하거나 찾는 범위를 고르면 단지 수가 나옵니다</p>
         : total === 0 && <p className="filter-zero" role="status">조건에 맞는 단지가 없습니다</p>}
       <div className="filter-actions">
         <button type="button" className="filter-reset-all" onClick={resetAll}>전체 초기화</button>
         <button type="button" className="primary-button filter-apply" aria-busy={loading || undefined}
-          onClick={close}>{total.toLocaleString("ko-KR")}개 단지 보기</button>
+          onClick={close}>{needsZoom ? "목록으로" : total.toLocaleString("ko-KR") + "개 단지 보기"}</button>
       </div>
     </div>
   </form>;

@@ -235,3 +235,27 @@ test("each section reset clears only its own values", () => {
   assert.equal(EMPTY_FILTERS.onlyReady, false);
   assert.equal(EMPTY_FILTERS.schoolLevel, "초등학교");
 });
+
+test("a zoomed-out map range explains the missing count instead of claiming no complexes match", () => {
+  const zoomed = panel({count: 0, zoomedOut: true});
+  assert.match(zoomed, /지도를 확대하거나 찾는 범위를 고르면 단지 수가 나옵니다/);
+  assert.match(zoomed, />목록으로<\/button>/);
+  assert.doesNotMatch(zoomed, /조건에 맞는 단지가 없습니다|0개 단지 보기/);
+  // A chosen scope (Seoul or a district) is not affected by the map zoom.
+  for (const scope of ["", "송파구"]) {
+    const chosen = panel({count: 0, zoomedOut: true, scope});
+    assert.match(chosen, /조건에 맞는 단지가 없습니다/);
+    assert.match(chosen, />0개 단지 보기<\/button>/);
+  }
+  // Zoomed in with a real zero result keeps the factual message.
+  assert.match(panel({count: 0, zoomedOut: false}), /조건에 맞는 단지가 없습니다/);
+  assert.match(panel({count: 12, zoomedOut: true}), />12개 단지 보기<\/button>/);
+});
+
+test("the 상세 필터 chip leads the quick chip row", () => {
+  const html = bar();
+  const at = label => html.indexOf(">" + label + "</button>");
+  assert.ok(at("상세 필터 0") > 0);
+  for (const label of ["예산", "면적", "역세권 500m", "신축 10년 이내", "1,000세대+"])
+    assert.ok(at("상세 필터 0") < at(label), label);
+});

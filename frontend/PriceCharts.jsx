@@ -119,6 +119,8 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
   const selectedHistory = history.find(p => p.time === selectedTime && p.count > 0);
   const selectedForecast = futurePoints.find(p => p.time === selectedTime);
   const selectedBase = Boolean(basePoint && basePoint.time === selectedTime);
+  // Months after the forecast base month have not happened yet, so a median (or "no trades") would be wrong.
+  const selectedIsFuture = Boolean(basePoint && selectedTime > basePoint.time && !selectedHistory);
   const selectedRange = Boolean(range && rangeTime === selectedTime);
   const extremes = seriesExtremes(history);
   const hasQuantiles = hasContinuousBand(futurePoints);
@@ -233,9 +235,9 @@ function PriceTimeline({ rows, forecast: rawForecast, months, hideCaution = fals
     <div className="chart-summary" aria-live="polite" aria-atomic="true">
       <div className="chart-summary-month"><span>선택한 달</span><strong>{monthLabel(selectedTime)}</strong></div>
       <dl className="chart-summary-values">
-        <div><dt>월 중앙값</dt><dd>{selectedHistory
+        {!selectedIsFuture && <div><dt>월 중앙값</dt><dd>{selectedHistory
           ? <>{formatWon(selectedHistory.price)} <small>거래 {selectedHistory.count}건</small></>
-          : "거래 없음"}</dd></div>
+          : "거래 없음"}</dd></div>}
         {selectedForecast && <div className="chart-summary-forecast">
           <dt>{forecastLabel(selectedForecast.months)}</dt>
           <dd>{formatWon(selectedForecast.price)} <small>기준가 대비{" "}
@@ -630,7 +632,7 @@ export function ComparisonChart({ columns, initialMode = "price" }) {
           return <g key={"h-" + p.time}>
             {prior && p.time - prior.time <= 3 && <line x1={x(prior.time)} y1={y(yVal(prior, i))}
               x2={x(p.time)} y2={cy} stroke={color} strokeWidth="1.6"/>}
-            <g><ComparisonPoint index={i} x={x(p.time)} y={cy} r="2.8" color={color}/>
+            <g><ComparisonPoint index={i} x={x(p.time)} y={cy} r={history.length > 60 ? 1.5 : 2.8} color={color}/>
               <title>{`${shown[i].label} · ${p.label} · ${formatWon(p.price)}` +
                 (effectiveMode === "index" ? ` · ${yVal(p, i).toFixed(1)}` : "")}</title></g>
           </g>;
@@ -639,7 +641,7 @@ export function ComparisonChart({ columns, initialMode = "price" }) {
           {j > 0 && adjacentForecastMonths(future[j - 1].months, p.months) && <line
             x1={x(future[j - 1].time)} y1={y(yVal(future[j - 1], i))}
             x2={x(p.time)} y2={y(yVal(p, i))} stroke={color} strokeWidth="2" strokeDasharray="5 4"/>}
-          <g><ComparisonPoint index={i} x={x(p.time)} y={y(yVal(p, i))} r={p.isBase ? "2.8" : "3.6"}
+          <g><ComparisonPoint index={i} x={x(p.time)} y={y(yVal(p, i))} r={p.isBase ? 2.8 : 3.6}
             color={color} hollow={p.isBase}/>
             <title>{`${shown[i].label} · ${p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · ${formatWon(p.price)}` +
               (!p.isBase && oneYearCautionFor(p) ? `\n${ONE_YEAR_FORECAST_CAUTION}` : "")}</title></g>

@@ -99,14 +99,15 @@ test("end labels keep their order and never overlap", () => {
 const trade = (contract_date, price_manwon, extra = {}) => ({contract_date, price_manwon, ...extra});
 const toggleLabels = html => [...html.matchAll(/<label class="chart-toggle"><input[^>]*\/>([^<]+)<\/label>/g)].map(match => match[1]);
 
-test("the timeline summary starts at the selected forecast point and never prints a missing trade as zero", () => {
+test("the timeline summary starts at the selected forecast point and shows no median for a future month", () => {
   const rows = [trade("2024-10-10", 10000), trade("2024-11-10", 11000), trade("2024-11-20", 12000),
     trade("2025-01-10", 13000)];
   const html = render(ForecastTimeline, {rows, forecast: data, months: 6});
   assert.match(html, /class="chart-summary" aria-live="polite"/);
   assert.match(html, /<strong>2025-06<\/strong>/);
-  assert.match(html, /월 중앙값<\/dt><dd>거래 없음<\/dd>/);
-  assert.match(html, /6개월 예측/);
+  const summary = html.split('<div class="chart-toggles"')[0];
+  assert.doesNotMatch(summary, /월 중앙값|거래 없음/);
+  assert.match(summary, /6개월 예측/);
   assert.match(html, /기준가 대비/);
   assert.doesNotMatch(html, />0원</);
 });
@@ -219,4 +220,34 @@ test("without a common traded month the comparison toggle is disabled with a fac
   assert.match(html, /id="comparison-base-reason"[^>]*role="status">모든 단지에 거래가 있는 공통 달이 없어/);
   assert.doesNotMatch(html, /aria-pressed="true">공통 시작월=100/);
   assert.doesNotMatch(html, /NaN/);
+});
+
+const pathPoints = html => [...html.matchAll(/<path[^>]* d="([^"]+)"/g)].flatMap(([, d]) =>
+  [...d.matchAll(/[MLC]\s*(-?[\d.eE+-]+)[\s,]+(-?[\d.eE+-]+)/g)].map(m => [Number(m[1]), Number(m[2]), d]));
+
+test("a four-complex comparison keeps every path coordinate inside the chart in both modes", () => {
+  const columns = [...compareColumns(),
+    compareColumn("다단지", 150000, [trade("2024-01-10", 150000), trade("2024-02-10", 155000), trade("2024-03-10", 160000)],
+      [{months: 3, price_manwon: 165000}, {months: 6, price_manwon: 170000}]),
+    compareColumn("라단지", 90000, [trade("2024-01-10", 90000), trade("2024-02-10", 92000), trade("2024-03-10", 95000)],
+      [{months: 3, price_manwon: 97000}, {months: 6, price_manwon: 99000}])];
+  for (const initialMode of ["price", "index"]) {
+    const html = render(ComparisonChart, {columns, initialMode});
+    const points = pathPoints(html);
+    assert.ok(points.length > 20, initialMode + " draws paths");
+    for (const [x, y, d] of points) {
+      assert.ok(Number.isFinite(x) && Number.isFinite(y), initialMode + " finite: " + d);
+      assert.ok(x >= 0 && x <= 594, initialMode + " x in 0..594: " + d);
+      assert.ok(y >= 0 && y <= 180, initialMode + " y in 0..180: " + d);
+    }
+    assert.equal(count(html, /class="comparison-end-number"/g), 4);
+    assert.doesNotMatch(html, /NaN|Infinity/);
+  }
+});
+
+test("a traded month keeps its median when no forecast month is selected", () => {
+  const rows = [trade("2024-09-10", 10000), trade("2024-11-10", 11000)];
+  const plain = render(ForecastTimeline, {rows, forecast: null, months: 6});
+  assert.match(plain.split('<div class="chart-toggles"')[0], /월 중앙값<\/dt><dd>/);
+  assert.doesNotMatch(plain.split('<div class="chart-toggles"')[0], /거래 없음/);
 });
