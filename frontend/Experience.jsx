@@ -58,44 +58,41 @@ export function AccountActions({account, onAccount, onLogout, active = false}) {
   </div>;
 }
 
-export function Entry({districts, onExplore, onAccount, account, onLogout}) {
-  const [mode, setMode] = useState("start");
-  const [value, setValue] = useState(emptyPreferences);
-  const [error, setError] = useState("");
-  return <main className="entry-page">
-    <header><Brand/><AccountActions account={account} onAccount={onAccount} onLogout={onLogout}/></header>
-    <section className="entry-content">
-      {mode === "start" ? <>
-        <p className="entry-kicker">내 조건에 맞는 집을 찾는 집핏</p>
-        <h1>지금 가격부터 미래 전망까지,<br/>나에게 맞는 집을 비교하세요.</h1>
-        <p className="entry-intro">실거래로 현재를 확인하고, 알고리즘의 가격 전망과 검증 근거를 함께 살펴보세요.</p>
-        <div className="entry-value-strip" aria-label="집핏으로 비교하는 순서">
-          <span><b>01</b> 내 조건으로 후보 찾기</span><span><b>02</b> 현재 가격·미래 전망 비교</span><span><b>03</b> 근거 확인 후 저장</span>
-        </div>
-        <div className="entry-choices">
-          <button type="button" onClick={() => setMode("conditions")}><span className="entry-choice-symbol">⌕</span>
-            <strong>조건에 만족하는 집을<br/>보고 싶어요!</strong><span>예산과 면적을 정하고, 내 조건에 맞는 후보부터 찾아보세요.</span><b>조건 고르기 →</b></button>
-          <button type="button" onClick={() => onExplore(null)}><span className="entry-choice-symbol">⌖</span>
-            <strong>지역별로 자세하게<br/>보고 싶어요</strong><span>지도에서 관심 지역의 단지와 거래 내역을 살펴보세요.</span><b>바로 지도 보기 →</b></button>
-        </div><p className="entry-guest">회원가입 없이 검색·비교·가격 전망을 이용할 수 있어요.</p>
-      </> : <>
-        <button type="button" className="link-button" onClick={() => setMode("start")}>← 처음으로</button>
-        <p className="entry-kicker">조건으로 찾기</p><h1>어떤 집이면 좋을까요?</h1>
-        <p>우선 지역·예산·면적만 골라보세요. 나중에 바꿔도 괜찮아요.</p>
-        <form onSubmit={e => {e.preventDefault(); const problem = preferencesError(value); setError(problem); if (!problem) onExplore(value);}}>
-          <ConditionFields value={value} setValue={setValue} districts={districts}/>
-          {error && <p role="alert">{error}</p>}
-          <div className="entry-actions"><span>현재 제공 범위: 서울 아파트 매매</span><button className="primary-button">이 조건으로 집 찾기 →</button></div>
-        </form>
-      </>}
-    </section><footer>서울 아파트 매매 · 베타 서비스</footer>
-  </main>;
+// 서울 주요 대표 단지. 이름이 같은 단지를 구 안에서 찾아 바로 연다.
+export const QUICK_PICKS = [
+  {district: "송파구", name: "헬리오시티"}, {district: "송파구", name: "잠실엘스"}, {district: "강남구", name: "은마"},
+  {district: "서초구", name: "래미안퍼스티지"}, {district: "서초구", name: "반포자이"}
+];
+
+// 지도를 가리지 않는 첫 진입 안내. 닫을 수 있고, 대표 단지 5곳을 바로 열 수 있다.
+export function StartBar({onPick, onConditions, onClose}) {
+  return <section className="start-bar" aria-label="시작하기">
+    <div className="start-bar-head">
+      <p><strong>내 조건에 맞는 집을 찾는 집핏</strong> · 실거래와 가격 전망을 지도에서 바로 비교하세요.</p>
+      <button type="button" className="start-close" aria-label="시작 안내 닫기" onClick={onClose}>×</button>
+    </div>
+    <div className="start-picks" role="group" aria-label="서울 대표 단지">
+      <span>대표 단지</span>
+      {QUICK_PICKS.map(pick => <button type="button" key={pick.name} className="chip" onClick={() => onPick(pick)}>{pick.name}</button>)}
+      <button type="button" className="chip start-conditions" onClick={onConditions}>조건으로 찾기 →</button>
+    </div>
+    <small>회원가입 없이 검색·비교·가격 전망을 이용할 수 있어요.</small>
+  </section>;
+}
+
+// 현재 필터를 조건 창의 입력값으로 되돌린다. 조건 창과 상단 칩이 같은 필터 상태를 쓰게 하는 연결이다.
+export function filtersToPreferences(filters, district = "") {
+  const size = ["e60", "e85"].includes(filters.exclusiveBands?.[0]) && filters.exclusiveBands.length === 1
+    ? {e60: "small", e85: "medium"}[filters.exclusiveBands[0]]
+    : filters.exclusiveBands?.length && filters.exclusiveBands.every(key => ["e135", "e136"].includes(key)) ? "large" : "";
+  const num = value => value === "" || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+  return {...emptyPreferences, district, size, price_min: num(filters.priceMin), price_max: num(filters.priceMax)};
 }
 
 // The same condition fields are available from the map toolbar.
-export function ConditionsDialog({districts, onApply, onClose}) {
+export function ConditionsDialog({districts, onApply, onClose, initial}) {
   const dialog = useRef(null);
-  const [value, setValue] = useState(emptyPreferences);
+  const [value, setValue] = useState({...emptyPreferences, ...initial});
   const [error, setError] = useState("");
   useEffect(() => { dialog.current?.showModal(); }, []);
   function submit(event) {

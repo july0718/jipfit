@@ -165,7 +165,7 @@ export function Results({data, query, origin, rows, onPage}) {
   </section>;
 }
 
-export default function Personal() {
+export default function Personal({embedded = false}) {
   const [renewal, setRenewal] = useState(false);
   const [district, setDistrict] = useState("");
   const [id, setId] = useState("");
@@ -186,8 +186,9 @@ export default function Personal() {
     setQuery(renewal ? {district,complex_id:id,area,deposit:+deposit}
       : {district,budget:+budget,low:+low,high:+high,page:0});
   }
-  return <main className="jp-personal">
-    <a href="?map=1">← 집핏 지도</a> · <small>맞춤 전세</small>
+  const Shell = embedded ? "section" : "main";
+  return <Shell className={"jp-personal" + (embedded ? " embedded" : "")}>
+    {!embedded && <a href="?map=1">← 집핏 지도</a>} {!embedded && "·"} <small>맞춤 전세</small>
     <h1>{renewal ? "만기 후에도 이 집에 살까?" : "내 예산으로 어디까지 가능할까?"}</h1>
     <div className="jp-modes">
       {["신규 탐색","만기 예정"].map((label,i) => <button key={label}
@@ -230,5 +231,5 @@ export default function Personal() {
     {result.loading && <p role="status">실거래 조회 중…</p>}
     {result.data && <Results data={result.data} query={query} origin={origin} rows={rows}
       onPage={page => setQuery({...query,page})}/>}
-  </main>;
+  </Shell>;
 }
