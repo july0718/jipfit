@@ -175,6 +175,31 @@ export function koreanAmount(manwon) {
   return parts.join(" ") + "원";
 }
 
+export const riskDrops = [0, 10, 20, 30];
+
+// 보증금 입력(만원)을 숫자로 읽는다. 숫자가 아니거나 0 이하, 1,000억원 초과이면 null.
+export function parseDeposit(text) {
+  const value = String(text ?? "").trim();
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value)) return null;
+  const deposit = Number(value.replaceAll(",", ""));
+  return deposit > 0 && deposit <= 10000000 ? deposit : null;
+}
+
+// 하락률(%)만큼 떨어진 집값에서 보증금을 뺀다. 매매·신규 전세를 비교할 수 없으면 null.
+// deposit이 null이면 하락 후 집값만 구한다. breakEven은 보증금과 같아지는 하락률, 이미 보증금 이하이면 null.
+export function depositRisk(type, deposit, drop) {
+  const sale = type.sale.median;
+  if (jeonseIndicators(type).ratio == null || !(sale > 0) || !(type.jeonse.median > 0)) return null;
+  const price = Math.round(sale * (100 - drop) / 100);
+  return {sale, price, smallSample: type.sale.n === 1 || type.jeonse.n === 1,
+    remainder: deposit == null ? null : Math.round(price - deposit),
+    breakEven: deposit == null || deposit >= sale ? null : 100 * (1 - deposit / sale)};
+}
+
+// 선택한 전용면적이 현재 평형의 예측과 같은 면적군일 때만 예측을 겹칠 수 있다.
+export const sharesForecast = (type, areaGroup) =>
+  type.area_group != null && areaGroup != null && type.area_group === Number(areaGroup);
+
 // 재계약 가정액과 현재 신규 시세를 비교하는 한 문장 결론. 비교할 수 없으면 null.
 export function renewalConclusion(scenario, median) {
   if (!Number.isFinite(scenario) || !Number.isFinite(median) || median <= 0) return null;

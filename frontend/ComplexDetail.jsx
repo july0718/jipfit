@@ -488,8 +488,9 @@ function DetailContent({
         months={forecastMonths} setMonths={setForecastMonths}/>
       <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
       <RangeBar years={years} setYears={setYears}/>
-      {/* 12개월을 고르면 위 예측 카드가 주의 문구를 이미 보여 주므로 차트에서는 반복하지 않는다. */}
-      <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast} months={forecastMonths} hideCaution/>
+      {/* 12개월을 고르면 위 예측 카드가 주의 문구를 이미 보여 준다. 24개월 카드에는 없으므로 그때만 차트에서 알린다. */}
+      <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast} months={forecastMonths}
+        hideCaution={forecastMonths !== 24}/>
       <details className="scenario-drawer"><summary>3·5년 시나리오 직접 계산</summary><Scenario/></details>
       <p className="detail-footnote">가까운 전용면적의 거래를 묶어 예측합니다.</p>
     </div>
@@ -535,7 +536,8 @@ function DetailContent({
     </div>
 
     <div role="tabpanel" id={tabId + "panel2"} aria-labelledby={tabId + "tab2"} hidden={tab !== 2}>
-      {rentalsOpened && <Rentals complexId={home.complex_id} areaGroup={home.area_group} initialArea={initialArea}/>}
+      {rentalsOpened && <Rentals complexId={home.complex_id} areaGroup={home.area_group} initialArea={initialArea}
+        rows={visibleRows} forecast={forecast} groupLabel={groupPyeongLabel(home)}/>}
     </div>
 
     <div role="tabpanel" id={tabId + "panel3"} aria-labelledby={tabId + "tab3"} hidden={tab !== 3}>

@@ -729,6 +729,38 @@ thead th { color:var(--muted); font-size:12px; }
   .jr td:last-child::before { content: "AI "; color: var(--muted); font-size: 12px; }
 }
 
+/* 2년 위험 점검과 24개월 깔때기 그래프 */
+.labelled-chart text { font-size:12.5px; }
+.labelled-chart .chart-end-label text { fill:var(--ink); font-weight:700; }
+.chart-legend { list-style:none; display:flex; flex-wrap:wrap; gap:4px 14px; margin:6px 0 0; padding:0; font-size:12px; color:#41565a; }
+.chart-legend li { display:flex; align-items:center; gap:5px; }
+.price-chart .chart-legend svg { flex:none; width:28px; height:14px; }
+.jr .jr-check {
+  margin-top:16px; padding:clamp(16px, 3vw, 28px); background:white;
+  border:1px solid var(--line); border-radius:18px; box-shadow:0 5px 20px #13294208;
+}
+.jr .jr-check-inputs { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:flex-start; }
+.jr .jr-check-inputs label, .jr .jr-check-inputs span { display:block; font-size:13px; font-weight:700; }
+.jr .jr-check-inputs input { display:block; width:11em; max-width:100%; margin-top:6px; padding:8px 12px; border:1px solid var(--line); border-radius:9px; font-size:16px; font-weight:600; }
+.jr .jr-check-inputs input[aria-invalid=true] { border-color:#b3400e; }
+.jr .jr-check-inputs output { display:block; margin-top:4px; color:var(--muted); font-weight:400; }
+.jr .jr-check-inputs .jr-toggle { margin-top:6px; }
+.jr .jr-check dl { margin:12px 0 0; }
+.jr .jr-check dl > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; padding:9px 0; border-bottom:1px solid var(--line); }
+.jr .jr-check dt { color:var(--muted); font-size:14px; }
+.jr .jr-check dd { margin:0; font-weight:700; }
+.jr .jr-check [data-tone=short] dd, .jr .jr-check-error { color:#a83208; }
+.jr .jr-check-other { padding:12px 16px; border-radius:10px; background:#f5f8fb; }
+.jr .forecast-timeline { margin:16px 0 0; padding:0; border:0; border-radius:0; box-shadow:none; }
+.jr .forecast-timeline p { margin:0; font-size:12px; }
+.jr .chart-legend { margin:6px 0 0; }
+.jr .chart-legend li { padding:0; border:0; justify-content:flex-start; font-size:12px; }
+.jr .jr-check-notes { margin:12px 0 0; padding-left:16px; list-style:disc; }
+.jr .jr-check-notes li { display:list-item; padding:2px 0; border:0; color:var(--muted); font-size:13px; }
+@container (max-width: 420px) {
+  .labelled-chart text { font-size:15px; }
+}
+
 .jp-personal {
   max-width:1160px; margin:auto; padding:clamp(18px,5vw,64px) 20px;
   word-break:keep-all; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
