@@ -24,7 +24,7 @@ import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
 
 import { EMPTY_FILTERS, activeFilters, matchingComplex } from "./housingAnalysis.mjs";
-import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
+import { TRADE_LABEL, dongOf, formatEok, groupPyeongLabel, markerGroup } from "./display.mjs";
 import { readReportOnce } from "./performance.mjs";
 
 const entry = new URLSearchParams(window.location.search);
@@ -41,6 +41,9 @@ const REFRESH_MS = 5 * 60 * 1000;
 // A picked region keeps its name while the map center stays this close (degrees) to where it was sent.
 const REGION_HOLD = 0.003;
 const PANEL_TITLES = {list: "단지 목록", detail: "단지 상세", account: "내 집핏", filter: "조건으로 찾기"};
+const NARROW_MEDIA = "(max-width: 959px)";
+const isNarrowNow = () => typeof window !== "undefined" && typeof window.matchMedia === "function" &&
+  window.matchMedia(NARROW_MEDIA).matches;
 
 // Rows of every district requested so far; staticData.js keeps the five-minute cache.
 function useDistrictStore() {
@@ -133,7 +136,8 @@ function App() {
   // The only district that loads until the user moves the map (first view, picked district or dong).
   const [pinned, setPinned] = useState(initialGu || "광진구");
   const [selection, setSelection] = useState(null);
-  const [panel, setPanel] = useState({view: "list", open: true});
+  const [narrow, setNarrow] = useState(isNarrowNow);
+  const [panel, setPanel] = useState(() => ({view: "list", open: !isNarrowNow()}));
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState("count");
   const [horizon, setHorizon] = useState(initialUrl.horizon ?? 6);
@@ -161,6 +165,8 @@ function App() {
   }, [account.profile.username]);
   const map = useRef(null);
   const searchRef = useRef(null);
+  const listPaneRef = useRef(null);
+  const pendingPinReveal = useRef(null);
   const zoomAt = useRef(16);
   zoomAt.current = mapView?.zoom ?? 16;
   const request = useRef(0);
@@ -178,6 +184,16 @@ function App() {
     let active = true;
     readReportOnce().then(data => { if (active) setReport(data); }).catch(() => {});
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_MEDIA);
+    const onWidthChange = event => {
+      setNarrow(event.matches);
+      setPanel(previous => ({...previous, open: !event.matches}));
+    };
+    query.addEventListener?.("change", onWidthChange);
+    return () => query.removeEventListener?.("change", onWidthChange);
   }, []);
 
   useEffect(() => {
@@ -379,6 +395,10 @@ function App() {
     complexesOf(selectedDistrict)?.find(c => c.complex_id === selection.complexId);
   const home = selectedComplex ? selectedComplex.groups.find(g => g.area_group === selection.areaGroup) ||
     markerGroup(selectedComplex.groups) || selectedComplex.groups[0] : null;
+  const sheetGroup = home?.marker_price_manwon ? home : markerGroup(selectedComplex?.groups) || home;
+  const sheetSummary = selection && selectedComplex && sheetGroup
+    ? `${selectedComplex.name} · ${TRADE_LABEL} ${formatEok(sheetGroup.marker_price_manwon)} · ${groupPyeongLabel(sheetGroup)}`
+    : `지도 범위 ${visibleList.length.toLocaleString("ko-KR")}개 단지`;
 
   const forecastState = useForecast(home?.complex_id, home?.area_group);
 
@@ -395,6 +415,28 @@ function App() {
       map.current?.focus(Number(c.latitude), Number(c.longitude), Math.max(zoomAt.current, 16));
     }
   }, [select]);
+  // A pin always reveals its own row in the (often hidden) list, raising `shown` first when needed.
+  const selectFromPin = useCallback(c => {
+    const index = visibleList.findIndex(item => item.complex_id === c.complex_id);
+    pendingPinReveal.current = index >= 0 ? c.complex_id : null;
+    if (index >= 0) setShown(previous => Math.max(previous, index + 1));
+    selectComplex(c);
+    if (narrow) setPanel(previous => ({...previous, view: "detail", open: false}));
+  }, [visibleList, selectComplex, narrow]);
+  useEffect(() => {
+    const id = pendingPinReveal.current;
+    if (!id) return;
+    const pane = listPaneRef.current;
+    const button = pane && [...pane.querySelectorAll(".complex-list .home[data-complex-id]")]
+      .find(node => node.dataset.complexId === id);
+    if (!button) return;
+    pendingPinReveal.current = null;
+    const paneRect = pane.getBoundingClientRect();
+    const rowRect = (button.closest(".home-row") || button).getBoundingClientRect();
+    const rowTop = pane.scrollTop + rowRect.top - paneRect.top;
+    const centered = rowTop - Math.max(12, (pane.clientHeight - rowRect.height) / 2);
+    pane.scrollTop = Math.max(0, Math.min(centered, pane.scrollHeight - pane.clientHeight));
+  }, [selection, shown, visibleList]);
   const findComplex = useCallback(async id => {
     const complex = groupComplexes(await load(districtOf(id))).find(c => c.complex_id === id);
     if (!complex) throw new Error("저장한 단지 또는 면적군을 찾을 수 없습니다.");
@@ -588,7 +630,7 @@ function App() {
     setNoteOpen(false);
     setShowFacilities(false);
     setSelection(null);
-    setPanel({view: "list", open: true});
+    setPanel({view: "list", open: !narrow});
     setHovered(null);
     setNotice("");
   }
@@ -602,12 +644,14 @@ function App() {
   function leaveEntry() {
     pushNav("map");
     setEntryScreen(false);
+    setPanel(previous => ({...previous, open: !narrow}));
   }
   function explore(preferences) {
-    if (entryScreen) leaveEntry();
+    const entering = entryScreen;
+    if (entering) leaveEntry();
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
     setConditionScope(preferences ? preferences.district : null);
-    showView("list");
+    setPanel(previous => ({...previous, view: "list", open: entering ? !narrow : true}));
     if (preferences?.district) pickDistrict(preferences.district);
     else if (preferences) fitSeoulConditions();
   }
@@ -633,7 +677,8 @@ function App() {
       onAccount={() => {leaveEntry(); showView("account");}}/>}
     <header className="top-bar" hidden={entryScreen}>
       <div className="top-bar-start">
-        <button type="button" className="menu-button" aria-label={panel.open ? "목록 패널 접기" : "목록 패널 펼치기"}
+        <button type="button" className="menu-button" aria-label={narrow ? (panel.open ? "하단 시트 요약으로 접기" : "하단 시트 전체 펼치기")
+          : (panel.open ? "목록 패널 접기" : "목록 패널 펼치기")}
           aria-expanded={panel.open} aria-controls="side-panel"
           onClick={() => setPanel(p => ({...p, open: !p.open}))}>☰</button>
         <Brand onClick={returnToEntry}/>
@@ -665,10 +710,16 @@ function App() {
         </button>
       </div>
     </header>
-    <div className="app" hidden={entryScreen}>
+    <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={compared.length > 0 ? "true" : "false"}>
     {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
     <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.view === "filter" ? " filter-view" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
-      <div className="panel-inner">
+      <button type="button" className="sheet-handle" aria-label={panel.open ? "하단 시트 요약으로 접기" : "하단 시트 전체 펼치기"}
+        aria-expanded={panel.open} aria-controls="side-panel-content"
+        onClick={() => setPanel(previous => ({...previous, open: !previous.open}))}>
+        <span className="sheet-grip" aria-hidden="true"/>
+      </button>
+      {narrow && !panel.open && <p className="sheet-summary" aria-live="polite">{sheetSummary}</p>}
+      <div className="panel-inner" id="side-panel-content">
         <div className="panel-head">
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
@@ -680,7 +731,7 @@ function App() {
             onClick={() => setPanel(p => ({...p, open: false}))}>접기</button>
         </div>
         <div className="panel-body">
-          <div className={paneClass("list")}>
+          <div ref={listPaneRef} className={paneClass("list")}>
             {conditionScope !== null && <p className="list-note" role="status">{conditionScope || "서울 전체"} 조건 검색 결과
               <button type="button" onClick={() => setConditionScope(null)}>지도 범위로 보기</button></p>}
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
@@ -736,9 +787,7 @@ function App() {
         highlights={highlights}
         explanation={showFacilities && panel.view === "detail" ? forecastState.data?.explanation : undefined}
         facilities={showFacilities && panel.view === "detail" ? selectedComplex?.facilities : undefined}
-        onSelect={selectComplex} onViewport={onViewport} onReady={onMapReady}/>
-      {!panel.open && <button type="button" className={"panel-handle" + (compared.length > 0 ? " with-tray" : "")}
-        onClick={() => setPanel(p => ({...p, open: true}))}>{panel.view === "list" ? "목록" : PANEL_TITLES[panel.view]} ›</button>}
+        onSelect={selectFromPin} onViewport={onViewport} onReady={onMapReady}/>
       <MapLayers count={visibleList.length} zoomedOut={zoomedOut} loading={listLoading}
         showBadges={showBadges} setShowBadges={setShowBadges} jeonseEnabled={jeonseEnabled} setJeonseEnabled={setJeonseEnabled}
         facilitiesAvailable={Boolean(panel.view === "detail" && selectedComplex &&

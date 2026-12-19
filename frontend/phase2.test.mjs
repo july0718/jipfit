@@ -113,7 +113,57 @@ test("the filter stays inside the panel and becomes full-screen below 960px", ()
   const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
   const app = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
   assert.match(app, /panel\.view === "filter" \? " filter-view"/);
-  assert.match(css, /@media \(max-width:959px\) \{[\s\S]*?\.side-panel\.filter-view \{[^}]*position:fixed;[^}]*inset:0;[^}]*height:100dvh/s);
+  assert.match(css, /@media \(max-width:959px\) \{[\s\S]*?\.app \.side-panel\.filter-view \{[^}]*position:fixed;[^}]*inset:0;[^}]*height:100dvh/s);
   assert.match(css, /@media \(min-width:960px\) \{[\s\S]*?\.top-bar \{[^}]*height:56px;[^}]*min-height:56px/s);
   assert.match(css, /@media \(min-width:960px\) and \(max-width:1279px\) \{[\s\S]*?\.top-bar-actions > \.top-bar-button \{ display:none; \}[\s\S]*?\.panel-menu\.list-menu \{ display:flex;/s);
+});
+
+test("the compare tray is one numbered line and no longer loads or prints a comparison table", () => {
+  const {CompareTray} = load("Experience.jsx");
+  const source = readFileSync(import.meta.dirname + "/Experience.jsx", "utf8");
+  const items = [
+    {complex_id: "A", name: "파크리오", area_group: 60, pyeong_min: 33, pyeong_max: 33, representative_area: 84.3},
+    {complex_id: "B", name: "헬리오시티", area_group: 85, pyeong_min: 33, pyeong_max: 33, representative_area: 84.9}
+  ];
+  const html = render(CompareTray, {items, remove: noop, clear: noop, open: noop, months: 6}).replace(/<!-- -->/g, "");
+  for (const label of ["비교 2/4", "파크리오", "헬리오시티", "33평", "비교하기", "비우기",
+    'aria-label="파크리오 비교에서 빼기"', 'aria-label="헬리오시티 비교에서 빼기"'])
+    assert.ok(html.includes(label), label);
+  assert.doesNotMatch(source, /useTrayForecasts|TraySummary|tray-summary|<table/);
+});
+
+test("the obsolete conditions dialog and preference converter are removed while entry preferences stay", () => {
+  const source = readFileSync(import.meta.dirname + "/Experience.jsx", "utf8");
+  assert.doesNotMatch(source, /ConditionsDialog|filtersToPreferences/);
+  assert.match(source, /export function preferenceFilters/);
+  assert.match(source, /export function Entry/);
+});
+
+test("pin selection raises shown, reveals the row through list scrollTop, and collapses a narrow sheet to summary", () => {
+  const app = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
+  assert.match(app, /const selectFromPin = useCallback/);
+  assert.match(app, /if \(index >= 0\) setShown\(previous => Math\.max\(previous, index \+ 1\)\)/);
+  assert.match(app, /const rowTop = pane\.scrollTop \+ rowRect\.top - paneRect\.top/);
+  assert.match(app, /pane\.scrollTop = /);
+  assert.match(app, /if \(narrow\) setPanel\(previous => \(\{\.\.\.previous, view: "detail", open: false\}\)\)/);
+  assert.match(app, /onSelect=\{selectFromPin\}/);
+  assert.match(app, /ref=\{listPaneRef\} className=\{paneClass\("list"\)\}/);
+  assert.doesNotMatch(app, /scrollIntoView/);
+  assert.match(app, /open: !isNarrowNow\(\)/);
+  assert.match(app, /data-sheet=\{narrow && !panel\.open \? "summary" : "full"\}/);
+});
+
+test("the mobile summary sheet starts collapsed, shows one live line and a toggle handle, and avoids tray and zoom", () => {
+  const app = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
+  const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
+  assert.match(app, /className="sheet-handle" aria-label=\{panel\.open \? "하단 시트 요약으로 접기" : "하단 시트 전체 펼치기"\}/);
+  assert.match(app, /className="sheet-summary" aria-live="polite">\{sheetSummary\}/);
+  assert.match(app, /`지도 범위 \$\{visibleList\.length\.toLocaleString\("ko-KR"\)\}개 단지`/);
+  assert.match(app, /\$\{selectedComplex\.name\} · \$\{TRADE_LABEL\} \$\{formatEok\(sheetGroup\.marker_price_manwon\)\} · \$\{groupPyeongLabel\(sheetGroup\)\}/);
+  assert.match(css, /\.sheet-handle, \.sheet-summary \{ display:none; \}/);
+  assert.match(css, /\.side-panel\.closed \{ visibility:visible; transform:none; height:auto;/);
+  assert.match(css, /\.compare-tray \{[^}]*height:64px; max-height:64px;/s);
+  assert.match(css, /\.app\[data-tray="true"\]\[data-sheet="summary"\] \.compare-tray \{ bottom:calc\(/);
+  assert.match(css, /\.app\[data-tray="true"\]\[data-sheet="summary"\] \.coordinate-map \.map-zoom \{ bottom:calc\(/);
+  assert.match(css, /env\(safe-area-inset-bottom/);
 });
