@@ -9,12 +9,12 @@ export function FutureInfo({ info }) {
     <summary>확정된 미래 정보(참고)</summary>
     <p>{rows.note}</p>
     {rows.stations.length > 0 && <>
-      <strong>{rows.radius} 안 개통 예정 역</strong>
+      <strong>개통 예정 역</strong>
       <dl>{rows.stations.map(({ key, title, distance, detail }) =>
         <div key={key}><dt>{title} · {distance}</dt><dd>{detail}</dd></div>)}</dl>
     </>}
     {rows.projects.length > 0 && <>
-      <strong>{rows.radius} 안 승인된 재건축·재개발 사업</strong>
+      <strong>승인된 재건축·재개발 사업</strong>
       <dl>{rows.projects.map(({ key, title, distance, detail }) =>
         <div key={key}><dt>{title} · {distance}</dt><dd>{detail}</dd></div>)}</dl>
     </>}
