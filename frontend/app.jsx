@@ -18,7 +18,7 @@ import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
 import { Brand, Entry, AccountActions, CompareTray, preferenceFilters } from "./Experience";
-import FilterPanel from "./FilterPanel";
+import FilterPanel, { FilterBar } from "./FilterPanel";
 import MapLayers from "./MapLayers";
 import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
@@ -639,8 +639,8 @@ function App() {
         <Brand onClick={returnToEntry}/>
       </div>
       <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
-        {!entryScreen && <SearchBar ref={searchRef} districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
-          setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
+        {!entryScreen && <SearchBar ref={searchRef} districts={districts} region={region} complexesOf={complexesOf} load={load}
+          onPickDistrict={pickDistrict} onPickDong={pickDong}
           onPickComplex={complex => goTo(complex.complex_id)}/>}
       </div>
       <div className="top-bar-actions">
@@ -667,12 +667,12 @@ function App() {
     </header>
     <div className="app" hidden={entryScreen}>
     {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
-    <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
+    <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.view === "filter" ? " filter-view" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
         <div className="panel-head">
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
-          <div className="panel-menu" role="group" aria-label="메뉴">
+          <div className={"panel-menu" + (panel.view === "list" ? " list-menu" : "")} role="group" aria-label="메뉴">
             <button type="button" onClick={openFilters}>조건으로 찾기</button>
             <button type="button" onClick={openPerformance}>예측 성능</button>
           </div>
@@ -684,6 +684,7 @@ function App() {
             {conditionScope !== null && <p className="list-note" role="status">{conditionScope || "서울 전체"} 조건 검색 결과
               <button type="button" onClick={() => setConditionScope(null)}>지도 범위로 보기</button></p>}
             {stale && <p className="list-note" role="status">목록 자동 갱신에 실패해 이전 목록을 유지합니다.</p>}
+            <FilterBar filters={filters} setFilters={setFilters} onOpen={openFilters}/>
             <DistrictSummary district={summaryDistrict}/>
             {showBadges && !filters.onlyReady && <p className="list-note" role="status">
               변화율 표시 중 · 예측 가능한 단지만 보여요</p>}

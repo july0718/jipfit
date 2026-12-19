@@ -94,3 +94,26 @@ test("list guidance disappears while loading or broken and offers reset only for
   assert.ok(zoomedOut.includes("어떤 집이 궁금하세요?"));
   assert.doesNotMatch(zoomedOut, /조건 초기화/);
 });
+
+test("filters live in the side panel: the search bar keeps only region and complex search", () => {
+  const search = readFileSync(import.meta.dirname + "/SearchBar.jsx", "utf8");
+  const app = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
+  const panel = readFileSync(import.meta.dirname + "/FilterPanel.jsx", "utf8");
+  for (const legacy of ["QuickChips", "FilterMenu", "BudgetMenu", "SizeMenu", "quick-chips", "applied-chips"])
+    assert.doesNotMatch(search, new RegExp(legacy));
+  assert.match(search, /onPickDistrict/);
+  assert.match(app, /import FilterPanel, \{ FilterBar \} from "\.\/FilterPanel"/);
+  assert.match(app, /<FilterBar filters=\{filters\} setFilters=\{setFilters\} onOpen=\{openFilters\}\/>/);
+  assert.doesNotMatch(app, /conditionsOpen|ConditionsDialog|filtersToPreferences/);
+  assert.match(panel, /export function FilterBar\(/);
+  assert.match(panel, /export default function FilterPanel\(/);
+});
+
+test("the filter stays inside the panel and becomes full-screen below 960px", () => {
+  const css = readFileSync(import.meta.dirname + "/style.css", "utf8");
+  const app = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
+  assert.match(app, /panel\.view === "filter" \? " filter-view"/);
+  assert.match(css, /@media \(max-width:959px\) \{[\s\S]*?\.side-panel\.filter-view \{[^}]*position:fixed;[^}]*inset:0;[^}]*height:100dvh/s);
+  assert.match(css, /@media \(min-width:960px\) \{[\s\S]*?\.top-bar \{[^}]*height:56px;[^}]*min-height:56px/s);
+  assert.match(css, /@media \(min-width:960px\) and \(max-width:1279px\) \{[\s\S]*?\.top-bar-actions > \.top-bar-button \{ display:none; \}[\s\S]*?\.panel-menu\.list-menu \{ display:flex;/s);
+});
