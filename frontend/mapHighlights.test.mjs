@@ -163,13 +163,16 @@ test("pinZIndex gives both map paths the same number for every state", () => {
   assert.deepEqual(both.highlight, {favorite: true, number: 1});
 });
 
-test("a cluster is hovered when any member is hovered and otherwise stays ordinary", () => {
+test("a count circle always sits under every complex pin, even while one of its members is hovered", () => {
   const cluster = {complex_id: "cluster:1:2", count: 2, ids: ["A", "B"]};
-  assert.equal(pinLayer(cluster), "ordinary");
-  assert.equal(pinLayer(cluster, "A", null), "ordinary", "mapPins pulls the selected complex out of its cluster");
-  assert.equal(pinLayer(cluster, null, "B"), "hovered");
-  assert.equal(pinZIndex(cluster, null, "B"), PIN_Z_INDEX.hovered);
-  assert.equal(pinZIndex(cluster, null, "C"), PIN_Z_INDEX.ordinary);
+  for (const [selected, hovered] of [[null, null], ["A", null], [null, "B"], [null, "C"]]) {
+    assert.equal(pinLayer(cluster, selected, hovered), "circle");
+    assert.ok(pinZIndex(cluster, selected, hovered) < PIN_Z_INDEX.ordinary);
+  }
+  assert.equal(PIN_Z_INDEX.circle, 0);
+  // The circle is drawn in its hovered look through the class (see describePin), not through a higher layer.
+  assert.match(describePin(cluster, null, "B", {}).className, /cluster-circle.* hovered/);
+  assert.doesNotMatch(describePin(cluster, null, "C", {}).className, /hovered/);
   assert.equal(pinZIndex({complex_id: "district:광진구", district: {name: "광진구"}}), PIN_Z_INDEX.ordinary);
 });
 
@@ -361,7 +364,7 @@ test("the Naver marker draws the outline first, as a picture behind the text, an
   assert.match(css, /\.pin-shape \{[^}]*top:-14px;[^}]*z-index:-1;[^}]*pointer-events:none/);
   assert.match(css, /\.price-pin \{[^}]*height:52px;[^}]*border:0;[^}]*background:transparent/);
   assert.match(css, /\.price-pin\.has-jeonse\.has-badge \{ height:86px; \}/);
-  assert.match(css, /\.cluster-pin, \.district-pin \{[^}]*background:var\(--paper\);[^}]*color:var\(--accent\)/);
+  assert.match(css, /\.district-pin \{[^}]*background:var\(--paper\);[^}]*color:var\(--accent\)/);
   assert.match(css, /\.price-pin\.selected > span \{ color:var\(--ink\); \}/);
   assert.match(css, /\.price-pin \.pin-mark\.favorite \{[^}]*background:var\(--favorite\)/);
 });

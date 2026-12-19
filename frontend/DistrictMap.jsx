@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { facilityPlaces } from "./nearbyPlaces.mjs";
-import { DISTRICT_ZOOM, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
+import { ALL_PINS_ZOOM, DISTRICT_ZOOM, circleRadius, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
 import {
   ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
   isOneYearHorizon, markerGroup, markerPyeongLabel, pickReturn
@@ -61,8 +61,16 @@ export function describePin(pin, selectedId, hoveredId, {showBadges, horizon, di
   const selected = pin.complex_id === selectedId;
   const state = (selected ? " selected" : "") +
     (pin.complex_id === hoveredId || pin.ids?.includes(hoveredId) ? " hovered" : "");
-  if (pin.count) return {className: "cluster-pin" + state, lines: [["b", pin.count + "개 단지"]],
-    title: pin.count + "개 단지 확대", ariaLabel: pin.count + "개 단지 확대", anchor: [40, 16]};
+  if (pin.count) {
+    // A count circle: only the number is written; the name says what pressing does. The pressable box is at least
+    // 44px even when the drawn circle is smaller.
+    const diameter = Math.round(2 * (pin.radius ?? circleRadius(pin.count)));
+    const box = Math.max(diameter, 44);
+    const label = `${pin.count.toLocaleString("ko-KR")}개 단지, 눌러서 확대`;
+    return {className: "cluster-pin cluster-circle" + (pin.count >= 100 ? " big" : "") + state,
+      lines: [["b", pin.count.toLocaleString("ko-KR")]], title: label, ariaLabel: label,
+      anchor: [box / 2, box / 2], circle: {diameter, box}};
+  }
   if (pin.highlight) {
     const group = pin.group;
     const price = formatEok(group?.marker_price_manwon), pyeong = markerPyeongLabel(group);
@@ -146,8 +154,11 @@ function shapeImage(shape) {
   return image;
 }
 
-export function markerContent({className, lines, ariaLabel, compare, shape}) {
+export const circleStyle = ({diameter, box}) => `--d:${diameter}px;width:${box}px;height:${box}px`;
+
+export function markerContent({className, lines, ariaLabel, compare, shape, circle}) {
   const card = element("div", className);
+  if (circle) card.setAttribute("style", circleStyle(circle));
   if (shape) card.appendChild(shapeImage(shape));
   // The Naver marker has no native button; this name is what assistive tech reads for the same pin.
   if (ariaLabel) {
@@ -171,8 +182,31 @@ export function markerContent({className, lines, ariaLabel, compare, shape}) {
 
 const facilityLabel = ([name, kind]) => name + " · " + kind;
 
+const NO_HIGHLIGHTS = [];
+
+// Pins and circles are worked out from every loaded complex and kept until the complexes, the zoom, the selection
+// or the highlights change, so moving the map or hovering a row never regroups them.
+export function createPinCache() {
+  let key = null, value = [];
+  return (complexes, districts, zoom, selectedId, highlights) => {
+    const next = [complexes, districts, zoom, selectedId, highlights];
+    if (key && key.every((part, i) => part === next[i])) return value;
+    key = next;
+    value = mapPins(complexes, districts, zoom, selectedId, highlights);
+    return value;
+  };
+}
+
+// The view widened by a tenth on every side, so a circle or pin just outside the edge is already there.
+export function paddedBounds([south, west, north, east]) {
+  const lat = (north - south) * 0.1, lng = (east - west) * 0.1;
+  return [south - lat, west - lng, north + lat, east + lng];
+}
+export const visiblePins = (pins, bounds) =>
+  pins.filter(pin => pin.district || insideBounds(pin, paddedBounds(bounds)));
+
 // The map stays mounted for the life of the page, so its position and zoom survive panel changes.
-function DistrictMap({ complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, facilities, explanation, highlights = [], onSelect, onCompare, onViewport, onReady }) {
+function DistrictMap({ complexes, districts, districtCounts, selectedId, hoveredId, showBadges, horizon, facilities, explanation, highlights = NO_HIGHLIGHTS, onSelect, onCompare, onViewport, onReady }) {
   const box = useRef(null);
   const canvas = useRef(null);
   const instance = useRef(null);
@@ -181,6 +215,8 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   const [failure, setFailure] = useState("");
   const [view, setView] = useState(START);
   const [size, setSize] = useState([0, 0]);
+  const pinCache = useRef(null);
+  if (!pinCache.current) pinCache.current = createPinCache();
   const viewRef = useRef(view);
   viewRef.current = view;
   const target = useRef(null);
@@ -208,7 +244,8 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   // A district opens into its complexes and a cluster two levels closer.
   function open(pin, zoom) {
     if (pin.district) move({bounds: pin.district.bounds, minZoom: DISTRICT_ZOOM + 1, maxZoom: 18});
-    else if (pin.count) move({center: [pin.latitude, pin.longitude], zoom: Math.min(15, zoom + 2)});
+    else if (pin.count) move({bounds: pin.bounds || [pin.latitude, pin.longitude, pin.latitude, pin.longitude],
+      minZoom: Math.min(ALL_PINS_ZOOM, zoom + 1), maxZoom: ALL_PINS_ZOOM});
     else props.current.onSelect(pin);
   }
   function move(next) {
@@ -274,9 +311,8 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
       onViewport({bounds: [sw.lat(), sw.lng(), ne.lat(), ne.lng()], zoom, center: [center.lat(), center.lng()]});
       setView(previous => previous.zoom === zoom && previous.center[0] === center.lat() &&
         previous.center[1] === center.lng() ? previous : {center: [center.lat(), center.lng()], zoom});
-      const inside = complexes.filter(c => bounds.hasLatLng(new maps.LatLng(c.latitude, c.longitude)));
-      const marked = highlights.filter(pin => bounds.hasLatLng(new maps.LatLng(pin.latitude, pin.longitude)));
-      const pins = mapPins(inside, districts, zoom, selectedId, marked);
+      const pins = visiblePins(pinCache.current(complexes, districts, zoom, selectedId, highlights),
+        [sw.lat(), sw.lng(), ne.lat(), ne.lng()]);
       const shown = new Set(pins.map(pin => pin.complex_id));
       for (const [id, entry] of markers) {
         if (!shown.has(id)) {
@@ -363,8 +399,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
     const [x, y] = screenPoint(latitude, longitude, view, width, height);
     return {left: x + "px", top: y + "px"};
   };
-  const pins = bounds ? mapPins(complexes.filter(c => insideBounds(c, bounds)), districts, view.zoom, selectedId,
-    highlights.filter(pin => insideBounds(pin, bounds))) : [];
+  const pins = bounds ? visiblePins(pinCache.current(complexes, districts, view.zoom, selectedId, highlights), bounds) : [];
   const zoomBy = step => move({center: view.center, zoom: Math.max(6, Math.min(18, view.zoom + step))});
 
   return <div ref={box} className="map-box">
@@ -372,9 +407,10 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
     {failure ? <div className="coordinate-map" aria-label="단지 좌표 지도">
       <p className="map-status">좌표 지도 · {failure}</p>
       {pins.map(pin => {
-        const {className, lines, title, ariaLabel, compare, shape} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
+        const {className, lines, title, ariaLabel, compare, shape, circle} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         const control = compareControl(compare);
-        const style = {...place(pin.latitude, pin.longitude), zIndex: pinZIndex(pin, selectedId, hoveredId)};
+        const style = {...place(pin.latitude, pin.longitude), zIndex: pinZIndex(pin, selectedId, hoveredId),
+          ...(circle ? {"--d": circle.diameter + "px", width: circle.box, height: circle.box} : {})};
         const pinButton = <button key={pin.complex_id} type="button" className={className} title={title}
           data-complex-id={!pin.count && !pin.district ? pin.complex_id : undefined}
           data-member-ids={pin.count ? JSON.stringify(pin.ids) : undefined}
