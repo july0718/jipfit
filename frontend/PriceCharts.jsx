@@ -558,7 +558,7 @@ export function ComparisonPoint({ index, x, y, r, color, hollow = false }) {
   return <path d={`M${x} ${y - r}L${x + r} ${y + r}L${x - r} ${y + r}Z`} {...paint}/>;
 }
 
-export function ComparisonChart({ columns, initialMode = "price" }) {
+export function ComparisonChart({ columns, initialMode = "price", hideCaution = false }) {
   const [mode, setMode] = useState(initialMode === "index" ? "index" : "price");
   const series = useMemo(() => columns.map(comparisonSeries), [columns]);
   const base = commonBase(series.map(s => s.history));
@@ -660,7 +660,7 @@ export function ComparisonChart({ columns, initialMode = "price" }) {
     <small>{effectiveMode === "index"
       ? `${base.label}의 월 중앙값을 100으로 두고 실거래와 예측을 같은 기준으로 환산했습니다.`
       : "실선은 월별 실거래 중앙값, 점선은 모델 기준가에서 각 기간 예측가까지의 추이입니다."}</small>
-    {series.some(s => hasOneYearForecast(s.future)) &&
+    {!hideCaution && series.some(s => hasOneYearForecast(s.future)) &&
       <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
   </figure>;
 }

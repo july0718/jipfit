@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { ComparisonChart, ComparisonPoint, colors } from "./PriceCharts";
 import {
-  RADAR_AXES, comparisonHighlights, priceDistribution, radarDrawable, radarPoint, radarValues, recentTradeCount,
+  RADAR_AXES, SCHOOL_LEVELS, bestIndexes, priceDistribution, radarDrawable, radarPoint, radarValues, recentTradeCount, schoolAt,
   tradesWithinYears
 } from "./housingAnalysis.mjs";
 import { formatPp, pastError, readReportOnce } from "./performance.mjs";
@@ -10,8 +10,8 @@ import { readTrades } from "./staticData";
 import { facilityFields, readApi, readForecast } from "./ComplexDetail";
 import { isPublicMonth, sanitizeForecast } from "./publicForecast.mjs";
 import {
-  BASE_LABEL, MEDIUM_CONFIDENCE_BADGE, TRADE_LABEL, formatChange, formatEok, formatWon, groupPyeongLabel,
-  horizonLabel, isMediumConfidence, targetMonth, tradePyeongLabel
+  BASE_LABEL, MEDIUM_CONFIDENCE_BADGE, ONE_YEAR_FORECAST_CAUTION, TRADE_LABEL, changeClass, formatChange, formatEok, formatWon,
+  groupPyeongLabel, hasOneYearForecast, horizonLabel, isMediumConfidence, isOneYearHorizon, tradePyeongLabel
 } from "./display.mjs";
 
 // The fixed summary may name one forecast basis only when every compared complex has a forecast.
@@ -35,38 +35,40 @@ export function areasDifferBeyond(items, limit = AREA_DIFFERENCE_LIMIT) {
   return areas.length > 1 && Math.max(...areas) - Math.min(...areas) > limit + 1e-9;
 }
 
-// The summary line and the period selector share one sticky row at the top of the dialog.
-export function CompareToolbar({ columns, months, horizons, setMonths }) {
+// The basis line under the top row: the forecast period, one basis month, the area rule and, when it
+// holds, the sentence about areas that differ. The period itself is chosen with the buttons in the top row.
+export function CompareToolbar({ columns, months }) {
   const areaNotice = areasDifferBeyond(columns.map(column => column.item));
   return <div className="compare-toolbar">
-    <div className="compare-summary-group">
-      <p className="compare-summary">{comparisonSummaryText(columns, months)}</p>
-      {areaNotice && <p className="compare-area-note" role="note">면적이 다른 단지를 비교하고 있습니다.</p>}
-    </div>
-    <label className="compare-period">같은 예측 기간으로 보기<select value={months} onChange={e => setMonths(Number(e.target.value))}>
-      {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>
+    <p className="compare-summary">{comparisonSummaryText(columns, months)}</p>
+    {areaNotice && <p className="compare-area-note" role="note">면적이 다른 단지를 비교하고 있습니다.</p>}
   </div>;
 }
 
-// One candidate card. Numbers follow the compared order, the same 1..4 the map pins use.
-export function OutlookCandidate({ item, number, data, months, retry }) {
+// One fixed card per complex: number and colour, name, area, recent trade → forecast and the change from the
+// forecast basis. Numbers follow the compared order, the same 1..4 the map pins use.
+export function CompareCard({ item, number, data, months, retry, remove, active = null, setFocus = () => {} }) {
   const prediction = data?.forecast?.forecasts.find(f => f.months === months);
-  return <article className="outlook-candidate">
-    <h4><span className="compare-number">{number}</span> {item.name}</h4>
-    <p className="outlook-area">{groupPyeongLabel(item)}</p>
-    {!data ? <p role="status">가격과 전망을 불러오는 중이에요.</p> : data.error ? <p role="alert">자료를 불러오지 못했어요. <button onClick={retry}>다시 조회</button></p> : <>
-      <dl className="outlook-price-path">
-        <div><dt>{TRADE_LABEL}</dt><dd>{data.latest ? formatWon(data.latest.price_manwon) : "거래 없음"}
-          {data.latest && <small>{data.latest.contract_date} · {tradePyeongLabel(data.latest)}</small>}</dd></div>
-        <div><dt>{BASE_LABEL}</dt><dd>{data.forecast ? formatWon(data.forecast.reference_price_manwon) : "산정값 없음"}
-          {data.forecast && <small>{data.forecast.as_of} 기준</small>}</dd></div>
-        <div className="outlook-future"><dt>{horizonLabel(months)} 후 예측가{data.forecast ? ` · ${targetMonth(data.forecast.as_of, months)}` : ""}</dt>
-          <dd>{prediction ? formatWon(prediction.price_manwon) : "이 기간의 예측 없음"}
-            {prediction && <small>기준가 대비 {formatChange(prediction.return_percent)}</small>}</dd></div>
-      </dl>
-      <p className="outlook-data-note">이 면적군 유효 거래 {data.count.toLocaleString("ko-KR")}건
-        {isMediumConfidence(data.forecast) && " · " + MEDIUM_CONFIDENCE_BADGE}</p>
+  const dim = active != null && active !== number - 1;
+  return <article className={"compare-card" + (active === number - 1 ? " active" : "") + (dim ? " dim" : "")}
+    style={{"--series": seriesColor(number - 1)}} onMouseEnter={() => setFocus(number - 1)} onMouseLeave={() => setFocus(null)}
+    onClick={() => setFocus(active === number - 1 ? null : number - 1)}>
+    <div className="compare-card-head">
+      <h4><span className="series-number" style={{background: seriesColor(number - 1)}}>{number}</span> <span className="compare-card-name">{item.name}</span></h4>
+      <button type="button" className="compare-card-remove" aria-label={item.name + " 비교에서 빼기"}
+        onClick={event => {event.stopPropagation(); remove(item);}}>×</button>
+    </div>
+    <p className="compare-card-area">{groupPyeongLabel(item)}</p>
+    {!data ? <p className="compare-card-state" role="status">불러오는 중이에요.</p>
+      : data.error ? <p className="compare-card-state" role="alert">불러오지 못했어요. <button type="button" onClick={event => {event.stopPropagation(); retry();}}>다시 조회</button></p> : <>
+      <p className="compare-card-path"><span>{TRADE_LABEL} <b>{data.latest ? formatEok(data.latest.price_manwon) : "거래 없음"}</b></span>
+        <span><span aria-hidden="true">→ </span>{horizonLabel(months)} 후 예측가 <b>{prediction ? formatEok(prediction.price_manwon) : "예측 없음"}</b></span></p>
+      <p className="compare-card-change">{prediction
+        ? <>{BASE_LABEL} 대비 <strong className={changeClass(prediction.return_percent)}>{formatChange(prediction.return_percent)}</strong></>
+        : "이 기간의 예측 없음"}
+        {isMediumConfidence(data.forecast) && <small className="compare-card-badge"> · {MEDIUM_CONFIDENCE_BADGE}</small>}</p>
     </>}
+    <span className="compare-card-short" aria-hidden="true">{prediction ? formatChange(prediction.return_percent) : "—"}</span>
   </article>;
 }
 
@@ -240,15 +242,83 @@ function useComparedHome(item) {
     retry: () => setAttempt(n => n + 1) };
 }
 
+const builtYear = d => {
+  const built = Number(d.item.built === undefined ? d.detail?.built : d.item.built);
+  return built > 0 ? built : null;
+};
+// Rows of the conditions table whose better value (newer, larger, closer) is underlined and bold.
+const BEST_ROWS = {
+  "준공연도": [builtYear, "high"],
+  "총세대수": [d => d.item.facilities?.households, "high"],
+  "세대당 주차대수": [d => d.item.facilities?.parking, "high"],
+  "가까운 지하철역": [d => d.item.facilities?.station?.[2], "low"],
+  ...Object.fromEntries(SCHOOL_LEVELS.map(level => ["가까운 " + level, [d => schoolAt(d.item.facilities, level)?.[2], "low"]]))
+};
+
+function conditionFields(months) {
+  return [
+    [TRADE_LABEL, d => d.latest ? <>{formatWon(d.latest.price_manwon)}<small>{d.latest.contract_date} · {tradePyeongLabel(d.latest)} · {d.latest.floor ?? "미상"}층</small></> : "거래 없음"],
+    ["전용면적", d => d.item.representative_area ? d.item.representative_area + "㎡ · " + groupPyeongLabel(d.item) : "정보 없음"],
+    ["준공연도", d => { const built = builtYear(d); return built ? built + "년" : "미상"; }],
+    ...facilityFields.map(([label, show]) => [label, d => show(d.item.facilities)]),
+    [BASE_LABEL, d => d.forecast ? <>{formatWon(d.forecast.reference_price_manwon)}<small>{d.forecast.as_of} 기준</small></> : "산정값 없음"],
+    [horizonLabel(months) + " 후 예측가", (_, f) => f ? formatWon(f.price_manwon) : "예측 없음"],
+    ["기준가 대비 변화율", (_, f) => f ? formatChange(f.return_percent) : "—"],
+    ["기준가 대비 예상 차액", (d, f) => f ? formatWon(f.price_manwon - d.forecast.reference_price_manwon) : "—"],
+    ["이 면적군 유효 거래", d => d.count.toLocaleString("ko-KR") + "건"],
+  ];
+}
+
+// 조건표: the table with its different-only filter; price and forecast rows are never marked.
+export function ConditionsTab({ columns, months, onlyDifferent, setOnlyDifferent = () => {} }) {
+  const prediction = data => data.forecast?.forecasts.find(f => f.months === months);
+  const fields = conditionFields(months);
+  const text = value => React.isValidElement(value) ? React.Children.toArray(value.props.children).map(text).join(" ") : String(value ?? "");
+  const shownFields = fields.filter(([, value]) => {
+    if (!onlyDifferent || columns.some(c => !c.data || c.data.error)) return true;
+    return new Set(columns.map(c => text(value(c.data, prediction(c.data))))).size > 1;
+  });
+  return <>
+    <label className="compare-differences"><input type="checkbox" checked={onlyDifferent}
+      onChange={e => setOnlyDifferent(e.target.checked)}/> 차이가 있는 항목만 보기</label>
+    <div className="compare-scroll"><table><thead><tr><th>비교 항목</th>{columns.map(({item, data, retry}, i) =>
+      <th key={i}>{item ? <>{seriesName({item}, i)}<small>{item.address}</small>
+        {data?.error && <small role="alert">{data.error} <button type="button" onClick={retry}>다시 조회</button></small>}</> : ""}</th>
+    )}</tr></thead><tbody>{shownFields.map(([label, value]) => {
+      const best = BEST_ROWS[label] ? bestIndexes(columns.map(c => c.data && !c.data.error ? BEST_ROWS[label][0](c.data) : null), BEST_ROWS[label][1]) : [];
+      return <tr key={label}><th scope="row">{label}</th>
+        {columns.map(({item, data}, i) => {
+          if (!item || data?.error) return <td key={i}>—</td>;
+          if (!data) return <td key={i}>조회 중…</td>;
+          const shown = value(data, prediction(data));
+          return <td key={i}>{best.includes(i) ? <span className="compare-best" title="비교 단지 중 더 새것이거나 크거나 가까운 값">{shown}</span> : shown}</td>;
+        })}</tr>;
+    })}</tbody></table></div>
+  </>;
+}
+
+export const COMPARE_TABS = [["glance", "한눈에"], ["price", "가격"], ["table", "조건표"]];
+
+// The body of the tab that is chosen. The one-year caution is drawn once by the screen, never in here.
+export function ComparePanel({ tab, columns, months, focus = null, setFocus = () => {}, onlyDifferent = false, setOnlyDifferent, today = new Date() }) {
+  if (tab === "price") return <><ComparisonChart columns={columns} hideCaution/><PriceDistribution columns={columns} today={today}/></>;
+  if (tab === "table") return <ConditionsTab columns={columns} months={months} onlyDifferent={onlyDifferent} setOnlyDifferent={setOnlyDifferent}/>;
+  return <div className="compare-glance"><RadarChart columns={columns} today={today} focus={focus} setFocus={setFocus}/>
+    <PricePositions columns={columns} months={months} focus={focus}/></div>;
+}
+
 export default function Comparison({ items, months: requested, setMonths, remove, close, save, busy, error, signedIn = false, saveLimit = 4 }) {
   const months = isPublicMonth(requested) ? requested : 6;
   const dialog = useRef(null);
+  const saveDialog = useRef(null);
   const [onlyDifferent, setOnlyDifferent] = useState(false);
+  const [tab, setTab] = useState("glance");
+  const [focus, setFocus] = useState(null);
+  const [saveOpen, setSaveOpen] = useState(false);
   const [name, setName] = useState("관심 후보 비교");
   const [saved, setSaved] = useState(false);
   const [report, setReport] = useState(null);
   const [reportStatus, setReportStatus] = useState("loading");
-  const [focus, setFocus] = useState(null);
   const today = new Date();
   useEffect(() => {
     let active = true;
@@ -260,26 +330,7 @@ export default function Comparison({ items, months: requested, setMonths, remove
   const columns = [useComparedHome(items[0]), useComparedHome(items[1]),
     useComparedHome(items[2]), useComparedHome(items[3])].filter(column => column.item);
   useEffect(() => { dialog.current.showModal(); }, []);
-  const fields = [
-    [TRADE_LABEL, d => d.latest ? <>{formatWon(d.latest.price_manwon)}<small>{d.latest.contract_date} · {tradePyeongLabel(d.latest)} · {d.latest.floor ?? "미상"}층</small></> : "거래 없음"],
-    ["전용면적", d => d.item.representative_area ? d.item.representative_area + "㎡ · " + groupPyeongLabel(d.item) : "정보 없음"],
-    ["준공연도", d => {
-      const built = d.item.built === undefined ? d.detail.built : d.item.built;
-      return built > 0 ? built + "년" : "미상";
-    }],
-    ...facilityFields.map(([label, show]) => [label, d => show(d.item.facilities)]),
-    [BASE_LABEL, d => d.forecast ? <>{formatWon(d.forecast.reference_price_manwon)}<small>{d.forecast.as_of} 기준</small></> : "산정값 없음"],
-    [horizonLabel(months) + " 후 예측가", (_, f) => f ? formatWon(f.price_manwon) : "예측 없음"],
-    ["기준가 대비 변화율", (_, f) => f ? formatChange(f.return_percent) : "—"],
-    ["기준가 대비 예상 차액", (d, f) => f ? formatWon(f.price_manwon - d.forecast.reference_price_manwon) : "—"],
-    ["이 면적군 유효 거래", d => d.count.toLocaleString("ko-KR") + "건"],
-  ];
-  const shownFields = fields.filter(([, value]) => {
-    if (!onlyDifferent || columns.some(c => !c.data || c.data.error)) return true;
-    const values = columns.map(c => value(c.data, c.data.forecast?.forecasts.find(f => f.months === months)));
-    const text = value => React.isValidElement(value) ? React.Children.toArray(value.props.children).map(text).join(" ") : String(value ?? "");
-    return new Set(values.map(text)).size > 1;
-  });
+  useEffect(() => { if (saveOpen && !saveDialog.current.open) saveDialog.current.showModal(); }, [saveOpen]);
   // Only the periods the compared models answered with, plus the one currently chosen.
   const compareHorizons = useMemo(() => {
     const found = new Set([months]);
@@ -288,65 +339,68 @@ export default function Comparison({ items, months: requested, setMonths, remove
     }
     return [...found].sort((a, b) => a - b);
   }, [columns, months]);
-  const highlights = comparisonHighlights(columns.map(column => column.data));
   const official = report?.backtest?.official;
   const historicalError = pastError(report, months);
   const flatError = official?.by_horizon?.find(row => Number(row.horizon) === Number(months) && row.model === "flat")?.mae_pp;
+  // The one-year caution is shown once, outside the tabs: whenever 1 year is chosen, and on the price tab
+  // whenever the chart draws a one-year forecast point.
+  const showCaution = isOneYearHorizon(months) ||
+    (tab === "price" && columns.some(column => hasOneYearForecast(column.data?.forecast?.forecasts)));
+  const moveTab = event => {
+    const at = COMPARE_TABS.findIndex(([key]) => key === tab);
+    const next = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? COMPARE_TABS.length - 1 : null;
+    if (next == null) return;
+    event.preventDefault();
+    const key = COMPARE_TABS[(next + COMPARE_TABS.length) % COMPARE_TABS.length][0];
+    setTab(key);
+    document.getElementById("compare-tab-" + key)?.focus();
+  };
   return <dialog ref={dialog} className="compare-dialog" aria-labelledby="compare-title" onClose={close}>
     <div className="compare-top">
-    <div className="compare-heading"><div><h2 id="compare-title">후보별 차이를 살펴보세요</h2><p>현재 가격과 미래 전망, 근거까지 함께 비교해요.</p></div><div className="compare-heading-actions">
-      <button type="button" onClick={() => dialog.current.close()}>후보 추가·변경</button>
-      <button type="button" className="compare-close" aria-label="비교 화면 닫기" onClick={() => dialog.current.close()}>닫기 ×</button>
-    </div></div>
-      {items.length > 0 && <CompareToolbar columns={columns} months={months} horizons={compareHorizons} setMonths={setMonths}/>}
+      <div className="compare-bar">
+        <h2 id="compare-title"><span className="compare-title-long">단지 </span>비교 <span>{items.length}/4</span></h2>
+        <div className="compare-periods" role="group" aria-label="예측 기간">{compareHorizons.map(m =>
+          <button type="button" key={m} aria-pressed={m === months} onClick={() => setMonths(m)}>{horizonLabel(m)}</button>)}</div>
+        <button type="button" className="compare-save-open" onClick={() => setSaveOpen(true)}>저장</button>
+        <button type="button" className="compare-close" aria-label="비교 화면 닫기" onClick={() => dialog.current.close()}>×</button>
+      </div>
+      {items.length > 0 && <div className="compare-cards">{columns.map(({item, data, retry}, index) =>
+        <CompareCard key={item.complex_id} item={item} number={index + 1} data={data} months={months} retry={retry}
+          remove={remove} active={focus} setFocus={setFocus}/>)}</div>}
     </div>
     <div className="compare-body">{items.length === 0 ? <p>단지 상세에서 평형을 고른 뒤 ‘비교 담기’를 누르세요.</p> : <>
-      <section className="outlook-overview" aria-labelledby="outlook-title">
-        <div className="outlook-section-heading"><div><p className="entry-kicker">집핏 가격 전망 비교</p>
-          <h3 id="outlook-title">지금과 {horizonLabel(months)} 후를 나란히</h3></div><span>실거래 기반 단지 비교</span></div>
-        <div className="outlook-candidates">{columns.map(({item,data,retry}, index) =>
-          <OutlookCandidate key={item.complex_id} item={item} number={index + 1} data={data} months={months} retry={retry}/>)}</div>
-        <p className="outlook-caption">최근 실거래는 실제 거래 한 건, 예측 기준가는 전망을 계산하는 출발점이에요. 단지별 면적·거래 시점이 다를 수 있어요.</p>
-      </section>
-      <section className="outlook-evidence" aria-label="가격 전망의 검증 근거">
-        <strong>전망과 함께 확인할 근거</strong>
-        <p>{historicalError != null ? `${horizonLabel(months)} 전망의 공개 과거 검증 · 상승률 평균오차 ${formatPp(historicalError)}`
+      <CompareToolbar columns={columns} months={months}/>
+      {showCaution && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
+      <div className="compare-tabs" role="tablist" aria-label="비교 보기" onKeyDown={moveTab}>{COMPARE_TABS.map(([key, label]) =>
+        <button type="button" role="tab" key={key} id={"compare-tab-" + key} aria-selected={tab === key} aria-controls="compare-panel"
+          tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>{label}</button>)}</div>
+      <div id="compare-panel" role="tabpanel" aria-labelledby={"compare-tab-" + tab} className="compare-panel">
+        <ComparePanel tab={tab} columns={columns} months={months} focus={focus} setFocus={setFocus}
+          onlyDifferent={onlyDifferent} setOnlyDifferent={setOnlyDifferent} today={today}/></div>
+      <section className="compare-evidence" aria-label="가격 전망의 검증 근거">
+        <p>{historicalError != null ? `과거 평균오차 ${formatPp(historicalError)}`
           : reportStatus === "loading" ? "공개 과거 검증 자료를 불러오고 있어요."
           : reportStatus === "error" ? "검증 자료를 불러오지 못했어요. 현재는 예측값만 확인할 수 있어요."
           : "선택한 기간의 공개 과거 검증 결과가 아직 없어요."}</p>
-        <small>서울 모델의 공통 과거 검증 자료이며, 이 단지의 정확도나 예상가격 범위를 뜻하지 않아요.</small>
-        <details><summary>검증 내용과 해석 보기</summary>
+        <details className="compare-notes"><summary>근거·주의</summary>
           {official?.test_start && official?.test_end && <p>검증 기준월: {official.test_start} ~ {official.test_end}</p>}
           {historicalError != null && <p>예측 상승률과 실제 상승률 사이 차이의 평균이에요. 가격 오차율(%)과 다른 단위인 %p로 표시해요.</p>}
           {flatError != null && Number.isFinite(Number(flatError)) && <p>같은 기간에 가격이 그대로라고 가정한 기준의 평균오차: {formatPp(flatError)}</p>}
+          <p>서울 모델의 공통 과거 검증 자료이며, 이 단지의 정확도나 예상가격 범위를 뜻하지 않아요.</p>
           <p>과거 검증 성능이 미래 결과를 보장하지는 않아요. 금리·정책·거래량 변화와 실제 집 상태도 함께 확인하세요.</p>
+          <p>현재 조회한 자료의 단순 비교예요. 면적·거래 시점 차이가 있어 저평가나 매수 추천을 의미하지 않아요.</p>
+          <p>면적과 거래 시점이 다를 수 있어요. 예상 차액은 예측 기준 가격 대비 변화이며 거래 비용은 포함하지 않습니다.</p>
         </details>
-      </section>
-      {highlights.length > 0 && <section className="outlook-highlights" aria-labelledby="outlook-highlights-title">
-        <h3 id="outlook-highlights-title">후보별 차이 한눈에</h3><ul>{highlights.map(text => <li key={text}>{text}</li>)}</ul>
-        <small>현재 조회한 자료의 단순 비교예요. 면적·거래 시점 차이가 있어 저평가나 매수 추천을 의미하지 않아요.</small>
-      </section>}
-      <section className="compare-glance" aria-label="입지와 가격 위치">
-        <RadarChart columns={columns} today={today} focus={focus} setFocus={setFocus}/>
-        <PricePositions columns={columns} months={months} focus={focus}/>
-      </section>
-      <h3 className="comparison-detail-title">세부 조건과 과거 추이</h3>
-      <label className="compare-differences"><input type="checkbox" checked={onlyDifferent}
-        onChange={e => setOnlyDifferent(e.target.checked)}/> 차이가 있는 항목만 보기</label>
-      <div className="compare-scroll"><table><thead><tr><th>비교 항목</th>{columns.map(({item,data,retry}, i) =>
-        <th key={i}>{item ? <><span className="compare-number">{i + 1}</span> {item.name}<small>{item.address}</small><button onClick={() => remove(item)}>비교에서 빼기</button>
-          {data?.error && <small role="alert">{data.error} <button onClick={retry}>다시 조회</button></small>}</> : ""}</th>
-      )}</tr></thead><tbody>{shownFields.map(([label, value]) => <tr key={label}><th scope="row">{label}</th>
-        {columns.map(({item,data}, i) => <td key={i}>{!item || data?.error ? "—" : !data ? "조회 중…" :
-          value(data, data.forecast?.forecasts.find(f => f.months === months))}</td>)}</tr>)}</tbody></table></div>
-      <ComparisonChart columns={columns}/>
-      <PriceDistribution columns={columns} today={today}/>
-      <small>면적과 거래 시점이 다를 수 있어요. 예상 차액은 예측 기준 가격 대비 변화이며 거래 비용은 포함하지 않습니다.</small>
+      </section></>}</div>
+    <dialog ref={saveDialog} className="compare-save-dialog" aria-labelledby="compare-save-title" onClose={() => setSaveOpen(false)}>
       <form className="comparison-save" onSubmit={async e => {e.preventDefault(); if (await save(name.trim())) setSaved(true);}}>
+        <h3 id="compare-save-title">비교 목록 저장</h3>
         <label>비교 목록 이름<input maxLength={80} required value={name} onChange={e => {setName(e.target.value); setSaved(false);}}/></label>
         <button className="primary-button" disabled={busy || items.length < 2 || items.length > saveLimit || !name.trim() || saved}>{saved ? "저장했어요" : "비교 목록 저장"}</button>
+        <button type="button" className="compare-save-cancel" onClick={() => saveDialog.current.close()}>닫기</button>
         <small>{items.length > saveLimit ? "현재 저장은 2개 단지까지 지원해요. 화면에서는 최대 4개를 비교할 수 있어요." : signedIn ? "저장한 목록은 내 집핏에서 다시 열 수 있어요." : "로그인하면 이 후보들을 다음에도 다시 비교할 수 있어요."}</small>
         {saved && <p role="status">내 집핏에 저장했어요.</p>}{error && <p role="alert">{error}</p>}
-      </form></>}</div>
+      </form>
+    </dialog>
   </dialog>;
 }
