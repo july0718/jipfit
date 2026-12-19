@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from district_summary import INDEX_SQL, build_summaries, jeonse_changes, log_percent, month_before
+from district_summary import INDEX_SQL, average_return, build_summaries, jeonse_changes, log_percent, month_before
 from districts import DISTRICTS
 
 
@@ -11,6 +11,14 @@ class DistrictSummaryTest(unittest.TestCase):
         self.assertEqual(log_percent(math.log(0.95)), -5.0)
         self.assertIsNone(log_percent(None))
         self.assertIsNone(log_percent(float("nan")))
+
+    def test_average_return_is_the_plain_mean_of_served_forecasts(self):
+        rows = [{"predictable": True, "returns": {"3": 1.0, "12": 10.0}}, {"predictable": True, "returns": {12: 5.0}},
+                {"predictable": True, "returns": {"3": 2.0}}, {"predictable": False, "returns": {"12": 90.0}},
+                {"predictable": True, "returns": {"12": float("nan")}}, {"predictable": False}]
+        self.assertEqual(average_return(rows, 12), 7.5)
+        self.assertIsNone(average_return([], 12))
+        self.assertIsNone(average_return(rows, 24))
 
     def test_month_before_crosses_years(self):
         self.assertEqual(month_before("2026-10", 12), "2025-10")

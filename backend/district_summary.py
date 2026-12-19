@@ -83,6 +83,17 @@ def build_summaries(index_rows, jeonse_rows, trade_rows):
     return summaries
 
 
+def average_return(rows, months):
+    """The plain mean of the served forecasts (%) for this many months over complex area groups, or None."""
+    values = []
+    for row in rows:
+        returns = row.get("returns") or {}
+        value = returns.get(months, returns.get(str(months)))
+        if row.get("predictable") and value is not None and math.isfinite(float(value)):
+            values.append(float(value))
+    return round(sum(values) / len(values), 2) if values else None
+
+
 def district_summaries(db):
     """Runs on a dict-row connection (database.connect)."""
     has_jeonse = db.execute(

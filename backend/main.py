@@ -16,7 +16,7 @@ from rental_api import router as rental_router
 from jeonse import activity_api, personal_api
 from database import connect
 from districts import DISTRICTS
-from district_summary import district_summaries
+from district_summary import average_return, district_summaries
 from facilities import SOURCES as FACILITY_SOURCES
 
 from complex_list import load_home_rows
@@ -101,8 +101,9 @@ def list_districts():
             GROUP BY 1
         """).fetchall()
         summaries = district_summaries(db)
+    averages = forecast_averages()
     bounds = {row["name"]: [row[k] for k in ("south", "west", "north", "east")] for row in areas}
-    return [{"code": code, "name": name, "bounds": bounds.get(name), "summary": summaries.get(name)}
+    return [{"code": code, "name": name, "bounds": bounds.get(name), "summary": {**summaries[name], "forecast_return_12m": averages.get(name)} if name in summaries else None}
             for code, name in DISTRICTS.items()]
 
 
@@ -132,6 +133,21 @@ def _fresh_rows(key):
 def _load_rows(district, include_sort):
     with connect() as db:
         return load_home_rows(db, district=district, include_sort=include_sort, model=app.state.model)
+
+
+def forecast_averages():
+    """{district: mean 1-year forecast} from the lists already prepared for /api/complexes; nothing is computed here.
+
+    Empty until every district's list is there, so the districts are never compared with only some of the others."""
+    entries = {name: _list_cache.get((name, True)) for name in DISTRICTS.values()}
+    oldest = time.monotonic() - 3 * LIST_CACHE_SECONDS
+    if any(entry is None or entry[0] < oldest for entry in entries.values()):
+        return {}
+    try:
+        approved_bytes()
+    except ModelApprovalError:
+        return {}
+    return {name: average_return(rows, 12) for name, (_, rows) in entries.items()}
 
 
 def keep_lists_ready(stop):
