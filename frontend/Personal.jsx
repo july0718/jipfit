@@ -191,7 +191,7 @@ export default function Personal({embedded = false}) {
     <div className="jp-modes">
       {["신규 탐색","만기 예정"].map((label,i) => <button key={label}
         data-testid={i ? "mode-b" : "mode-a"} aria-pressed={renewal === !!i}
-        onClick={() => { if (renewal !== !!i) { clear(); setRenewal(!!i); } }}>{label}</button>)}
+        onClick={() => { if (renewal !== !!i) { clear(); setId(""); setDeposit(""); setRenewal(!!i); } }}>{label}</button>)}
     </div>
     <form onChange={clear} onSubmit={submit}>
       <label>서울 자치구<select required name="district" value={district}
@@ -199,7 +199,8 @@ export default function Personal({embedded = false}) {
         <option value="">자치구 선택</option>
         {districts.data?.map(value => <option key={value}>{value}</option>)}
       </select></label>
-      {renewal ? <>
+      {/* Keys: without them React reuses the inputs of the other mode, values included. */}
+      {renewal ? <React.Fragment key="renewal">
         <label>현재 단지<select required name="complex_id" value={id} onChange={event => setId(event.target.value)}>
           <option value="">{homes.loading ? "조회 중…" : "단지 선택"}</option>
           {homes.data?.map(home => <option key={home.complex_id} value={home.complex_id}>{home.name} · {home.address}</option>)}
@@ -211,11 +212,11 @@ export default function Personal({embedded = false}) {
         <label>현재 보증금 (만원)<input required type="number" min="1" name="deposit" placeholder="예) 45000"
           value={deposit} onChange={event => setDeposit(event.target.value)}/>
           <output className="jp-amount" data-testid="deposit-preview">{koreanAmount(deposit) || "\u00a0"}</output></label>
-      </> : <>
+      </React.Fragment> : <React.Fragment key="search">
         <label>전세 예산 (만원)<input required type="number" min="1" name="budget" placeholder="예) 50000"/></label>
         <label>전용면적 이상 (㎡)<input required type="number" min="0" step="any" name="low" defaultValue="59"/></label>
         <label>전용면적 미만 (㎡)<input required type="number" min="0" step="any" name="high" defaultValue="85"/></label>
-      </>}
+      </React.Fragment>}
       <button data-testid="personal-submit" disabled={result.loading}>{renewal ? "보증금 비교" : "단지 찾기"}</button>
     </form>
     <aside>

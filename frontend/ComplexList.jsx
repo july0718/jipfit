@@ -7,7 +7,7 @@ import {
   TRADE_LABEL, forecastLabel
 } from "./display.mjs";
 
-const SORTS = [["count", "거래 많은 순"], ["recent", "최근 거래순"], ["return", "예상 변화율순"]];
+const SORTS = [["count", "거래 많은 순"], ["recent", "최근 거래순"], ["return", "예상 상승률순"]];
 
 // `items` are complexes on the map that pass the conditions, each with the area group its marker shows.
 export function sortComplexes(items, sort, horizon) {
@@ -65,7 +65,7 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
             <label>기간<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
               {horizons.map(m => <option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>}
         </div>
-        {jeonseEnabled && <div className="jeonse-grades" role="group" aria-label="전세 거래 활발도 등급">
+        {jeonseEnabled && <div className="jeonse-grades" role="group" aria-label="전세 거래 예측 등급">
           <div className="list-controls-row">
             {JEONSE_GRADES.map(grade => <label key={grade} data-grade={grade}>
               <input type="checkbox" checked={jeonseGrades.includes(grade)}
@@ -85,9 +85,9 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
     {jeonseLoading && <div className="list-note jeonse-progress">
-      <span role="status">전세 거래 활발도 예측 조회 중</span>
+      <span role="status">전세 거래 예측 조회 중</span>
       {jeonseProgress?.total > 0 && <> <span>(면적군 {count(jeonseProgress.done)} / {count(jeonseProgress.total)})</span>
-        <progress aria-label="전세 거래 활발도 예측 면적군 조회" value={jeonseProgress.done} max={jeonseProgress.total}/>
+        <progress aria-label="전세 거래 예측 면적군 조회" value={jeonseProgress.done} max={jeonseProgress.total}/>
         {jeonseProgress.total >= 1000 && <p>조회할 면적군이 많습니다. 지역이나 면적 범위를 좁히면 더 빨리 확인할 수 있습니다.</p>}
       </>}
     </div>}

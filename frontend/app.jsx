@@ -115,7 +115,7 @@ function useJeonseMap(listed, enabled, grades, refresh, loading) {
         });
         if (active()) setResult({query, data});
       } catch {
-        if (active()) setResult({query, error: "전세 거래 활발도 예측을 불러오지 못했습니다."});
+        if (active()) setResult({query, error: "전세 거래 예측을 불러오지 못했습니다."});
       }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
