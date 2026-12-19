@@ -62,7 +62,8 @@ function DepositCheck({type, report, sale = {}, scenario = {}, setScenario}) {
   const text = scenario.text ?? String(Math.round(median));
   const deposit = parseDeposit(text);
   const result = depositRisk(type, deposit, drop);
-  const renewal = deposit == null ? null : renewalConclusion(Math.round(deposit * 105 / 100), median);
+  // 첫 값은 현재 시세 그대로라 비교할 뜻이 없다. 직접 입력했을 때만 재계약 문장을 보여 준다.
+  const renewal = deposit == null || scenario.text == null ? null : renewalConclusion(Math.round(deposit * 105 / 100), median);
   const shared = sharesForecast(type, areaGroup);
   const range = shared && forecast?.range_24;
   const area = (type.exclusive_m2 ?? type.area) + "㎡";

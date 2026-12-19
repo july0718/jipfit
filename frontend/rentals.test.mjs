@@ -213,7 +213,8 @@ test("the two-year check reports results without borrowing another group's forec
   assert.match(first, /aria-pressed="true">-20%/);
   assert.match(first, /남는 금액 없음/);
   assert.match(first, /<dd>-20%<\/dd>/);
-  assert.match(first, /5% 인상 시\(8억 4,000만원\)/);
+  assert.doesNotMatch(first, /재계약 비교/);
+  assert.match(html(riskType(), {text: "80000"}), /5% 인상 시\(8억 4,000만원\)/);
   assert.match(first, /range-funnel/);
   assert.match(first, /실측 포함률은 약 63%/);
   assert.equal(first.match(/class="forecast-caution"/g).length, 1);
