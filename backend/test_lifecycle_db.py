@@ -523,7 +523,8 @@ class LifecycleDatabaseTests(unittest.TestCase):
 
             with patch.object(main, "connect", lambda: connect(self.conninfo, row_factory=dict_row)):
                 body = main.list_facilities("구로구")
-            self.assertEqual((len(body["sources"]), len(body["items"])), (3, 4))
+            # The API lists all seeded sources, including the four outside the mocked refresh.
+            self.assertEqual((len(body["sources"]), len(body["items"])), (7, 4))
             self.assertEqual(body["sources"][1], "새 출처 · 조회 2026-12-01")
             self.assertEqual(body["items"][STAYS]["station"], ["새 역", "1호선", 0, 37.5, 126.9])
 

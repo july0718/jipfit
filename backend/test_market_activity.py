@@ -182,9 +182,10 @@ class DatabaseTests(DatabaseCase):
             feature_registry.FeatureDef("households", "호", "세대수", kind="extra", missing="nan")]})
         import refresh
 
+        # The mock lacks W5d eligibility, so only A/60 meets the default three-trade minimum.
         model = type("Model", (), {"features": ["log_current"]})
         with patch.object(refresh, "production_model", lambda: model), self.db.transaction():
-            self.assertEqual(self.publish([failing]), 4)
+            self.assertEqual(self.publish([failing]), 1)
         self.assertEqual(self.value("SELECT extra FROM model_inputs WHERE complex_id=%s AND area_group=60", (A,)),
                          {"households": None})
         uses_it = type("Model", (), {"features": ["households"]})
@@ -193,7 +194,7 @@ class DatabaseTests(DatabaseCase):
         with patch.object(refresh, "production_model", lambda: uses_it), \
              self.assertRaises(psycopg.errors.UndefinedTable):
             self.publish([failing])
-        self.assertEqual(self.value("SELECT count(*) FROM model_inputs"), 4)    # The release is kept.
+        self.assertEqual(self.value("SELECT count(*) FROM model_inputs"), 1)    # The release is kept.
 
 
 if __name__ == "__main__":
