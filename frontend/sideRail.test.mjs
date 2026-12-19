@@ -20,10 +20,10 @@ const rail = props => renderToStaticMarkup(React.createElement(SideRail,
 const read = name => readFileSync(import.meta.dirname + "/" + name, "utf8");
 
 test("the rail has the four entries in order with icons and labels", () => {
-  assert.deepEqual(RAIL_ITEMS.map(item => item.label), ["홈", "조건으로 찾기", "전세 만기 진단", "예측 성능"]);
+  assert.deepEqual(RAIL_ITEMS.map(item => item.label), ["홈", "조건으로 찾기", "맞춤 전세", "예측 성능"]);
   const html = rail();
   const labels = [...html.matchAll(/class="rail-label">([^<]+)</g)].map(match => match[1]);
-  assert.deepEqual(labels, ["홈", "조건으로 찾기", "전세 만기 진단", "예측 성능"]);
+  assert.deepEqual(labels, ["홈", "조건으로 찾기", "맞춤 전세", "예측 성능"]);
   assert.equal((html.match(/<svg /g) || []).length, 4);
   assert.match(html, /<nav [^>]*aria-label="주 메뉴"/);
 });

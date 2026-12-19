@@ -6,7 +6,7 @@ import React, { useEffect, useRef } from "react";
 export const RAIL_ITEMS = [
   {key: "home", label: "홈"},
   {key: "filters", label: "조건으로 찾기"},
-  {key: "renewal", label: "전세 만기 진단"},
+  {key: "renewal", label: "맞춤 전세"},
   {key: "performance", label: "예측 성능"}
 ];
 
