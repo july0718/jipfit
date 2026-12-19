@@ -399,7 +399,7 @@ W7 절과 다른 점만 적습니다. A안 레시피(`model-a` 브랜치)가 `ba
 5. `official` **그리고 `trend`**를 같은 평가본으로 다시 가져옵니다([예측 성능 화면 운영 안내](forecast-performance.md)).
 6. 확인합니다.
    - `/api/performance`의 운영 모델 SHA-256·cutoff가 `model_manifest.json`의 `current`와 같습니다.
-   - official의 `model_sha256`이 4단계 JSON의 값과 같고, trend도 같은 평가 실행에서 가져온 것입니다.
+   - official의 `model_sha256`이 4단계 JSON의 값과 같고, trend도 같은 평가 실행에서 가져온 것입니다. 가져온 직후에는 최대 5분 뒤에 보입니다(api가 집계를 5분 캐시).
    - `operations/verify_public.py`가 전부 PASS입니다.
 
 실시간 추적 스냅샷은 저장 당시의 모델 SHA-256을 그대로 두며 되돌리지 않습니다.

@@ -157,5 +157,102 @@ class ListComplexesTests(unittest.TestCase):
         self.assertEqual(len(main._list_cache), len(main.DISTRICTS))
 
 
+class CachedApiTests(unittest.TestCase):
+    """/api/districts and /api/performance keep their stored answers for a few minutes (no database)."""
+
+    def setUp(self):
+        main.clear_list_cache()
+        self.addCleanup(main.clear_list_cache)
+
+    @contextmanager
+    def database(self, error=None):
+        areas = [{"name": name, "south": 37.0, "west": 127.0, "north": 37.1, "east": 127.1} for name in main.DISTRICTS.values()]
+        db = MagicMock()
+        db.execute.return_value.fetchall.return_value = areas
+        connect = MagicMock()
+        connect.return_value.__enter__.return_value = db
+        summaries = MagicMock(side_effect=error) if error else MagicMock(return_value={})
+        with patch.object(main, "connect", connect), patch.object(main, "district_summaries", summaries):
+            yield summaries
+
+    @contextmanager
+    def performance_data(self, fingerprint=None, flag=False):
+        report = MagicMock(side_effect=lambda db, current: {"backtest": {"n": 1}, "live": {"n": 2}})
+        fingerprint = fingerprint or MagicMock(return_value={"model_sha256": "a"})
+        with patch.object(main, "connect"), patch.object(main, "load_performance", report), \
+             patch.object(main, "model_fingerprint", fingerprint), \
+             patch.object(main, "indexed_reference_enabled", MagicMock(return_value=flag)):
+            yield report
+
+    def test_districts_are_computed_once_until_the_cache_is_cleared(self):
+        with self.database() as summaries:
+            first = main.list_districts()
+            second = main.list_districts()
+            self.assertEqual(first, second)
+            self.assertEqual(summaries.call_count, 1)
+            main.clear_list_cache()
+            main.list_districts()
+            self.assertEqual(summaries.call_count, 2)
+        self.assertEqual(len(first), 25)
+        self.assertEqual(set(first[0]), {"code", "name", "bounds", "summary"})
+
+    def test_a_zero_lifetime_computes_districts_every_time(self):
+        with self.database() as summaries, patch.object(main, "LIST_CACHE_SECONDS", 0):
+            main.list_districts()
+            main.list_districts()
+        self.assertEqual(summaries.call_count, 2)
+
+    def test_an_old_districts_answer_is_computed_again(self):
+        with self.database() as summaries:
+            main.list_districts()
+            started, value = main._list_cache["districts"]
+            main._list_cache["districts"] = (started - main.LIST_CACHE_SECONDS - 1, value)
+            main.list_districts()
+        self.assertEqual(summaries.call_count, 2)
+
+    def test_an_error_is_not_kept(self):
+        with self.database(error=RuntimeError("boom")) as summaries:
+            for _attempt in range(2):
+                with self.assertRaises(RuntimeError):
+                    main.list_districts()
+        self.assertEqual(summaries.call_count, 2)
+        self.assertNotIn("districts", main._list_cache)
+
+    def test_concurrent_district_requests_compute_once(self):
+        workers = 4
+        barrier = Barrier(workers)
+        answers = []
+        with self.database() as summaries:
+            def call():
+                barrier.wait()
+                answers.append(main.list_districts())
+            threads = [Thread(target=call) for _ in range(workers)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(summaries.call_count, 1)
+        self.assertEqual(len(answers), workers)
+
+    def test_performance_keeps_the_aggregates_but_reads_the_model_every_time(self):
+        fingerprint = MagicMock(side_effect=[{"model_sha256": "a"}, {"model_sha256": "b"}])
+        with self.performance_data(fingerprint, flag=True) as report:
+            first = main.performance()
+            with patch.object(main, "indexed_reference_enabled", MagicMock(return_value=False)):
+                second = main.performance()
+        self.assertEqual(report.call_count, 1)
+        self.assertEqual(list(first), ["backtest", "live", "current_model"])
+        self.assertEqual(first["current_model"], {"model_sha256": "a", "indexed_reference": True})
+        self.assertEqual(second["current_model"], {"model_sha256": "b", "indexed_reference": False})
+
+    def test_performance_fails_on_a_bad_approval_even_when_the_aggregates_are_kept(self):
+        with self.performance_data() as report:
+            main.performance()
+            with patch.object(main, "model_fingerprint", MagicMock(side_effect=main.ModelApprovalError("no"))):
+                with self.assertRaises(main.ModelApprovalError):
+                    main.performance()
+        self.assertEqual(report.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
