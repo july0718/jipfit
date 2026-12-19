@@ -896,3 +896,19 @@ thead th { color:var(--muted); font-size:12px; }
   .jipfit-brand small { display:none; }
   .mode-toggle button { min-height:34px; padding:3px 8px; font-size:12px; }
 }
+
+/* === UI-A 시작: 지도·목록·필터 === */
+
+/* === UI-A 끝 === */
+/* 구역 사이 간격 1 — 지우지 않는다 */
+/* 구역 사이 간격 2 — 지우지 않는다 */
+/* 구역 사이 간격 3 — 지우지 않는다 */
+/* === UI-B 시작: 단지 상세 === */
+
+/* === UI-B 끝 === */
+/* 구역 사이 간격 1 — 지우지 않는다 */
+/* 구역 사이 간격 2 — 지우지 않는다 */
+/* 구역 사이 간격 3 — 지우지 않는다 */
+/* === UI-C 시작: 차트·비교 === */
+
+/* === UI-C 끝 === */

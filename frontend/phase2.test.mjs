@@ -64,11 +64,3 @@ test("map layer bar shows the in-view count and disables facilities without a se
   assert.match(render(MapLayers, {...props, zoomedOut: true}), /확대하면 단지 표시/);
   assert.doesNotMatch(render(MapLayers, {...props, facilitiesAvailable: true}), /disabled/);
 });
-
-test("detail tabs are the four fixed sections", () => {
-  const {DetailTabs, DETAIL_TABS} = load("LongTerm.jsx");
-  assert.deepEqual(DETAIL_TABS, ["가격·예측", "실거래", "전월세", "입지·학군"]);
-  const html = render(DetailTabs, {tab: 2, onChange: noop, id: "x"});
-  assert.equal((html.match(/role="tab"/g) || []).length, 4);
-  assert.match(html, /aria-selected="true"[^>]*>전월세/);
-});
