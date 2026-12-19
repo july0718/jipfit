@@ -48,14 +48,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --include=dev --no-audit --no-fund
       - name: Node tests
         working-directory: frontend
         run: node --test *.test.mjs
       - name: React build
         working-directory: frontend
-        run: |
-          npm install --include=dev --no-audit --no-fund
-          npm run build
+        run: npm run build
       - name: Frontend Docker build
         run: docker build frontend -t jipfit-feature19-web
 
@@ -84,8 +85,10 @@ jobs:
           python-version: '3.14'
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      - name: Install the image's pinned packages
-        run: python -m pip install -r backend/requirements.txt
+      - name: Install the image's pinned packages and test client
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip install httpx2
       - name: PostgreSQL 18 client tools (full run only)
         if: github.event_name == 'workflow_dispatch'
         run: |
