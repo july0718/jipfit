@@ -1184,3 +1184,54 @@ thead th { color:var(--muted); font-size:12px; }
 
 /* E-1: the number inside each end badge stays white (the chart text colour would hide it) */
 .price-chart .comparison-end-number text, .comparison-end-number text { fill:#fff; font-size:10px; font-weight:700; }
+
+/* === UI-G 시작: 비교 화면 — 오각형·가격 위치·분포 === */
+.series-number { display:inline-flex; align-items:center; justify-content:center; width:1.35em; height:1.35em; margin-right:.3em; border-radius:50%; color:#fff; font-size:.8em; font-weight:700; font-variant-numeric:tabular-nums; vertical-align:middle; }
+.compare-glance { display:grid; gap:20px; margin-top:20px; padding-top:18px; border-top:1px solid var(--line); }
+.radar-block { display:grid; gap:16px; grid-template-columns:minmax(0,340px) minmax(0,1fr); align-items:start; }
+.radar-figure { display:grid; gap:6px; justify-items:center; }
+.radar-figure > svg { width:100%; max-width:340px; height:auto; }
+.radar-legend { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:0; padding:0; list-style:none; }
+.radar-legend button { display:inline-flex; align-items:center; gap:4px; min-height:36px; padding:0 10px; font-size:12px; }
+.radar-legend button[aria-pressed=true] { border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
+.radar-legend svg { width:30px; height:14px; }
+.radar-values { width:100%; min-width:0; font-size:13px; font-variant-numeric:tabular-nums; }
+.radar-values th, .radar-values td { padding:5px 8px; text-align:left; }
+.radar-note, .radar-basis { margin:8px 0 0; font-size:12px; }
+.radar-standards { margin-top:6px; font-size:12px; }
+.radar-standards summary { min-height:44px; display:flex; align-items:center; cursor:pointer; color:var(--accent); }
+.radar-standards table { min-width:0; font-size:12px; }
+.price-positions ul { margin:0; padding:0; list-style:none; }
+.position-key { display:flex; flex-wrap:wrap; gap:4px 14px; margin:0 0 6px; font-size:12px; }
+.key-dot, .key-ring, .key-diamond { display:inline-block; width:10px; height:10px; margin-right:2px; background:var(--muted); }
+.key-dot { border-radius:50%; }
+.key-ring { border-radius:50%; background:#fff; border:2px solid var(--muted); box-sizing:border-box; }
+.key-diamond { transform:rotate(45deg) scale(.8); }
+.position-row { display:grid; grid-template-columns:minmax(7em,11em) minmax(0,1fr); align-items:center; gap:8px; min-height:34px; }
+.position-row.dim { opacity:.35; }
+.position-name { overflow-wrap:anywhere; font-size:13px; font-weight:700; }
+.position-row > svg { width:100%; max-width:420px; height:auto; }
+.position-axis > svg { max-width:420px; }
+.position-none { grid-column:2; margin-top:-6px; }
+.price-distribution { margin-top:22px; }
+.price-distribution h3 { margin:0 0 4px; font-size:16px; }
+.distribution-basis { margin:0 0 10px; font-size:12px; }
+.distribution-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:16px; }
+.distribution-column h4 { margin:0 0 6px; font-size:13px; }
+.distribution-column ol { margin:0; padding:0; list-style:none; display:grid; gap:3px; }
+.distribution-column li { display:grid; grid-template-columns:5.6em minmax(0,1fr) 3em 2.6em; align-items:center; gap:6px; font-size:12px; font-variant-numeric:tabular-nums; }
+.dist-bar { height:12px; background:var(--soft); border-radius:3px; overflow:hidden; }
+.dist-bar i { display:block; height:100%; min-width:0; }
+.dist-count { text-align:right; }
+.dist-peak { color:var(--accent); font-size:11px; }
+.distribution-few { margin:0 0 6px; font-size:12px; color:var(--warn); }
+@media (max-width:959px) {
+  .radar-block { grid-template-columns:minmax(0,1fr); }
+  .radar-figure > svg { max-width:320px; }
+  .position-row { grid-template-columns:minmax(0,1fr); gap:2px; }
+  .position-none { grid-column:1; margin-top:0; }
+  .position-axis > span { display:none; }
+  .distribution-grid { grid-template-columns:minmax(0,1fr); }
+  .radar-legend button { min-height:44px; }
+}
+/* === UI-G 끝 === */

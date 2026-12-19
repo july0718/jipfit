@@ -530,7 +530,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline(props) {
   return Number(props.saleBase) > 0 ? <DepositTimeline {...props}/> : <PriceTimeline {...props}/>;
 });
 
-const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
+export const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
 
 function comparisonSeries(column) {
   const history = monthlySeries(column.data?.trades || []).filter(p => p.count > 0 && p.price != null);
@@ -550,7 +550,7 @@ function comparisonSeries(column) {
 }
 
 // Each ranked color also has a different point shape, so the series never rely on color alone.
-function ComparisonPoint({ index, x, y, r, color, hollow = false }) {
+export function ComparisonPoint({ index, x, y, r, color, hollow = false }) {
   const paint = {fill: hollow ? "#fff" : color, stroke: hollow ? color : "none", strokeWidth: hollow ? 1.5 : 0};
   if (index % 4 === 0) return <circle cx={x} cy={y} r={r} {...paint}/>;
   if (index % 4 === 1) return <rect x={x - r} y={y - r} width={r * 2} height={r * 2} rx={r * 0.22} {...paint}/>;

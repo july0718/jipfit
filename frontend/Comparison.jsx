@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
-import { ComparisonChart } from "./PriceCharts";
-import { comparisonHighlights } from "./housingAnalysis.mjs";
+import { ComparisonChart, ComparisonPoint, colors } from "./PriceCharts";
+import {
+  RADAR_AXES, comparisonHighlights, priceDistribution, radarDrawable, radarPoint, radarValues, recentTradeCount,
+  tradesWithinYears
+} from "./housingAnalysis.mjs";
 import { formatPp, pastError, readReportOnce } from "./performance.mjs";
 import { readTrades } from "./staticData";
 import { facilityFields, readApi, readForecast } from "./ComplexDetail";
 import { isPublicMonth, sanitizeForecast } from "./publicForecast.mjs";
 import {
-  BASE_LABEL, MEDIUM_CONFIDENCE_BADGE, TRADE_LABEL, formatChange, formatWon, groupPyeongLabel,
+  BASE_LABEL, MEDIUM_CONFIDENCE_BADGE, TRADE_LABEL, formatChange, formatEok, formatWon, groupPyeongLabel,
   horizonLabel, isMediumConfidence, targetMonth, tradePyeongLabel
 } from "./display.mjs";
 
@@ -67,6 +70,155 @@ export function OutlookCandidate({ item, number, data, months, retry }) {
   </article>;
 }
 
+// ---- 한눈에: the radar, the price positions and the price distribution ----
+const seriesColor = index => colors[index % colors.length];
+const seriesName = (column, index) => <><span className="series-number" style={{background: seriesColor(index)}}>{index + 1}</span> {column.item.name}</>;
+const columnState = column => column.data?.error ? "error" : column.data ? "ready" : "loading";
+const stateText = column => columnState(column) === "error" ? "자료를 불러오지 못했어요" : "조회 중";
+
+// Axis values of one complex; null until its trades are known.
+export function columnRadar(column, today = new Date()) {
+  if (columnState(column) !== "ready") return null;
+  const {item, data} = column;
+  return radarValues({built: item.built === undefined ? data.detail?.built : item.built, facilities: item.facilities,
+    tradeCount: recentTradeCount(data.trades, today)}, today);
+}
+
+const RADAR_CENTER = [160, 135], RADAR_RADIUS = 92, RADAR_DASHES = [undefined, "7 4", "2 3", "9 3 2 3"];
+const RADAR_LABEL_SPOT = [[0, -11, "middle"], [11, 4, "start"], [10, 14, "start"], [-10, 14, "end"], [-11, 4, "end"]];
+
+// Five fixed 0~10 axes. A complex without a value on an axis has no point there, and with fewer than
+// three values no shape. No total, rank or recommendation is made.
+export function RadarChart({ columns, today = new Date(), focus = null, setFocus = () => {} }) {
+  const values = columns.map(column => columnRadar(column, today));
+  const [cx, cy] = RADAR_CENTER, count = RADAR_AXES.length;
+  const ring = level => RADAR_AXES.map((_, i) => radarPoint(i, count, level, cx, cy, RADAR_RADIUS).map(n => n.toFixed(1)).join(",")).join(" ");
+  return <div className="radar-block">
+    <div className="radar-figure">
+      <svg viewBox="0 0 320 240" role="img" aria-label="다섯 가지 입지 항목을 정해진 0~10 기준으로 환산한 오각형">
+        {[2.5, 5, 7.5, 10].map(level => <polygon key={level} points={ring(level)} fill="none" stroke="#d5dfdd"/>)}
+        {RADAR_AXES.map((axis, i) => {
+          const [x, y] = radarPoint(i, count, 10, cx, cy, RADAR_RADIUS);
+          const [dx, dy, anchor] = RADAR_LABEL_SPOT[i];
+          return <g key={axis.key}><line x1={cx} y1={cy} x2={x.toFixed(1)} y2={y.toFixed(1)} stroke="#d5dfdd"/>
+            <text x={(x + dx).toFixed(1)} y={(y + dy).toFixed(1)} textAnchor={anchor} fontSize="12" fill="#172f2b">{axis.label}</text></g>;
+        })}
+        {columns.map((column, i) => {
+          const rows = values[i];
+          if (!rows || !radarDrawable(rows)) return null;
+          const dim = focus != null && focus !== i, color = seriesColor(i);
+          const scored = rows.map((row, axis) => ({row, axis})).filter(({row}) => row.score != null);
+          const points = scored.map(({row, axis}) => radarPoint(axis, count, row.score, cx, cy, RADAR_RADIUS));
+          return <g key={column.item.complex_id} className="radar-shape" opacity={dim ? 0.2 : 1}>
+            <polygon points={points.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ")} fill={color}
+              fillOpacity={focus === i ? 0.22 : 0.1} stroke={color} strokeWidth={focus === i ? 3 : 2} strokeDasharray={RADAR_DASHES[i % 4]}/>
+            {scored.map(({row, axis}, j) => <g key={row.key}>
+              <ComparisonPoint index={i} x={points[j][0]} y={points[j][1]} r={3.6} color={color}/>
+              <title>{`${column.item.name} · ${RADAR_AXES[axis].label} ${row.text}`}</title></g>)}
+          </g>;
+        })}
+      </svg>
+      <ul className="radar-legend" aria-label="오각형 범례">{columns.map((column, i) =>
+        <li key={column.item.complex_id}><button type="button" aria-pressed={focus === i}
+          onMouseEnter={() => setFocus(i)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(i)} onBlur={() => setFocus(null)}
+          onClick={() => setFocus(focus === i ? null : i)}>
+          <svg viewBox="0 0 30 14" aria-hidden="true"><line x1="1" x2="29" y1="7" y2="7" stroke={seriesColor(i)} strokeWidth="2" strokeDasharray={RADAR_DASHES[i % 4]}/></svg>
+          {seriesName(column, i)}</button></li>)}</ul>
+    </div>
+    <div className="radar-side">
+      <table className="radar-values"><caption className="sr-only">항목별 원래 값</caption>
+        <thead><tr><th scope="col">항목</th>{columns.map((column, i) => <th scope="col" key={i}>
+          <span className="series-number" style={{background: seriesColor(i)}}>{i + 1}</span></th>)}</tr></thead>
+        <tbody>{RADAR_AXES.map((axis, a) => <tr key={axis.key}><th scope="row">{axis.label}</th>
+          {columns.map((column, i) => <td key={i}>{values[i] ? values[i][a].text : stateText(column)}</td>)}</tr>)}</tbody></table>
+      {columns.map((column, i) => values[i] && !radarDrawable(values[i]) &&
+        <p className="radar-note" key={column.item.complex_id}>{column.item.name}: 값이 3개보다 적어 도형을 그리지 않았어요.</p>)}
+      <p className="radar-basis">정해진 기준으로 0~10 환산 · 가격 전망이나 매수 판단이 아님</p>
+      <details className="radar-standards"><summary>기준 보기</summary>
+        <table><thead><tr><th scope="col">항목</th><th scope="col">10점</th><th scope="col">0점</th><th scope="col">사이</th></tr></thead>
+          <tbody>{RADAR_AXES.map(axis => <tr key={axis.key}><th scope="row">{axis.label}</th><td>{axis.ten}</td><td>{axis.zero}</td><td>{axis.rule}</td></tr>)}</tbody></table>
+        <small>신축은 준공 후 연수, 지하철은 가까운 역, 학교는 가까운 학교까지의 직선거리, 거래량은 선택 면적군의 최근 12개월 유효 거래 수예요.</small>
+      </details>
+    </div>
+  </div>;
+}
+
+const POSITION_WIDTH = 360, POSITION_LEFT = 14, POSITION_RIGHT = 270;
+export function positionValues(column, months) {
+  if (columnState(column) !== "ready") return null;
+  const {data} = column;
+  const prediction = data.forecast?.forecasts.find(f => f.months === months);
+  const pick = value => Number(value) > 0 ? Number(value) : null;
+  return {latest: pick(data.latest?.price_manwon), base: pick(data.forecast?.reference_price_manwon),
+    predicted: pick(prediction?.price_manwon), change: prediction?.return_percent};
+}
+
+// One row per complex on a price axis shared by every row: latest trade ●, forecast basis ○, forecast ◆.
+export function PricePositions({ columns, months, focus = null }) {
+  const rows = columns.map(column => positionValues(column, months));
+  const known = rows.flatMap(row => row ? [row.latest, row.base, row.predicted].filter(v => v != null) : []);
+  const [low, high] = known.length ? [Math.min(...known), Math.max(...known)] : [0, 1];
+  const pad = high === low ? Math.max(low * 0.05, 1) : (high - low) * 0.06;
+  const [from, to] = [low - pad, high + pad];
+  const x = value => POSITION_LEFT + (value - from) / (to - from) * (POSITION_RIGHT - POSITION_LEFT);
+  const ticks = [low, (low + high) / 2, high];
+  return <div className="price-positions">
+    <p className="position-key" aria-label="기호 설명"><span><i className="key-dot" aria-hidden="true"/> {TRADE_LABEL}</span>
+      <span><i className="key-ring" aria-hidden="true"/> {BASE_LABEL}</span>
+      <span><i className="key-diamond" aria-hidden="true"/> {horizonLabel(months)} 후 예측가</span></p>
+    {known.length > 0 && <div className="position-row position-axis" aria-hidden="true"><span/>
+      <svg viewBox={`0 0 ${POSITION_WIDTH} 18`}>{ticks.map((value, i) =>
+        <text key={i} x={x(value)} y="12" textAnchor="middle" fontSize="11" fill="#51645e">{formatEok(value)}</text>)}</svg></div>}
+    <ul>{columns.map((column, i) => {
+      const row = rows[i], color = seriesColor(i);
+      const has = row && (row.latest != null || row.base != null || row.predicted != null);
+      const right = has ? Math.max(...[row.latest, row.base, row.predicted].filter(v => v != null).map(x)) : 0;
+      return <li key={column.item.complex_id} className={"position-row" + (focus != null && focus !== i ? " dim" : "")}>
+        <span className="position-name">{seriesName(column, i)}</span>
+        {!row ? <small>{stateText(column)}</small> : !has ? <small>거래·예측 자료 없음</small> : <>
+          <svg viewBox={`0 0 ${POSITION_WIDTH} 30`} role="img" aria-label={[row.latest != null && TRADE_LABEL + " " + formatEok(row.latest),
+            row.base != null && BASE_LABEL + " " + formatEok(row.base),
+            row.predicted != null && horizonLabel(months) + " 후 예측가 " + formatEok(row.predicted)].filter(Boolean).join(", ")}>
+            {row.base != null && row.predicted != null &&
+              <line x1={x(row.base)} x2={x(row.predicted)} y1="15" y2="15" stroke={color} strokeWidth="2"/>}
+            {row.base != null && <circle cx={x(row.base)} cy="15" r="5" fill="#fff" stroke={color} strokeWidth="2"/>}
+            {row.predicted != null && <path d={`M${x(row.predicted)} 9L${x(row.predicted) + 6} 15L${x(row.predicted)} 21L${x(row.predicted) - 6} 15Z`} fill={color}/>}
+            {row.latest != null && <circle cx={x(row.latest)} cy="15" r="5" fill={color}/>}
+            {row.predicted != null && row.base != null && <text x={right + 10} y="19" fontSize="12" fontWeight="700" fill="#172f2b">{formatChange(row.change)}</text>}
+          </svg>
+          {row.predicted == null && <small className="position-none">이 기간의 예측 없음</small>}</>}
+      </li>;
+    })}</ul>
+  </div>;
+}
+
+const eokText = manwon => String(Number((manwon / 10000).toFixed(1)));
+export const binLabel = bin => eokText(bin.from) + "~" + eokText(bin.to) + "억";
+
+// Recent three years of valid trades of the chosen area, in the same price bins for every complex.
+export function PriceDistribution({ columns, today = new Date() }) {
+  const lists = columns.map(column => columnState(column) === "ready" ? tradesWithinYears(column.data.trades, 3, today) : null);
+  const distribution = priceDistribution(lists);
+  return <section className="price-distribution" aria-labelledby="price-distribution-title">
+    <h3 id="price-distribution-title">실거래 가격대 분포</h3>
+    <p className="distribution-basis">최근 3년 유효 실거래 · 선택한 면적군 · 막대 길이는 단지별 최다 구간 기준</p>
+    <div className="distribution-grid">{columns.map((column, i) => {
+      const series = distribution?.series[i], color = seriesColor(i);
+      return <div className="distribution-column" key={column.item.complex_id}>
+        <h4>{seriesName(column, i)}{series && <small> · 거래 {series.total.toLocaleString("ko-KR")}건</small>}</h4>
+        {!series ? <p>{columnState(column) === "ready" ? "최근 3년 거래가 없어요." : stateText(column)}</p> : <>
+          {series.few && <p className="distribution-few">거래가 적어 분포를 읽기 어려움</p>}
+          <ol>{distribution.bins.map((bin, b) => <li key={b}>
+            <span className="dist-bin">{binLabel(bin)}</span>
+            <span className="dist-bar"><i style={{width: (series.peak ? series.counts[b] / series.peak * 100 : 0) + "%", background: color}}/></span>
+            <span className="dist-count">{series.counts[b]}건</span>
+            <b className="dist-peak">{series.peak > 0 && series.counts[b] === series.peak ? "최다" : ""}</b></li>)}</ol></>}
+      </div>;
+    })}</div>
+    {!distribution && <p>최근 3년 실거래가 있는 단지가 없어요.</p>}
+  </section>;
+}
+
 function useComparedHome(item) {
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -96,6 +248,8 @@ export default function Comparison({ items, months: requested, setMonths, remove
   const [saved, setSaved] = useState(false);
   const [report, setReport] = useState(null);
   const [reportStatus, setReportStatus] = useState("loading");
+  const [focus, setFocus] = useState(null);
+  const today = new Date();
   useEffect(() => {
     let active = true;
     readReportOnce().then(value => {if (active) {setReport(value); setReportStatus("ready");}})
@@ -172,6 +326,10 @@ export default function Comparison({ items, months: requested, setMonths, remove
         <h3 id="outlook-highlights-title">후보별 차이 한눈에</h3><ul>{highlights.map(text => <li key={text}>{text}</li>)}</ul>
         <small>현재 조회한 자료의 단순 비교예요. 면적·거래 시점 차이가 있어 저평가나 매수 추천을 의미하지 않아요.</small>
       </section>}
+      <section className="compare-glance" aria-label="입지와 가격 위치">
+        <RadarChart columns={columns} today={today} focus={focus} setFocus={setFocus}/>
+        <PricePositions columns={columns} months={months} focus={focus}/>
+      </section>
       <h3 className="comparison-detail-title">세부 조건과 과거 추이</h3>
       <label className="compare-differences"><input type="checkbox" checked={onlyDifferent}
         onChange={e => setOnlyDifferent(e.target.checked)}/> 차이가 있는 항목만 보기</label>
@@ -182,6 +340,7 @@ export default function Comparison({ items, months: requested, setMonths, remove
         {columns.map(({item,data}, i) => <td key={i}>{!item || data?.error ? "—" : !data ? "조회 중…" :
           value(data, data.forecast?.forecasts.find(f => f.months === months))}</td>)}</tr>)}</tbody></table></div>
       <ComparisonChart columns={columns}/>
+      <PriceDistribution columns={columns} today={today}/>
       <small>면적과 거래 시점이 다를 수 있어요. 예상 차액은 예측 기준 가격 대비 변화이며 거래 비용은 포함하지 않습니다.</small>
       <form className="comparison-save" onSubmit={async e => {e.preventDefault(); if (await save(name.trim())) setSaved(true);}}>
         <label>비교 목록 이름<input maxLength={80} required value={name} onChange={e => {setName(e.target.value); setSaved(false);}}/></label>

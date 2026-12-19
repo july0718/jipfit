@@ -19,7 +19,9 @@ const stubCharts = {
       contents: [
         'import React from "react";',
         'export const ComparisonChart = ({columns}) => React.createElement("figure", {"data-chart": "comparison", "data-columns": columns.length});',
-        'export const ForecastTimeline = () => null;'
+        'export const ForecastTimeline = () => null;',
+        'export const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];',
+        'export const ComparisonPoint = ({x, y, r}) => React.createElement("circle", {cx: x, cy: y, r});'
       ].join("\n"),
       loader: "js", resolveDir: import.meta.dirname
     }));
@@ -33,6 +35,14 @@ const screen = {exports: {}};
 new Function("module", "require", outputFiles[0].text)(screen, createRequire(import.meta.url));
 const {default: Comparison, CompareToolbar, OutlookCandidate, comparisonBasisLabel, comparisonSummaryText,
   areasDifferBeyond} = screen.exports;
+// The pictures are checked with the real chart shapes, so this second bundle keeps PriceCharts.
+const {outputFiles: realFiles} = await build({
+  entryPoints: [import.meta.dirname + "/Comparison.jsx"],
+  bundle: true, write: false, outdir: "out", platform: "node", external: ["react"]
+});
+const real = {exports: {}};
+new Function("module", "require", realFiles[0].text)(real, createRequire(import.meta.url));
+const {RadarChart, PricePositions, PriceDistribution, columnRadar, positionValues, binLabel} = real.exports;
 
 const render = (view, props) => plain(renderToStaticMarkup(React.createElement(view, props)));
 // react-dom/server puts comment markers between adjacent text nodes, which would break text matching.
@@ -216,4 +226,112 @@ test("the evidence, different-only filter, save form and four-candidate limit ke
   const saving = render(Comparison, comparisonProps(items, {busy: true, error: "저장에 실패했어요"}));
   assert.match(saving, /<button class="primary-button" disabled="">비교 목록 저장<\/button>/);
   assert.ok(saving.includes('<p role="alert">저장에 실패했어요</p>'));
+});
+
+// ---- 한눈에: radar, price positions and price distribution ----
+const today = new Date("2026-12-20T00:00:00Z");
+const tradeRow = (contract_date, price_manwon = 100000, extra = {}) => ({contract_date, price_manwon, is_cancelled: false, ...extra});
+const richFacilities = {households: 1000, parking: 1, station: ["가역", "2호선", 320],
+  schools: [["가초", "초등학교", 242], ["나중", "중학교", 900]]};
+const richColumn = (name, extra = {}, trades = [tradeRow("2026-06-01"), tradeRow("2026-03-01", 98000), tradeRow("2025-10-01", 95000)]) =>
+  ({item: home(name, 84, {facilities: richFacilities, ...extra}),
+    data: {latest: {...latest, price_manwon: trades[0]?.price_manwon}, forecast: forecast("2026-12"), count: trades.length, trades, detail: {}}});
+const svgNumbers = (html, box) => {
+  const found = [];
+  for (const [, tag, body] of html.matchAll(/<(circle|path|line|polygon|rect|text)\b([^>]*)>/g)) {
+    for (const [, name, value] of body.matchAll(/\b(cx|cy|x1|x2|y1|y2|x|y|r)="([^"]+)"/g)) found.push([tag, name, value]);
+    for (const [, value] of body.matchAll(/\b(?:d|points)="([^"]+)"/g))
+      for (const n of value.match(/-?[\d.]+(?:e[+-]?\d+)?/gi)) found.push([tag, "path", n]);
+  }
+  for (const [tag, name, value] of found) {
+    const n = Number(value);
+    assert.ok(Number.isFinite(n), tag + " " + name + "=" + value);
+    const horizontal = ["cx", "x1", "x2", "x"].includes(name);
+    assert.ok(n >= 0 && n <= (horizontal ? box[0] : box[1]) + 1e-9 || name === "r" || name === "path", tag + " " + name + "=" + value);
+  }
+  return found.length;
+};
+
+test("the radar draws one shape per complex with a fixed scale and shows the original values, not scores", () => {
+  const columns = [richColumn("가단지"), richColumn("나단지", {built: 2020})];
+  const rows = columnRadar(columns[0], today);
+  assert.deepEqual(rows.map(row => row.label), ["신축", "지하철", "초등학교", "중학교", "거래량"]);
+  const before = columnRadar(columns[0], today).map(row => row.score);
+  const after = columnRadar(richColumn("가단지"), today).map(row => row.score);
+  assert.deepEqual(before, after); // another complex in the comparison never moves a score
+  const html = render(RadarChart, {columns, today});
+  assert.equal(count(html, /class="radar-shape"/g), 2);
+  assert.ok(svgNumbers(html.slice(0, html.indexOf("</svg>") + 6), [320, 240]) > 30);
+  for (const text of ["2008년", "역 320m", "학교 242m", "학교 900m", "거래 2건", "2020년"]) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /NaN|Infinity|undefined/);
+  assert.match(html, /정해진 기준으로 0~10 환산 · 가격 전망이나 매수 판단이 아님/);
+  assert.match(html, /<summary>기준 보기<\/summary>/);
+  assert.doesNotMatch(html, /총점|종합|순위|추천|1위|\d점수/);
+  assert.equal(count(html, /stroke-dasharray="7 4"/g) >= 1, true); // the second complex has its own line pattern
+});
+
+test("a missing axis is dropped from the shape with 자료 없음, and under three values no shape is drawn", () => {
+  const sparse = {item: home("가단지", 84, {facilities: {station: ["역", "2호선", 100]}, built: 2020}),
+    data: {latest, forecast: forecast("2026-12"), count: 0, trades: [], detail: {}}};
+  const columns = [richColumn("나단지"), sparse];
+  const html = render(RadarChart, {columns, today});
+  assert.equal(count(html, /class="radar-shape"/g), 2); // built + station + 0 trades = three scored axes
+  const none = {item: home("다단지", 84, {built: 0, facilities: {}}),
+    data: {latest, forecast: null, count: 0, trades: null, detail: {}}};
+  const twoColumns = render(RadarChart, {columns: [richColumn("나단지"), {...none, data: {...none.data, trades: undefined}}], today});
+  assert.equal(count(twoColumns, /class="radar-shape"/g), 1);
+  assert.ok(twoColumns.includes("자료 없음"));
+  assert.match(twoColumns, /다단지: 값이 3개보다 적어 도형을 그리지 않았어요\./);
+  assert.doesNotMatch(twoColumns, /NaN/);
+  const loading = render(RadarChart, {columns: [richColumn("나단지"), {item: home("라단지", 84), data: null}], today});
+  assert.ok(loading.includes("조회 중"));
+  assert.equal(count(loading, /class="radar-shape"/g), 1);
+});
+
+test("the legend and the focus control dim every other complex", () => {
+  const columns = [richColumn("가단지"), richColumn("나단지")];
+  const html = render(RadarChart, {columns, today, focus: 1});
+  assert.match(html, /<g class="radar-shape" opacity="0.2">/);
+  assert.match(html, /<g class="radar-shape" opacity="1">/);
+  assert.match(html, /aria-pressed="true"/);
+  assert.equal(count(html, /class="series-number"/g) >= 4, true);
+});
+
+test("price positions share one axis, mark the three prices and say so when there is no forecast", () => {
+  const withForecast = richColumn("가단지");
+  const noForecast = {...richColumn("나단지"), data: {...richColumn("나단지").data, forecast: null}};
+  assert.deepEqual(positionValues(withForecast, 6), {latest: 100000, base: 100000, predicted: 106000, change: 6});
+  assert.equal(positionValues({item: withForecast.item, data: null}, 6), null);
+  const html = render(PricePositions, {columns: [withForecast, noForecast], months: 6});
+  assert.ok(svgNumbers(html, [360, 30]) > 10);
+  assert.match(html, /6\.00%|\+6\.00%/);
+  assert.match(html, /이 기간의 예측 없음/);
+  assert.equal(count(html, /<svg viewBox="0 0 360 30"/g), 2);
+  assert.match(html, /최근 실거래 10억/);
+  assert.match(html, /6개월 후 예측가/);
+  assert.doesNotMatch(html, /NaN|Infinity/);
+  const empty = render(PricePositions, {columns: [{item: home("다단지", 84), data: {latest: null, forecast: null, trades: [], count: 0}}], months: 6});
+  assert.match(empty, /거래·예측 자료 없음/);
+  const loading = render(PricePositions, {columns: [{item: home("다단지", 84), data: null}], months: 6});
+  assert.match(loading, /조회 중/);
+});
+
+test("the price distribution uses the same bins, marks the busiest bin and warns below five trades", () => {
+  const busy = richColumn("가단지", {}, [tradeRow("2026-06-01", 100000), tradeRow("2026-05-01", 100500), tradeRow("2026-04-01", 101000),
+    tradeRow("2026-03-01", 112000), tradeRow("2025-10-01", 113000), tradeRow("2023-01-01", 90000), tradeRow("2026-02-01", 99000, {is_cancelled: true})]);
+  const few = richColumn("나단지", {}, [tradeRow("2026-06-01", 105000), tradeRow("2025-10-01", 116000)]);
+  const html = render(PriceDistribution, {columns: [busy, few], today});
+  assert.ok(html.includes("실거래 가격대 분포"));
+  assert.match(html, /거래 5건/); assert.match(html, /거래 2건/);
+  assert.equal(count(html, /거래가 적어 분포를 읽기 어려움/g), 1);
+  assert.equal(count(html, /<b class="dist-peak">최다<\/b>/g), 3); // 1 in the first, a tie of two in the second
+  const bins = html.match(/class="dist-bin">[^<]+/g).map(text => text.replace('class="dist-bin">', ''));
+  assert.equal(bins.length % 2, 0);
+  assert.deepEqual(bins.slice(0, bins.length / 2), bins.slice(bins.length / 2));
+  assert.ok(bins.length / 2 <= 8);
+  assert.equal(binLabel({from: 100000, to: 105000}), "10~10.5억");
+  assert.equal(binLabel({from: 105000, to: 110000}), "10.5~11억");
+  assert.doesNotMatch(html, /호가|매물|NaN/);
+  assert.match(render(PriceDistribution, {columns: [{item: home("다단지", 84), data: null}], today}), /조회 중/);
+  assert.match(render(PriceDistribution, {columns: [richColumn("다단지", {}, [])], today}), /최근 3년 실거래가 있는 단지가 없어요/);
 });
