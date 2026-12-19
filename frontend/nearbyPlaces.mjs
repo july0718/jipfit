@@ -21,11 +21,14 @@ export function nearbyRows(info) {
 
 const located = place => Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude);
 
+// Each place is [name, kind, metres, latitude, longitude, type]; the type picks its marker shape.
 export function facilityPlaces(facilities, explanation) {
-  const places = [facilities?.station, ...(facilities?.schools || [])].filter(Boolean);
+  const places = [];
+  if (facilities?.station) places.push([...facilities.station.slice(0, 5), "station"]);
+  for (const school of facilities?.schools || []) if (school) places.push([...school.slice(0, 5), "school"]);
   for (const [key, label] of kinds) {
     const place = explanation?.nearby?.[key];
-    if (located(place)) places.push([place.name, label, place.distance_m, place.latitude, place.longitude]);
+    if (located(place)) places.push([place.name, label, place.distance_m, place.latitude, place.longitude, key]);
   }
   // Planned lines can share one station and marker position (e.g. GTX-A and GTX-C).
   const stations = new Map();
@@ -33,10 +36,37 @@ export function facilityPlaces(facilities, explanation) {
     if (!located(station)) continue;
     const { line, name, distance_m, latitude, longitude } = station;
     const key = [name, latitude, longitude].join("|");
-    if (!stations.has(key)) stations.set(key, [name + "역", "개통 예정", distance_m, latitude, longitude]);
+    if (!stations.has(key)) stations.set(key, [name + "역", "개통 예정", distance_m, latitude, longitude, "planned"]);
     stations.get(key)[1] += " " + line;
   }
   return [...places, ...stations.values()];
+}
+
+// Stations are blue circles, schools violet hexagons and living facilities grey squares, so the kind is clear from
+// the shape and not only from the colour. None of them looks like a home pin (green, orange or red house).
+const CIRCLE = '<circle cx="14" cy="14" r="12.5" ', HEXAGON = '<path d="M14 1L25.5 7.5V20.5L14 27L2.5 20.5V7.5Z" ',
+  SQUARE = '<rect x="2" y="2" width="24" height="24" rx="6" ';
+const solid = color => `fill="${color}" stroke="#fff" stroke-width="1.5"/>`;
+const TRAIN = color => `<g fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">` +
+  '<rect x="9" y="7" width="10" height="11" rx="2.5"/><path d="M9 13H19M11 21L12.5 18M17 21L15.5 18"/></g>';
+const MARKERS = {
+  station: CIRCLE + solid("#2563EB") + TRAIN("#fff"),
+  planned: CIRCLE + 'fill="#fff" stroke="#2563EB" stroke-width="1.8" stroke-dasharray="3.5 2.5"/>' + TRAIN("#2563EB"),
+  school: HEXAGON + solid("#7C3AED") + '<path d="M14 8.5L22 12L14 15.5L6 12Z" fill="#fff"/>' +
+    '<path d="M9.5 14V17.5C11.5 19.8 16.5 19.8 18.5 17.5V14M21 12.6V17" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>',
+  mart: SQUARE + solid("#475569") + '<g fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round">' +
+    '<path d="M8 11H20L19 20.5H9Z"/><path d="M11 13V10A3 3 0 0 1 17 10V13" stroke-linecap="round"/></g>',
+  hospital: SQUARE + solid("#475569") + '<path d="M14 8V20M8 14H20" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>',
+  park: SQUARE + solid("#475569") + '<path d="M14 6L19.5 13H17L20.5 18H7.5L11 13H8.5Z" fill="#fff"/>' +
+    '<path d="M14 18V22" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'
+};
+
+export function facilityMarker([name, kind, metresAway, , , type]) {
+  const label = type === "station" && !name.endsWith("역") ? name + "역" : name;
+  const distance = Number.isFinite(metresAway) ? Math.round(metresAway).toLocaleString("ko-KR") + "m" : "";
+  return {type, label, distance, title: [label, kind, distance].filter(Boolean).join(" · "),
+    src: "data:image/svg+xml," + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">${MARKERS[type]}</svg>`)};
 }
 
 // B-5: 입지·학군 탭 맨 위의 시설 영역. 칩은 이 순서를 따르고, 자료가 있는 것만 화면에 나온다.

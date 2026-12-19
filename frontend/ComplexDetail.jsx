@@ -527,7 +527,7 @@ function DetailContent({
         <summary>주변 시설 · 단지 규모</summary>
         <FacilityList fields={scaleFields} facilities={complex.facilities}/>
         <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
-        <small>지도 오른쪽 도구의 ‘생활시설’을 켜면 역·학교·생활시설·개통 예정 역이 지도에 표시됩니다.
+        <small>지도 오른쪽 도구의 ‘주변 시설’을 켜면 가장 가까운 역·학교·마트·병원·공원과 개통 예정 역이 지도에 표시됩니다.
           거리 기준은 수록된 시설까지의 직선거리이며 학교 배정은 별도 확인이 필요합니다.
           {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
       </details>

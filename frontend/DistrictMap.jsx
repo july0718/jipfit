@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { facilityPlaces } from "./nearbyPlaces.mjs";
+import { facilityMarker, facilityPlaces } from "./nearbyPlaces.mjs";
 import { ALL_PINS_ZOOM, DISTRICT_ZOOM, circleRadius, fitView, insideBounds, mapPins, screenPoint, viewBounds } from "./mapData";
 import {
   ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
@@ -180,7 +180,21 @@ export function markerContent({className, lines, ariaLabel, compare, shape, circ
   return card.outerHTML;
 }
 
-const facilityLabel = ([name, kind]) => name + " · " + kind;
+function facilityContent(item) {
+  const marker = facilityMarker(item);
+  const node = element("span", "facility-marker"), icon = element("img");
+  node.setAttribute("data-type", marker.type);
+  icon.setAttribute("src", marker.src);
+  icon.setAttribute("alt", "");
+  node.append(icon, element("b", null, marker.label), element("small", null, marker.distance));
+  return node.outerHTML;
+}
+
+function FacilityMarker({ item, style }) {
+  const marker = facilityMarker(item);
+  return <span className="facility-marker" data-type={marker.type} title={marker.title} style={style}>
+    <img src={marker.src} alt=""/><b>{marker.label}</b><small>{marker.distance}</small></span>;
+}
 
 const NO_HIGHLIGHTS = [];
 
@@ -382,8 +396,8 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
   useEffect(() => {
     if (!maps || failure || !instance.current || (!facilities && !explanation)) return;
     const markers = facilityPlaces(facilities, explanation).map(place => new maps.Marker({
-      map: instance.current, position: new maps.LatLng(place[3], place[4]), title: place[0],
-      icon: {content: element("span", "facility-marker", facilityLabel(place)).outerHTML}
+      map: instance.current, position: new maps.LatLng(place[3], place[4]), title: facilityMarker(place).title, zIndex: 3,
+      icon: {content: facilityContent(place)}
     }));
     return () => markers.forEach(marker => marker.setMap(null));
   }, [maps, failure, facilities, explanation]);
@@ -429,7 +443,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
         </div>;
       })}
       {bounds && facilityPlaces(facilities, explanation).map((item, i) =>
-        <span key={i} className="facility-marker" style={place(item[3], item[4])}>{facilityLabel(item)}</span>)}
+        <FacilityMarker key={i} item={item} style={place(item[3], item[4])}/>)}
       <div className="map-zoom">
         <button type="button" aria-label="지도 확대" onClick={() => zoomBy(1)}>+</button>
         <button type="button" aria-label="지도 축소" onClick={() => zoomBy(-1)}>−</button>

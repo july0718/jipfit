@@ -270,8 +270,14 @@ thead th { color:var(--muted); font-size:12px; }
 .coordinate-map .price-pin.highlight { z-index:4; }
 .coordinate-map .price-pin.highlight.selected { z-index:5; }
 .coordinate-map .price-pin.highlight.hovered { z-index:6; }
-.facility-marker { display:block; width:max-content; padding:3px 6px; border:1px solid var(--note-ink); background:var(--note-bg); color:var(--note-ink); border-radius:8px; font-size:12px; }
-.coordinate-map .facility-marker { position:absolute; z-index:3; transform:translate(-50%,-50%); }
+/* The icon's centre is the place itself; its name stands to the right of it. */
+.facility-marker { display:flex; align-items:center; gap:3px; width:max-content; padding-right:8px; border-radius:14px; background:rgb(255 255 255 / .9); box-shadow:0 1px 3px rgb(25 31 40 / 22%); transform:translate(-14px,-14px); color:var(--ink); font-size:11.5px; line-height:1; white-space:nowrap; }
+.facility-marker img { display:block; width:28px; height:28px; }
+.facility-marker b { font-weight:700; }
+.facility-marker small { color:var(--muted); font-size:10.5px; font-weight:600; }
+.facility-marker[data-type=station] b, .facility-marker[data-type=planned] b { color:#1d4ed8; }
+.facility-marker[data-type=school] b { color:#6d28d9; }
+.coordinate-map .facility-marker { position:absolute; z-index:3; }
 .map-zoom { position:absolute; right:12px; top:50%; display:grid; gap:4px; z-index:4; }
 .map-zoom button { width:36px; height:36px; padding:0; font-size:20px; box-shadow:0 2px 6px rgb(25 31 40 / 16%); }
 

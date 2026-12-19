@@ -11,6 +11,7 @@ import {
   academyCountLabel,
   activeFacilityCategory,
   facilityCategories,
+  facilityMarker,
   facilityPlaces,
   facilitySourceText,
   nearbyFacilityRows,
@@ -31,10 +32,18 @@ test("nearby rows and markers preserve existing places and count academies only"
   const existing = { station: ["한티", "수인분당선", 50, 37.5, 127], schools: [["초교", "초", 100, 37.5, 127]] };
   const future_info = { stations: [station, { ...station, line: "GTX-C" }] };
   assert.deepEqual(facilityPlaces(existing, { nearby, future_info }), [
-    existing.station, ...existing.schools, ["마트", "대형마트·백화점", 1234, 37.5, 127],
-    ["병원", "종합병원", 1234, 37.5, 127], ["공원", "공원", 1234, 37.5, 127],
-    ["삼성역", "개통 예정 GTX-A GTX-C", 1234, 37.5, 127]
+    [...existing.station, "station"], [...existing.schools[0], "school"],
+    ["마트", "대형마트·백화점", 1234, 37.5, 127, "mart"],
+    ["병원", "종합병원", 1234, 37.5, 127, "hospital"], ["공원", "공원", 1234, 37.5, 127, "park"],
+    ["삼성역", "개통 예정 GTX-A GTX-C", 1234, 37.5, 127, "planned"]
   ]);
+  const markers = facilityPlaces(existing, { nearby, future_info }).map(facilityMarker);
+  assert.deepEqual(markers.map(m => [m.label, m.distance]).slice(0, 3),
+    [["한티역", "50m"], ["초교", "100m"], ["마트", "1,234m"]]);
+  assert.equal(markers[0].title, "한티역 · 수인분당선 · 50m");
+  assert.equal(new Set(markers.map(m => m.src)).size, 6, "every kind has its own picture");
+  const shape = m => decodeURIComponent(m.src).match(/<(circle|path|rect)/)[1];
+  assert.deepEqual(markers.map(shape), ["circle", "path", "rect", "rect", "rect", "circle"]);
 });
 
 test("zero academies and absent facilities", () => {
@@ -47,7 +56,7 @@ test("null snapshot and older station data without coordinates", () => {
   assert.deepEqual(nearbyRows(null), []);
   assert.deepEqual(facilityPlaces(null, null), []);
   assert.deepEqual(facilityPlaces(null, { nearby: null, future_info: { stations: [{ name: "삼성" }, station] } }),
-    [["삼성역", "개통 예정 GTX-A", 1234, 37.5, 127]]);
+    [["삼성역", "개통 예정 GTX-A", 1234, 37.5, 127, "planned"]]);
 });
 
 // B-5: 입지·학군 탭 시설 영역
