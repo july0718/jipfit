@@ -24,11 +24,11 @@
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+docker compose --profile updates up -d --build --wait api web
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+docker compose --profile updates up -d --build --no-deps updater
 ```
 
 - api와 updater가 새 표를 만듭니다. updater는 api와 같은 `JIPFIT_INDEXED_REFERENCE` 값을 받아야 하며 `compose.yaml`에 들어 있습니다.

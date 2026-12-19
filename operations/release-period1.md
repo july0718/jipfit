@@ -21,13 +21,13 @@
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+docker compose --profile updates up -d --build --wait api web
 ```
 
 (updater도 이번에 반영하기로 하면)
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+docker compose --profile updates up -d --build --no-deps updater
 ```
 
 ## 3. 배포 뒤 확인

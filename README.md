@@ -4,13 +4,13 @@
 
 | 구분 | 영문 분류 | 현재 경로 |
 |---|---|---|
-| 현재 서비스 실행 | Service | `backend/`, `frontend/`, `compose.yaml`, `compose.pages.yaml` |
+| 현재 서비스 실행 | Service | `backend/`, `frontend/`, `compose.yaml`, `compose.named-tunnel.yaml` |
 | 서버 설치·재빌드 | Deployment | `backend/Dockerfile`, `frontend/Dockerfile`, `backend/requirements.txt`, `backend/db/`, `backend/facilities_seed/`, `.github/workflows/deploy-pages.yml` |
 | 운영·복구 (수동) | Operations | `operations/` (`backup.ps1`, `check-pages.ps1`, `verify_public.py`, [운영 안내](operations/operations-overview.md), [백업·복원](operations/backup.md), [월간 판정](operations/lifecycle-monthly.md), [예측 성능](operations/forecast-performance.md), [모델 승격](operations/model-promotion.md)), `backend/lifecycle_admin.py`, `lifecycle-data/`, `verified-metadata/` |
 | 개발·검증 (수동) | Development | `development/` (`tools/`, `plans/`, [모델 평가](development/MODEL_EVALUATION.md), [JSON 1~3단계](development/json-stage1-3.md), [JSON 4~6단계](development/json-stage4-6.md), [19번 참고범위](development/feature19-forecast-reference.md)), `backend/train_seoul.py`, `backend/evaluate_*.py`, `backend/test_*.py`, `frontend/*.test.mjs` |
 | 선택·대안 기능 | Alternatives | `deployment/alternatives/caddy/`, 선택적 로컬 JSON 검사·내보내기 도구(44·74번) |
 
-자동으로 실행·재빌드되는 부분(`compose.yaml`, `compose.pages.yaml`, `backend/`, `frontend/`)은 Docker 빌드 컨텍스트, 마운트, 자동 테스트가 참조하는 경로이므로 루트에 둡니다. 사람이 직접 실행하거나 읽는 운영 자료는 `operations/`에, 개발·검증 자료와 작업 계획은 `development/`에, Caddy 대안 구성은 `deployment/alternatives/caddy/`에 모았습니다. 운영 명령은 저장소 루트에서 `.\operations\backup.ps1`, `python operations\verify_public.py`처럼 실행합니다.
+자동으로 실행·재빌드되는 부분(`compose.yaml`, `compose.named-tunnel.yaml`, `backend/`, `frontend/`)은 Docker 빌드 컨텍스트, 마운트, 자동 테스트가 참조하는 경로이므로 루트에 둡니다. 사람이 직접 실행하거나 읽는 운영 자료는 `operations/`에, 개발·검증 자료와 작업 계획은 `development/`에, Caddy 대안 구성은 `deployment/alternatives/caddy/`에 모았습니다. 운영 명령은 저장소 루트에서 `.\operations\backup.ps1`, `python operations\verify_public.py`처럼 실행합니다.
 
 ## 전체 기능 상세표 (79개)
 
@@ -55,11 +55,11 @@
 
 ### 2. 사용자 요청 처리
 
-공개 사이트의 API 요청은 React → Pages Worker → Cloudflare 터널 → FastAPI로 전달됩니다. 서버는 요청에 따라 조회·예측·계정을 처리하고, React가 결과를 표시합니다.
+공개 사이트의 API 요청은 React → Pages Worker → `https://api.jipfit.dev` → Named Tunnel → FastAPI로 전달됩니다. 서버는 요청에 따라 조회·예측·계정을 처리하고, React가 결과를 표시합니다.
 
 | 대분류 | 번호 | 상세 기능 | 상세 내용 | 대표 함수·역할 | 상태 |
 |---|---:|---|---|---|---|
-| 전달기 | 78 | 공개·로컬 API 요청 전달 | 공개 Pages Worker는 허용된 API 요청을 Cloudflare 터널로 전달하고, 운영 PC의 Nginx는 로컬 화면과 API 프록시를 제공합니다. | `frontend/_worker.js`의 `fetch()`가 공개 요청을 전달합니다. `compose.pages.yaml`과 `frontend/nginx.conf`가 터널과 로컬 프록시를 구성합니다. | **구현** |
+| 전달기 | 78 | 공개·로컬 API 요청 전달 | 공개 Pages Worker는 허용된 API 요청을 Cloudflare 터널로 전달하고, 운영 PC의 Nginx는 로컬 화면과 API 프록시를 제공합니다. | `frontend/_worker.js`의 `fetch()`가 공개 요청을 전달합니다. `compose.named-tunnel.yaml`과 `frontend/nginx.conf`가 터널과 로컬 프록시를 구성합니다. | **구현** |
 | 조회기 | 35 | 서울 25개 구 확장 | 광진구 중심 서비스에서 서울 전체 실거래·지도·검색·예측·검증으로 확장 | `districts.py`·`db/regions.sql`이 지역을 정의하고, `main.py`의 `list_districts()`가 구 목록과 범위를 제공합니다. | **구현** |
 | 조회기 | 14 | 단지 목록 API | `GET /api/complexes`: 자치구·면적군·예측 가능 여부·정렬 정보 반환(자치구 지정 필수) | `main.py`의 `list_complexes()`가 요청을 받고, `complex_list.py`의 `load_home_rows()`가 구별 목록을 구성합니다. | **구현** |
 | 조회기 | 62 | 구별 시설 조회 API | `GET /api/facilities`에서 구별 세대수·주차·역·학교와 자료 출처를 제공하고 단지 화면에 표시합니다. | `main.py`의 `list_facilities()`가 집계를 반환하고, `staticData.js`의 `districtFacilities()`와 `app.jsx`의 `FacilityPanel()`이 화면에 연결합니다. | **구현** |
@@ -113,8 +113,8 @@ Pages 배포와 테스트·빌드 검사는 각각의 GitHub Actions 워크플�
 
 | 대분류 | 번호 | 상세 기능 | 상세 내용 | 대표 함수·역할 | 상태 |
 |---|---:|---|---|---|---|
-| 배포기 | 29 | Docker 통합·배포 | 운영 PC의 PostgreSQL·FastAPI·Nginx·갱신기를 Compose로 구성하고, 공개 Pages Worker는 터널을 통해 FastAPI로 연결합니다. | `compose.yaml`과 각 `Dockerfile`이 구성과 빌드를 정의하고, `docker compose up -d --build`로 운영 PC에 반영합니다. 요청 전달은 78번입니다. | **구현** |
-| 배포기 | 68 | Quick Tunnel 주소 변경 복구 | 운영자가 새 주소를 확인해 Pages의 `API_ORIGIN`을 갱신하고 재배포한 뒤 공개 응답을 검증합니다. | `operations/check-pages.ps1`로 공개 연결을 점검하고, `operations/verify_public.py`의 `verify()`로 재배포 결과를 로컬과 대조합니다. | **수동 운영 절차** |
+| 배포기 | 29 | Docker 통합·배포 | 운영 PC의 PostgreSQL·FastAPI·Nginx·갱신기를 Compose로 구성하고, 공개 Pages Worker는 터널을 통해 FastAPI로 연결합니다. | `compose.yaml`과 각 `Dockerfile`이 구성과 빌드를 정의하고, 공개 운영에는 `compose.named-tunnel.yaml`과 `--profile updates`를 함께 사용합니다. 요청 전달은 78번입니다. | **구현** |
+| 배포기 | 68 | Named Tunnel 점검·복구 | 로컬 API, 고정 원본, Pages를 차례로 확인합니다. 중지된 터널은 `-StartTunnel`로 기동할 수 있습니다. | `operations/check-pages.ps1`로 공개 연결을 점검하고, `operations/verify_public.py`의 `verify()`로 공개 응답을 로컬과 대조합니다. | **수동 운영 절차** |
 | 배포기 | 69 | Caddy 게이트웨이 대안 구성 | 운영 PC에서 Caddy 게이트웨이를 통해 서비스를 공개할 수 있는 대안 Compose 구성입니다. | `deployment/alternatives/caddy/compose.deploy.yaml`과 같은 폴더의 `Caddyfile`이 대안 게이트웨이를 구성합니다. | **대안 구성 · 현재 미사용** |
 | 예측기 | 28 | 검증된 모델 교체 관리 | 후보 학습·비교·홀드아웃 평가·API 검수 도구와 승격·롤백 도구가 있습니다. 후보는 별도 파일로 저장하고, 운영 모델을 로드할 때 25개 구 범위와 라이브러리 버전을 검증합니다. 승격·롤백은 운영자가 [모델 승격 안내](operations/model-promotion.md)에 따라 실행합니다. | `model_lab/train_candidate.py`·`compare_models.py`가 후보를 만들고 비교하며, `evaluate_seoul_holdout.py`와 `model_lab/check_golden.py`가 평가·대조합니다. `model_lab/promote_model.py`의 `promote()`·`rollback()`이 운영 모델을 바꿉니다. | **도구 구현 · 수동 실행** |
 | 예측기 | 27 | 후보 모델 비교 검증 | 서울 통합·광진구 전이·가격 유지 등 비교 모델을 홀드아웃 표본에서 평가합니다. 운영 승격 관리는 28번을 참조하세요. | `evaluate_districts_holdout.py`의 `evaluate()`·`evaluate_seoul()`이 비교 평가를 진행하고, `score()`가 지표를 계산합니다. 이 파일은 이미지에 없으므로 `docker compose run --rm --no-deps -v "${PWD}/backend:/app" api python <파일>`처럼 코드를 마운트해 실행합니다. | **구현** |
@@ -259,7 +259,7 @@ docker compose exec db psql -U jipfit -d jipfit -c "SELECT * FROM district_refre
 
 validate.py는 동봉한 기준 자료의 입력과 예측값을 재현한 뒤 기존 시계열 평가 표본의 수익률 오차를 퍼센트포인트(pp)로 집계합니다. 이 결과는 과거 표본 평가입니다.
 
-### 공개 서버에서 실행하기
+### 대안 구성으로 공개 서버에서 실행하기 (Caddy, 현재 미사용)
 
 상시 실행할 Docker 서버에서 도메인의 DNS를 서버로 연결하고 80·443 포트 수신을 허용합니다. .env의 JIPFIT_DOMAIN에 공개 호스트 이름을 설정하고 네이버 지도 애플리케이션에도 서비스 주소를 등록합니다. 준비된 서버에서만 아래 명령을 실행합니다.
 
@@ -269,18 +269,21 @@ docker compose -f compose.yaml -f deployment/alternatives/caddy/compose.deploy.y
 
 게이트웨이가 HTTPS를 제공하며 브라우저의 API 요청은 같은 도메인으로 전달됩니다. 데이터는 서버의 PostgreSQL 볼륨에 보존됩니다.
 
-### Cloudflare Pages로 발표 버전 배포하기
+### Cloudflare Pages와 Named Tunnel 운영
 
-React와 API 전달 코드는 Pages에 올리고, FastAPI·PostgreSQL·updater는 현재 Docker 호스트에서 실행합니다. Pages 배포는 main 푸시나 GitHub의 `deploy-pages.yml` 수동 실행으로 합니다(저장소 시크릿 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`과 변수 `CLOUDFLARE_PAGES_PROJECT` 필요). 발표용 Quick Tunnel은 PowerShell에서 다음 명령으로 엽니다.
+공개 화면은 [집핏 Pages](https://jipfit-48v.pages.dev)입니다. React와 Worker는 `main` 푸시 또는 `deploy-pages.yml` 수동 실행으로 배포합니다. GitHub의 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_PAGES_PROJECT`와 네이버 지도 Web 서비스 URL 등록은 기존 설정을 유지합니다.
+
+- Pages Production의 `API_ORIGIN`은 `https://api.jipfit.dev`입니다. Cloudflare에서 이 호스트를 Named Tunnel의 `http://api:8000`으로 연결합니다.
+- 운영 PC의 `.env`에 `CLOUDFLARE_TUNNEL_TOKEN`을 설정합니다. 토큰은 `tunnel-named`에서만 사용하며 로컬 개발에는 필요 없습니다.
+- 재부팅 후 Docker Desktop이 준비되면 저장소 루트의 PowerShell 7에서 실행합니다. 기존 컨테이너를 재생성하지 않습니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d web updater tunnel
-docker compose -f compose.yaml -f compose.pages.yaml logs --tail 50 tunnel
+docker compose -f compose.yaml -f compose.named-tunnel.yaml --profile updates up -d --no-recreate --wait
+pwsh -NoProfile -File .\operations\check-pages.ps1
+python operations\verify_public.py
 ```
 
-Pages 프로젝트 Settings의 Variables and Secrets에서 Production 텍스트 변수 API_ORIGIN에 로그의 https://…trycloudflare.com 주소를 저장하고 `deploy-pages.yml`을 다시 실행합니다. Pages 주소의 /api/complexes에서 JSON이 보이고 단지 선택 후 예측 표가 뜨는지 확인합니다. 네이버 지도 Web 서비스 URL에도 새 Pages 주소를 등록합니다.
-
-Quick Tunnel 주소는 터널 재생성 시 바뀔 수 있습니다. 상시 운영 시 Cloudflare에서 관리하는 고정 API 도메인을 Tunnel로 연결하고 API_ORIGIN을 해당 HTTPS 주소로 설정합니다. Docker 호스트를 끄면 Pages 화면에 예측 서버 연결 오류가 표시됩니다.
+재부팅·터널 재기동만으로 Pages 변수를 바꾸거나 다시 배포할 필요는 없습니다. [기동·복구 및 직접 API 접근 점검](operations/operations-overview.md#공개-연결-유지)을 참고하세요.
 
 ## 서울 시범 운영 · 광진구와 성동구
 

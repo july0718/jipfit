@@ -8,6 +8,7 @@ import account_mail
 import accounts
 from database import connect
 from model_contract import ALL_HORIZONS
+from public_forecast import PUBLIC_HORIZONS
 from psycopg.types.json import Jsonb
 
 router = APIRouter(prefix="/api/account")
@@ -381,7 +382,7 @@ class DeleteComparisonList(BaseModel):
 
 @router.post("/comparison-list", dependencies=[Depends(require_action)])
 def save_comparison_list(body: ComparisonList, request: Request):
-    if body.months not in ALL_HORIZONS or len({item.complex_id for item in body.items}) != len(body.items):
+    if body.months not in PUBLIC_HORIZONS or len({item.complex_id for item in body.items}) != len(body.items):
         raise HTTPException(422, "서로 다른 2~4개 단지와 전망 기간을 선택해 주세요.")
     if not body.name.strip():
         raise HTTPException(422, "비교 목록 이름을 입력해 주세요.")
@@ -398,7 +399,7 @@ def save_comparison_list(body: ComparisonList, request: Request):
             SELECT 1 FROM saved_comparison_lists WHERE user_id=%s AND name=%s AND items=%s AND months=%s
         """, (user["id"], name, items, body.months)).fetchone():
             return accounts.profile(db, user)
-        count = db.execute("SELECT count(*) AS n FROM saved_comparison_lists WHERE user_id=%s",
+        count = db.execute("SELECT count(*) AS n FROM saved_comparison_lists WHERE user_id=%s AND months IN (3,6,12)",
                            (user["id"],)).fetchone()
         if count["n"] >= COMPARISON_LISTS_MAX:
             raise HTTPException(409, "비교 목록은 20개까지 저장할 수 있습니다. 쓰지 않는 목록을 지운 뒤 다시 저장해 주세요.")
@@ -419,7 +420,7 @@ def delete_comparison_list(body: DeleteComparisonList, request: Request):
 def comparison(body: Comparison, request: Request):
     with connect() as db:
         user = member(db, request)
-        if body.left_id == body.right_id or body.months not in ALL_HORIZONS:
+        if body.left_id == body.right_id or body.months not in (PUBLIC_HORIZONS if body.save else ALL_HORIZONS):
             raise HTTPException(422, "서로 다른 두 단지와 전망 기간을 선택해 주세요.")
         params = (user["id"], body.left_id, body.left_area, body.right_id, body.right_area, body.months)
         if body.save:

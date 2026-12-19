@@ -19,6 +19,7 @@ import psycopg
 
 from districts import DISTRICTS
 from model_contract import ALL_HORIZONS
+from price_metrics import OFFICIAL_MODEL_SHA
 from seoul_reference import ASOF, CUTOFF, HORIZONS, TEST_MONTHS, check_file
 
 ROOT = Path(__file__).resolve().parent
@@ -125,6 +126,12 @@ def check_official(summary, month, reference_path, model_sha=None):
     differences = []
     for item in published["horizons"]:
         row = seoul.loc[item["months"]]
+        if model_sha == OFFICIAL_MODEL_SHA:
+            require(int(row["scored"]) == item["sample_count"], "Official scored count differs from reference")
+            origins = month.loc[(month.model == "seoul") & (month.horizon == item["months"]), "month"]
+            require(tuple(sorted(origins)) == TEST_MONTHS, "Missing official horizon origin")
+            require(pd.Period(origins.max(), freq="M") + item["months"] + 2 <= pd.Period(ASOF, freq="M"),
+                    "Immature official target")
         for key in ("mae_pp", "bias_pp"):
             if abs(float(row[key]) - item[key]) > TOLERANCE:
                 differences.append(f"  {item['months']}m {key}: this run {float(row[key])!r}, "

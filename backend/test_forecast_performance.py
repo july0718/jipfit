@@ -34,6 +34,13 @@ def legacy_model(test):
     """Serve LEGACY_MODEL for the rest of ``test`` (inference and the tools that read the model path)."""
     from model_lab import select_golden
 
+    legacy = {"sha256": "763bbf4f31f4bd7551fc27f0bd016bdc5a805eb95cb6b167b0fbd4910ec638b9",
+              "cutoff": "2026-11", "model_version": "joint_curve_allhistory@2026-11"}
+    for patcher in (patch.object(inference, "APPROVED_MODEL", legacy),
+                    patch.object(inference, "_manifest_current", return_value=legacy)):
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
     for target in (inference, select_golden):
         patcher = patch.object(target, "MODEL_PATH", LEGACY_MODEL)
         patcher.start()
@@ -883,6 +890,43 @@ class ImportAndReportTests(DatabaseCase):
                      "next_result": {}},
             "current_model": self.CURRENT})
 
+    def test_live_overdue_without_final_evaluation_stays_pending(self):
+        self.home(GURO)
+        self.model_input(GURO, "2026-07")
+        self.snapshot(GURO, "2026-01")
+        self.db.execute("""INSERT INTO forecast_snapshot_horizons
+            VALUES ('2026-01',%s,60,3,7,0,0,5)""", (GURO,))
+        waiting = self.report()["live"]["by_horizon"][0]
+        self.assertEqual((waiting["price_status"], waiting["price_missing_n"]), ("pending", 0))
+        self.db.execute("""INSERT INTO forecast_outcomes
+            VALUES ('2026-01',%s,60,3,'11530',%s,0,1,'2026-05-31 23:59:59+09')""", (GURO, "a" * 64))
+        early = self.report()["live"]["by_horizon"][0]
+        self.assertEqual(early, waiting)
+        self.db.execute("""UPDATE forecast_outcomes SET actual_pct=NULL,
+                           evaluated_at='2026-06-01 00:00:00+09'""")
+        final = self.report()["live"]["by_horizon"][0]
+        self.assertEqual((final["price_status"], final["price_missing_n"]), ("insufficient", 1))
+
+    def test_live_maturity_intervals_and_model_identity(self):
+        self.home(GURO)
+        self.model_input(GURO, "2026-05")
+        for group, low, high, actual in ((60, 0, 5, 0), (61, 0, 5, 5), (62, 0, 5, 8),
+                                         (63, 4, 1, 2), (64, None, 5, 1), (65, 0, 5, None),
+                                         (66, 0, 5, -100), (67, 0, 5, float("nan")), (68, 0, 5, 1)):
+            self.snapshot(GURO, "2026-01", group=group)
+            self.db.execute("""INSERT INTO forecast_snapshot_horizons
+                VALUES ('2026-01',%s,%s,3,7,0,%s,%s)""", (GURO, group, low, high))
+            sha = ("b" if group == 68 else "a") * 64
+            self.db.execute("""INSERT INTO forecast_outcomes
+                VALUES ('2026-01',%s,%s,3,'11530',%s,0,%s,'2026-06-15')""", (GURO, group, sha, actual))
+        rows = self.report()["live"]["by_horizon"]
+        self.assertEqual((rows[0]["price_status"], rows[0]["price_immature_n"]), ("pending", 9))
+        self.db.execute("UPDATE model_inputs SET month='2026-06'")
+        first, second = self.report()["live"]["by_horizon"][:2]
+        self.assertEqual((first["price_n"], first["interval80_n"], first["price_invalid_n"]), (5, 3, 2))
+        self.assertAlmostEqual(first["interval80_coverage_pct"], 200 / 3)
+        self.assertEqual((second["price_n"], second["interval80_n"]), (1, 0))
+
     def test_the_report_aggregates_backtest_and_live_results(self):
         self.run_import("official")
         self.run_import("trend", months=("2025-04", "2025-05"))
@@ -903,15 +947,20 @@ class ImportAndReportTests(DatabaseCase):
 
         for cid, group, predicted, actual in ((GURO, 60, 2.0, 5.0), (GURO, 84, 1.0, -3.0), (GANGNAM, 60, 4.0, None)):
             self.db.execute("""INSERT INTO forecast_outcomes(month,complex_id,area_group,horizon,district,
-                model_sha256,predicted_pct,actual_pct) VALUES ('2026-12',%s,%s,3,'11530',%s,%s,%s)""",
+                model_sha256,predicted_pct,actual_pct,evaluated_at)
+                VALUES ('2026-12',%s,%s,3,'11530',%s,%s,%s,'2027-05-15')""",
                             (cid, group, old, predicted, actual))
         report = self.report()
         live = report["live"]
         self.assertEqual(live["next_result"], {"6": "2027-08", "12": "2028-02"})
         row = next(r for r in live["by_horizon"] if r["horizon"] == 3 and r["model_sha256"] == old)
-        self.assertEqual(row, {"horizon": 3, "model_sha256": old, "months": 1, "eligible": 3, "scored": 2,
+        self.assertEqual({k: v for k, v in row.items() if not k.startswith(("price_", "interval80_"))},
+                              {"horizon": 3, "model_sha256": old, "months": 1, "eligible": 3, "scored": 2,
                                "mae_pp": 3.5, "bias_pp": 0.5, "direction_pct": 50.0,
                                "coverage_pct": 200 / 3, "flat_mae_pp": 4.0})
+        self.assertEqual((row["price_status"], row["price_n"], row["price_missing_n"]), ("ok", 2, 1))
+        for key in ("price_mape_pct", "price_medape_pct"):
+            self.assertAlmostEqual(row[key], (300 / 105 + 400 / 97) / 2)
         empty = next(r for r in live["by_horizon"] if r["horizon"] == 3 and r["model_sha256"] == new)
         self.assertEqual((empty["eligible"], empty["mae_pp"]), (0, None))
 
@@ -919,7 +968,10 @@ class ImportAndReportTests(DatabaseCase):
         self.assertEqual([(r["horizon"], r["model"]) for r in official["by_horizon"]],
                          [(h, m) for h in (3, 6, 12) for m in ("seoul", "flat")])
         self.assertEqual(set(official["by_horizon"][0]), {"horizon", "model", "eligible", "scored", "mae_pp",
-                                                          "bias_pp", "direction_pct", "coverage_pct"})
+                                                          "bias_pp", "direction_pct", "coverage_pct",
+                                                          "price_mape_pct", "price_medape_pct", "price_n",
+                                                          "price_status", "interval80_n", "interval80_coverage_pct"})
+        self.assertEqual(official["by_horizon"][0]["price_status"], "insufficient")
         self.assertEqual(len(official["by_district"]), 150)
         first = official["by_district"][0]
         self.assertEqual((first["district"], first["name"], first["horizon"], first["model"]),

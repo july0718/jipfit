@@ -30,7 +30,7 @@ DB의 `complex_lifecycle_*` 표와 `lifecycle-data/reference/`는 함께 다음 
 
 **언제 실행하나:** 월간 판정이 `applied`된 뒤(매달 1일 오전), api·updater를 다시 빌드하기 전, PC를 옮기거나 볼륨을 지우기 전.
 
-**주의:** 백업 폴더에는 `.env`(API 키)와 계정 정보가 든 전체 덤프가 있습니다. 이 PC나 개인 저장소에만 두고, Git이나 팀공유 폴더에 넣지 않습니다. 팀원에게 주는 덤프는 계정 데이터를 뺀 별도 덤프입니다.
+**주의:** 백업 폴더에는 `.env`(API 키와 Named Tunnel 토큰)와 계정 정보가 든 전체 덤프가 있습니다. 이 PC나 개인 저장소에만 두고, Git이나 팀공유 폴더에 넣지 않습니다. 팀원에게 주는 덤프는 계정 데이터를 뺀 별도 덤프입니다.
 
 ### 백업 폴더 내용
 
@@ -60,7 +60,7 @@ robocopy <백업>\lifecycle-data lifecycle-data /E
 robocopy <백업>\verified-metadata verified-metadata /E
 ```
 
-**3. DB 띄우기.** 다른 컨테이너는 아직 올리지 않습니다.
+**3. DB 띄우기.** 복원 대상 PC에 기존 `tunnel-named`가 실행 중이면 먼저 `docker compose -f compose.yaml -f compose.named-tunnel.yaml stop tunnel-named`로 중지합니다. 다른 컨테이너는 아직 올리지 않습니다.
 
 ```powershell
 docker compose --profile updates stop
@@ -86,16 +86,21 @@ docker compose exec db psql -U jipfit -d jipfit -c "SELECT (SELECT count(*) FROM
 **6. 서비스 올리기.** 06:00 전후(05:30~07:30 KST)는 피합니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+docker compose --profile updates up -d --build --wait api web
 ```
 
-새 PC에서 공개 사이트까지 연결하려면 Cloudflare Tunnel(`compose.pages.yaml`의 `tunnel`) 설정도 옮겨야 합니다. 이 안내의 범위 밖입니다.
-
-**7. 확인.**
+**7. 로컬 검증과 공개 전환.** 먼저 복원한 PC에서 아래 검증을 통과해야 합니다. 예비 PC만 준비할 때는 여기서 멈추고 두 PC의 DB가 달라지지 않도록 예비 PC의 updater도 기동하지 않습니다.
 
 ```powershell
 docker compose exec api python verify_service.py http://web
+```
+
+공개 서버를 옮길 때는 이전 PC의 updater와 `tunnel-named`를 중지하고, 새 PC의 `.env`에 현재 유효한 `CLOUDFLARE_TUNNEL_TOKEN`이 있는지 확인합니다. 서로 다른 DB를 쓰는 두 PC가 같은 터널로 동시에 응답하지 않게 합니다. 고정 호스트와 Pages 설정은 유지합니다.
+
+```powershell
+docker compose --profile updates up -d --build --no-deps updater
+docker compose -f compose.yaml -f compose.named-tunnel.yaml --profile updates up -d --no-deps tunnel-named
+pwsh -NoProfile -File .\operations\check-pages.ps1
 python operations\verify_public.py
 ```
 

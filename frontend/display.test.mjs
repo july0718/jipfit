@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EXCLUSIVE_BANDS, PRICE_BANDS, PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok,
-  formatWon, groupPyeongLabel, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
-  markerGroup, markerPyeongLabel, perPyeong, pyeongBasis, schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel,
-  unitTypeLines } from "./display.mjs";
+import { EXCLUSIVE_BANDS, MEDIUM_CONFIDENCE_BADGE, MEDIUM_CONFIDENCE_NOTE, ONE_YEAR_FORECAST_CAUTION, PRICE_BANDS,
+  PYEONG_BANDS, changeClass, changeTone, dongOf, exclusivePyeong, formatChange, formatEok, formatWon, groupPyeongLabel,
+  forecastPeriodLabel, hasOneYearForecast, horizonExplanation, horizonGroups, horizonLabel, inExclusiveBand, inPriceBand, inPyeongBand,
+  isMediumConfidence, isOneYearHorizon, markerGroup, markerPyeongLabel, oneYearCautionFor, perPyeong, pickReturn, pyeongBasis,
+  schoolReferenceRows, targetMonth, targetWindow, tradePyeongLabel, unitTypeLines } from "./display.mjs";
 
 const confirmed = (low, high = low) => ({pyeong_min: low, pyeong_max: high});
 
@@ -110,16 +111,20 @@ test("horizons are named by years when whole and carry their target months", () 
 
 test("period tabs reflect the available horizons, including a single mid horizon", () => {
   const groups = (...months) => horizonGroups(months.map(months => ({months})));
-  assert.equal(groups(3, 6), null);
-  assert.deepEqual(groups(3, 6, 12).map(g => g.label), ["단기 3·6개월", "중기 1년"]);
-  assert.deepEqual(groups(6, 24, 12).map(g => g.label), ["단기 6개월", "중기 1·2년"]);
+  assert.equal(groups(3, 24, 36), null);
+  assert.deepEqual(groups(3, 6).map(g => g.label), ["단기 3개월", "중기 6개월"]);
+  assert.deepEqual(groups(3, 6, 12).map(g => g.label), ["단기 3개월", "중기 6·12개월"]);
+  assert.deepEqual(groups(6, 24, 12).map(g => g.label), ["중기 6·12개월"]);
   assert.deepEqual(groups(6, 7, 12, 24, 25, 36).map(g => [g.key, g.forecasts.map(f => f.months)]),
-    [["short", [6]], ["mid", [7, 12, 24]], ["long", [25, 36]]]);
+    [["mid", [6, 12]]]);
 });
 
-test("API groups take precedence over month boundaries for tabs and rows", () => {
-  assert.equal(horizonGroups([{months: 12, horizon_group: "short"}]), null);
-  assert.deepEqual(horizonGroups([{months: 6, horizon_group: "mid"}]).map(g => g.key), ["mid"]);
+test("period buttons and groups ignore legacy API classifications and research horizons", () => {
+  const rows = [3, 6, 12, 24, 36, 48, 60].map(months => ({months, horizon_group: months === 3 ? "mid" : "short"}));
+  assert.deepEqual(rows.map(forecastPeriodLabel), ["단기 3개월", "중기 6개월", "중기 12개월", "", "", "", ""]);
+  assert.deepEqual(horizonGroups(rows).map(g => [g.key, g.forecasts.map(f => f.months)]),
+    [["short", [3]], ["mid", [6, 12]]]);
+  assert.equal(horizonGroups([rows[2]])[0].label, "중기 12개월");
 });
 
 test("amounts and changes follow the compact and full formats", () => {
@@ -169,4 +174,46 @@ test("explanations match only the selected period and keep the API text and corr
   assert.deepEqual(result.factors.map(f => f.key), ["macro", "price"]);
   assert.equal(result.correction, factors[2]);
   assert.equal(factors[0].key, "price");
+});
+
+test("one-year forecast caution appears only when a 12-month forecast is present", () => {
+  const expected =
+    "1년 예측은 시장 방향이 바뀐 최근(2021~2025) 검증에서 단순 추세 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
+  assert.equal(ONE_YEAR_FORECAST_CAUTION, expected);
+
+  assert.equal(isOneYearHorizon(12), true);
+  assert.equal(isOneYearHorizon("12"), true);
+  assert.deepEqual([3, 6, 24, null, undefined].map(isOneYearHorizon), [false, false, false, false, false]);
+
+  assert.equal(hasOneYearForecast([{months: 3}, {months: 6}, {months: 12}]), true);
+  assert.equal(hasOneYearForecast([{months: 12}]), true);
+  assert.equal(hasOneYearForecast([{months: 3}, {months: 6}]), false);
+  assert.equal(hasOneYearForecast([]), false);
+  assert.equal(hasOneYearForecast(null), false);
+  assert.equal(hasOneYearForecast(undefined), false);
+
+  assert.equal(oneYearCautionFor({months: 12, price_manwon: 150000}), expected);
+  assert.equal(oneYearCautionFor({months: 3, price_manwon: 140000}), null);
+  assert.equal(oneYearCautionFor({months: 6, price_manwon: 145000}), null);
+  assert.equal(oneYearCautionFor(null), null);
+  assert.equal(oneYearCautionFor(undefined), null);
+});
+
+test("low-trade notices use the approved factual wording", () => {
+  assert.equal(MEDIUM_CONFIDENCE_BADGE, "최근 1년 거래 2건 · 3개월 예측만 제공");
+  assert.equal(MEDIUM_CONFIDENCE_NOTE, "거래가 적어 6개월·1년 예측은 제공하지 않습니다.");
+  assert.equal(isMediumConfidence({confidence_tier: "medium"}), true);
+  assert.deepEqual([null, undefined, {}, {confidence_tier: "high"}, {confidence_tier: null}].map(isMediumConfidence),
+    [false, false, false, false, false]);
+});
+
+test("a missing selected horizon falls back to the longest available period for display", () => {
+  assert.deepEqual(pickReturn({3: 2.1, 6: 3.4, 12: 5}, 6), {months: 6, value: 3.4});
+  assert.deepEqual(pickReturn({3: 2.1}, 6), {months: 3, value: 2.1});
+  assert.deepEqual(pickReturn({"3": 2.1, "6": null}, "6"), {months: 3, value: 2.1});
+  assert.deepEqual(pickReturn({3: 1, 6: null, 12: 4}, 6), {months: 12, value: 4});
+  assert.deepEqual(pickReturn({3: 0, 6: null}, 6), {months: 3, value: 0});
+  assert.equal(pickReturn({}, 6), null);
+  assert.equal(pickReturn(null, 6), null);
+  assert.equal(pickReturn({3: null, 6: "x"}, 6), null);
 });

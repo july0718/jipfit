@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import worker from "./_worker.js";
 import {
   DEFAULT_SORT, districtRows, formatCount, formatPercent, formatPp, hasLiveResults, liveStatus, monthNumber,
-  nextSort, pastError, readReport, readReportOnce, resetReportCache, sortRows, summaryRows, trendChart, trendTable
+  nextSort, PERFORMANCE_SUMMARY_NOTE, pastError, readReport, readReportOnce, resetReportCache, sortRows, summaryRows,
+  trendChart, trendTable, activeHorizons, priceRows, intervalValues
 } from "./performance.mjs";
 
 const metric = (horizon, model, extra = {}) => ({
@@ -101,13 +102,13 @@ test("the live section says whether recording, waiting or scored", () => {
 
 test("the report is read without caching and failures carry the server's message", async t => {
   const seen = [];
-  const replies = [Response.json({live: 1}), Response.json({detail: "점검 중입니다."}, {status: 503}),
+  const replies = [Response.json({live: {first_month: "2026-12"}}), Response.json({detail: "점검 중입니다."}, {status: 503}),
     new Response("<html>", {status: 502})];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     seen.push([url, options.cache]);
     return replies.shift();
   });
-  assert.deepEqual(await readReport(), {live: 1});
+  assert.equal((await readReport()).live.first_month, "2026-12");
   await assert.rejects(readReport(), /점검 중입니다\./);
   await assert.rejects(readReport(), /서버에 연결할 수 없습니다\./);
   assert.deepEqual(seen, Array(3).fill(["/api/performance", "no-store"]));
@@ -152,4 +153,59 @@ test("readReportOnce caches one session request and pastError reads official seo
   assert.equal(pastError(first, 12), null);
   assert.equal(pastError({backtest: {official: null}}, 6), null);
   resetReportCache();
+});
+
+test("the performance screen carries the approved interpretation word for word", () => {
+  assert.equal(PERFORMANCE_SUMMARY_NOTE,
+    "3·6개월 예측은 과거 검증의 모든 기간에서 '가격 그대로'와 '최근 추세 연장'보다 오차가 작았습니다. " +
+    "1년 예측은 2016~2020 같은 꾸준한 시기에는 더 정확했지만, 시장 방향이 바뀐 2021~2025에는 단순 추세 연장보다 오차가 컸습니다.");
+});
+
+test("old reports cannot expose extra horizons through cache, tables, trend axes or live status", async t => {
+  const rows = [24, 36, 48, 60, 9].map(h => month("2024-02", h, 500));
+  const report = {backtest: {official: {by_horizon: rows, by_district: rows}, trend: {by_month: rows}},
+    live: {by_horizon: [metric(24, "seoul")], next_result: {3: "2024-03", 24: "2026-12"}}};
+  assert.deepEqual(activeHorizons(rows), [3, 6, 12]);
+  assert.equal(pastError(report, 24), null);
+  assert.equal(hasLiveResults(report.live), false);
+  assert.deepEqual(districtRows(rows, 24), []);
+  assert.equal(trendChart(rows), null);
+  assert.deepEqual(trendTable(rows), []);
+  resetReportCache();
+  t.after(resetReportCache);
+  t.mock.method(globalThis, "fetch", async () => Response.json(report));
+  const {backtest, live} = await readReportOnce();
+  assert.deepEqual(backtest.official.by_horizon, []);
+  assert.deepEqual(backtest.official.by_district, []);
+  assert.deepEqual(backtest.trend.by_month, []);
+  assert.deepEqual(live.by_horizon, []);
+  assert.deepEqual(live.next_result, {3: "2024-03"});
+});
+
+test("price rows preserve source, horizon, model, dates and sample size without averaging", () => {
+  const values = {price_status: "ok", price_n: 4, price_mape_pct: 20, price_medape_pct: 15};
+  const official = {test_start: "2024-01", test_end: "2024-03", as_of: "2025-05", model_sha256: "past",
+    by_horizon: [metric(3, "flat"), metric(3, "seoul", values), metric(24, "seoul", values)]};
+  assert.deepEqual(priceRows(official, true)[0], {horizon: 3, model: "past", start: "2024-01",
+    end: "2024-03", asOf: "2025-05", mean: "20.0%", median: "15.0%", count: "4"});
+  const live = priceRows({by_horizon: [
+    {horizon: 3, ...values, model_sha256: "a", price_start: "2025-01", price_end: "2025-02", price_as_of: "2025-07"},
+    {horizon: 3, ...values, model_sha256: "b", price_n: 24, price_mape_pct: 0},
+    {horizon: 6, ...values, price_status: "pending", price_n: 0}, {horizon: 12, ...values, price_n: 0}
+  ]});
+  assert.deepEqual(live.map(r => [r.horizon, r.model, r.mean, r.count]), [
+    [3, "a", "20.0%", "4"], [3, "b", "0.0%", "24"], [6, undefined, "집계 대기", "0"], [12, undefined, "자료 부족", "0"]
+  ]);
+  assert.equal(live[0].asOf, "2025-07");
+  assert.ok(priceRows(null).every(r => r.median === "자료 부족" && r.count === "—"));
+});
+
+test("interval coverage requires a valid denominator independent of scored coverage", () => {
+  const [row] = summaryRows([metric(3, "seoul", {eligible: 10, scored: 8, coverage_pct: 80,
+    interval80_n: 5, interval80_coverage_pct: 60})]);
+  assert.deepEqual([row.coverage_pct, row.interval80_n, row.interval80_coverage_pct], [80, 5, 60]);
+  for (const invalid of [{coverage_pct: 80}, {interval80_n: 0, interval80_coverage_pct: 80},
+    {interval80_n: 5, interval80_coverage_pct: 110}]) {
+    assert.equal(intervalValues(invalid).interval80_coverage_pct, null);
+  }
 });

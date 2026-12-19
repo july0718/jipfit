@@ -1,3 +1,5 @@
+import { isPublicMonth, publicReturns } from "./publicForecast.mjs";
+
 // Pure display rules: pyeong labels, filter bands, horizons and money. No DOM, no requests.
 export const PYEONG_M2 = 3.305785;
 const EMPTY = "—";
@@ -118,6 +120,30 @@ export function markerGroup(groups) {
 
 export const dongOf = complexId => complexId?.trim().split(/\s+/)[2]?.split("|")[0] || "";
 
+export const ONE_YEAR_FORECAST_CAUTION =
+  "1년 예측은 시장 방향이 바뀐 최근(2021~2025) 검증에서 단순 추세 예측보다 오차가 컸습니다. 방향을 가늠하는 참고로만 보세요.";
+
+// A medium-confidence row is an area group with two trades in the last year and only a 3-month forecast.
+export const MEDIUM_CONFIDENCE_BADGE = "최근 1년 거래 2건 · 3개월 예측만 제공";
+export const MEDIUM_CONFIDENCE_NOTE = "거래가 적어 6개월·1년 예측은 제공하지 않습니다.";
+export const isMediumConfidence = forecast => forecast?.confidence_tier === "medium";
+
+export const isOneYearHorizon = months => Number(months) === 12;
+
+export const hasOneYearForecast = forecasts =>
+  Boolean(forecasts?.some(f => f != null && isOneYearHorizon(f.months)));
+
+export const oneYearCautionFor = forecast =>
+  forecast != null && isOneYearHorizon(forecast.months) ? ONE_YEAR_FORECAST_CAUTION : null;
+
+// The return shown for a row: the selected horizon when it has one, otherwise the longest period that does
+// (an area group may only have a 3-month forecast). Sorting still uses the selected horizon alone.
+export function pickReturn(returns, horizon) {
+  const values = publicReturns(returns);
+  const months = Object.hasOwn(values, horizon) ? Number(horizon) : Number(Object.keys(values).at(-1));
+  return isPublicMonth(months) ? {months, value: values[months]} : null;
+}
+
 export const horizonLabel = months =>
   months >= 12 && months % 12 === 0 ? months / 12 + "년" : months + "개월";
 
@@ -135,14 +161,18 @@ export function targetWindow(asOf, months) {
   return first + "~" + (first.slice(0, 4) === last.slice(0, 4) ? last.slice(5) : last);
 }
 
-const GROUP_LABELS = [["short", "단기"], ["mid", "중기"], ["long", "장기"]];
-export const groupOf = forecast => forecast.horizon_group ||
-  (forecast.months <= 6 ? "short" : forecast.months <= 24 ? "mid" : "long");
+const GROUP_LABELS = [["short", "단기"], ["mid", "중기"]];
+export const groupOf = forecast => !isPublicMonth(forecast?.months) ? null :
+  forecast.months === 3 ? "short" : "mid";
+
+export function forecastPeriodLabel(forecast) {
+  const group = GROUP_LABELS.find(([key]) => key === groupOf(forecast));
+  return group ? groupLabel(group[1], [forecast]) : "";
+}
 
 function groupLabel(label, forecasts) {
   const months = [...new Set(forecasts.map(f => f.months))].sort((a, b) => a - b);
-  const years = months.every(m => m % 12 === 0);
-  return label + " " + (years ? months.map(m => m / 12) : months).join("·") + (years ? "년" : "개월");
+  return label + " " + months.join("·") + "개월";
 }
 
 export function horizonGroups(forecasts) {
@@ -203,6 +233,7 @@ export function schoolReferenceRows(info) {
 }
 
 export function horizonExplanation(explanation, months) {
+  if (!isPublicMonth(months)) return null;
   const horizon = explanation?.horizons?.find(item => item.months === months);
   if (!horizon) return null;
   const factors = horizon.factors.filter(f => f.key !== "correction")

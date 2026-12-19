@@ -1,0 +1,572 @@
+{
+  "query": {
+    "complex_id": "sample-A",
+    "area_group": 85,
+    "as_of": "2027-01"
+  },
+  "input": {
+    "area_group": 85,
+    "built": 2010,
+    "age": 17,
+    "log_current": 6.907755278982137,
+    "count6": 5,
+    "count12": 9,
+    "momentum6": 0.0,
+    "momentum12": 0.0,
+    "volatility": 0.0,
+    "months_since_trade": 0.0,
+    "floor_known": 0.0,
+    "month_sin": 0.0,
+    "month_cos": 1,
+    "policy_rate": 3.0,
+    "policy_rate_change_3m": 0.0,
+    "district_apt_index_change_3m": 0.0,
+    "district_apt_index_change_12m": 0.0,
+    "act_seoul_count3": 0.0,
+    "act_seoul_count_change": 0.0,
+    "act_seoul_count_yoy": 0.0,
+    "act_seoul_trend6": 0.0,
+    "act_district_count3": 0.0,
+    "act_district_count_change": 0.0,
+    "act_district_count_yoy": 0.0,
+    "act_district_trend6": 0.0,
+    "act_dong_count_change": 0.0,
+    "act_dong_trend6": 0.0,
+    "peer_trend6": 0.0,
+    "peer_n": 0.0,
+    "mortgage_rate": 4.2,
+    "mortgage_rate_change_3m": 0.0,
+    "mortgage_spread": 0.0,
+    "real_mortgage_rate": 0.0,
+    "term_spread": 0.0,
+    "m2_yoy": 0.0,
+    "housing_csi": 0.0,
+    "cpi_yoy": 0.0,
+    "complex_id": "sample-A",
+    "month": "2027-01",
+    "representative_area": 84.97
+  },
+  "features": [
+    "area_group",
+    "built",
+    "age",
+    "log_current",
+    "count6",
+    "count12",
+    "momentum6",
+    "momentum12",
+    "volatility",
+    "months_since_trade",
+    "floor_known",
+    "month_sin",
+    "month_cos",
+    "policy_rate",
+    "policy_rate_change_3m",
+    "district_apt_index_change_3m",
+    "district_apt_index_change_12m",
+    "act_seoul_count3",
+    "act_seoul_count_change",
+    "act_seoul_count_yoy",
+    "act_seoul_trend6",
+    "act_district_count3",
+    "act_district_count_change",
+    "act_district_count_yoy",
+    "act_district_trend6",
+    "act_dong_count_change",
+    "act_dong_trend6",
+    "peer_trend6",
+    "peer_n",
+    "mortgage_rate",
+    "mortgage_rate_change_3m",
+    "mortgage_spread",
+    "real_mortgage_rate",
+    "term_spread",
+    "m2_yoy",
+    "housing_csi",
+    "cpi_yoy"
+  ],
+  "eligibility": [
+    3,
+    3
+  ],
+  "normal": {
+    "status": 200,
+    "body": {
+      "complex_id": "sample-A",
+      "area_group": 85,
+      "representative_area": 84.97,
+      "as_of": "2027-01",
+      "confidence_tier": "high",
+      "reference_price_manwon": 84969.99999999999,
+      "forecasts": [
+        {
+          "months": 3,
+          "horizon_group": "short",
+          "price_manwon": 83535.90050419263,
+          "return_percent": -1.6877715615009221,
+          "cagr_percent": null
+        },
+        {
+          "months": 6,
+          "horizon_group": "short",
+          "price_manwon": 83125.19100641245,
+          "return_percent": -2.171129802974583,
+          "cagr_percent": null
+        },
+        {
+          "months": 12,
+          "horizon_group": "mid",
+          "price_manwon": 83834.27806874597,
+          "return_percent": -1.3366151950735612,
+          "cagr_percent": -1.336615195073565
+        }
+      ],
+      "model_version": "joint_curve@2026-12-20261203",
+      "explanation": {
+        "baseline": "training_median",
+        "regime": "상승",
+        "regime_sentence": null,
+        "horizons": [
+          {
+            "months": 3,
+            "reference_percent": 4.257372085160556,
+            "return_percent": -1.6877715615009221,
+            "factors": [
+              {
+                "key": "regional",
+                "label": "지역 시장 흐름",
+                "percent_points": -0.7947111247620221
+              },
+              {
+                "key": "price",
+                "label": "단지 가격 흐름",
+                "percent_points": -0.03764359769025163
+              },
+              {
+                "key": "activity",
+                "label": "거래 활동",
+                "percent_points": -1.5832115107644316
+              },
+              {
+                "key": "macro",
+                "label": "금리·거시",
+                "percent_points": -3.6297550539619023
+              },
+              {
+                "key": "complex",
+                "label": "단지 특성",
+                "percent_points": 0.10017764051713007
+              },
+              {
+                "key": "calendar",
+                "label": "계절·시기",
+                "percent_points": 0.0
+              },
+              {
+                "key": "correction",
+                "label": "모델 보정",
+                "percent_points": 0.0
+              }
+            ],
+            "sentences": [
+              "3개월 뒤 예상 변화율은 -1.7%입니다.",
+              "모델의 기준 예측은 +4.3%입니다.",
+              "금리와 경제 지표가 예상치를 낮췄습니다(-3.6%p).",
+              "거래량과 주변 단지의 거래 흐름이 예상치를 낮췄습니다(-1.6%p).",
+              "지역 아파트 매매지수의 흐름이 예상치를 낮췄습니다(-0.8%p).",
+              "주요 요인만 보여 드려 합계가 다를 수 있습니다."
+            ]
+          },
+          {
+            "months": 6,
+            "reference_percent": 6.622383536798587,
+            "return_percent": -2.1711298029745825,
+            "factors": [
+              {
+                "key": "regional",
+                "label": "지역 시장 흐름",
+                "percent_points": -1.232383039504844
+              },
+              {
+                "key": "price",
+                "label": "단지 가격 흐름",
+                "percent_points": 0.0
+              },
+              {
+                "key": "activity",
+                "label": "거래 활동",
+                "percent_points": -2.114489512994244
+              },
+              {
+                "key": "macro",
+                "label": "금리·거시",
+                "percent_points": -5.651362983726206
+              },
+              {
+                "key": "complex",
+                "label": "단지 특성",
+                "percent_points": 0.20472219645212422
+              },
+              {
+                "key": "calendar",
+                "label": "계절·시기",
+                "percent_points": 0.0
+              },
+              {
+                "key": "correction",
+                "label": "모델 보정",
+                "percent_points": 0.0
+              }
+            ],
+            "sentences": [
+              "6개월 뒤 예상 변화율은 -2.2%입니다.",
+              "모델의 기준 예측은 +6.6%입니다.",
+              "금리와 경제 지표가 예상치를 낮췄습니다(-5.7%p).",
+              "거래량과 주변 단지의 거래 흐름이 예상치를 낮췄습니다(-2.1%p).",
+              "지역 아파트 매매지수의 흐름이 예상치를 낮췄습니다(-1.2%p).",
+              "주요 요인만 보여 드려 합계가 다를 수 있습니다."
+            ]
+          },
+          {
+            "months": 12,
+            "reference_percent": 10.912592345679071,
+            "return_percent": -1.3366151950735605,
+            "factors": [
+              {
+                "key": "regional",
+                "label": "지역 시장 흐름",
+                "percent_points": -2.0349193617564376
+              },
+              {
+                "key": "price",
+                "label": "단지 가격 흐름",
+                "percent_points": 0.3112990602751361
+              },
+              {
+                "key": "activity",
+                "label": "거래 활동",
+                "percent_points": -1.6748869930875607
+              },
+              {
+                "key": "macro",
+                "label": "금리·거시",
+                "percent_points": -9.452035650706765
+              },
+              {
+                "key": "complex",
+                "label": "단지 특성",
+                "percent_points": 0.6013354045229952
+              },
+              {
+                "key": "calendar",
+                "label": "계절·시기",
+                "percent_points": 0.0
+              },
+              {
+                "key": "correction",
+                "label": "모델 보정",
+                "percent_points": 0.0
+              }
+            ],
+            "sentences": [
+              "1년 뒤 예상 변화율은 -1.3%입니다.",
+              "모델의 기준 예측은 +10.9%입니다.",
+              "금리와 경제 지표가 예상치를 낮췄습니다(-9.5%p).",
+              "지역 아파트 매매지수의 흐름이 예상치를 낮췄습니다(-2.0%p).",
+              "거래량과 주변 단지의 거래 흐름이 예상치를 낮췄습니다(-1.7%p).",
+              "주요 요인만 보여 드려 합계가 다를 수 있습니다."
+            ]
+          }
+        ],
+        "reference_help": "기준 예측은 이 모델이 학습한 자료에서 각 지표의 중앙값을 넣어 계산한 값입니다.",
+        "school_reference": null,
+        "future_info": null,
+        "nearby": null,
+        "note": "각 수치는 모델이 예상치를 계산할 때 반영한 정도입니다. 실제 집값이 변한 원인을 뜻하지 않습니다."
+      }
+    }
+  },
+  "synthetic_interval": {
+    "status": 200,
+    "body": {
+      "complex_id": "sample-A",
+      "area_group": 85,
+      "representative_area": 84.97,
+      "as_of": "2027-01",
+      "confidence_tier": "high",
+      "reference_price_manwon": 84969.99999999999,
+      "forecasts": [
+        {
+          "months": 3,
+          "horizon_group": "short",
+          "price_manwon": 83535.90050419263,
+          "return_percent": -1.6877715615009221,
+          "cagr_percent": null,
+          "low_price_manwon": 76884.0354105155,
+          "high_price_manwon": 93906.37290888773,
+          "low_return_percent": -9.516258196404042,
+          "high_return_percent": 10.517091807564762
+        },
+        {
+          "months": 6,
+          "horizon_group": "short",
+          "price_manwon": 83125.19100641245,
+          "return_percent": -2.171129802974583,
+          "cagr_percent": null,
+          "low_price_manwon": 76884.0354105155,
+          "high_price_manwon": 93906.37290888773,
+          "low_return_percent": -9.516258196404042,
+          "high_return_percent": 10.517091807564762
+        },
+        {
+          "months": 12,
+          "horizon_group": "mid",
+          "price_manwon": 83834.27806874597,
+          "return_percent": -1.3366151950735612,
+          "cagr_percent": -1.336615195073565,
+          "low_price_manwon": 76884.0354105155,
+          "high_price_manwon": 93906.37290888773,
+          "low_return_percent": -9.516258196404042,
+          "high_return_percent": 10.517091807564762
+        }
+      ],
+      "model_version": "joint_curve@2026-12-20261203",
+      "explanation": null
+    }
+  },
+  "insufficient": {
+    "status": 404,
+    "body": {
+      "detail": "이 면적군은 이번 달 예측 입력이 부족합니다."
+    }
+  },
+  "missing": {
+    "status": 404,
+    "body": {
+      "detail": "선택한 단지와 면적군의 모델 입력이 없습니다."
+    }
+  },
+  "training": {
+    "status": 404,
+    "body": {
+      "detail": "이 달은 현재 예측 모델의 학습 기간 안이라 과거 예측을 다시 계산하지 않습니다."
+    }
+  },
+  "invalid": {
+    "status": 422,
+    "body": {
+      "detail": [
+        {
+          "type": "greater_than",
+          "loc": [
+            "query",
+            "area_group"
+          ],
+          "msg": "Input should be greater than 0",
+          "input": "0",
+          "ctx": {
+            "gt": 0
+          }
+        }
+      ]
+    }
+  },
+  "performance": {
+    "status": 200,
+    "body": {
+      "backtest": {
+        "official": {
+          "model_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "model_cutoff": "2023-12",
+          "test_start": "2024-01",
+          "test_end": "2024-01",
+          "as_of": "2025-03",
+          "by_horizon": [
+            {
+              "horizon": 3,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "model": "model"
+            },
+            {
+              "horizon": 6,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "model": "model"
+            },
+            {
+              "horizon": 12,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "model": "model"
+            }
+          ],
+          "by_district": [
+            {
+              "district": "99999",
+              "name": "99999",
+              "horizon": 3,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "model": "model"
+            },
+            {
+              "district": "99999",
+              "name": "99999",
+              "horizon": 6,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "model": "model"
+            },
+            {
+              "district": "99999",
+              "name": "99999",
+              "horizon": 12,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "model": "model"
+            }
+          ]
+        },
+        "trend": {
+          "model_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "model_cutoff": "2023-12",
+          "test_start": "2024-01",
+          "test_end": "2024-01",
+          "as_of": "2025-03",
+          "by_month": [
+            {
+              "horizon": 3,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "month": "2024-01",
+              "model": "model"
+            },
+            {
+              "horizon": 6,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "month": "2024-01",
+              "model": "model"
+            },
+            {
+              "horizon": 12,
+              "eligible": 4,
+              "scored": 3,
+              "mae_pp": 2.125,
+              "bias_pp": -1.5,
+              "direction_pct": 33.333333333333336,
+              "coverage_pct": 75.0,
+              "month": "2024-01",
+              "model": "model"
+            }
+          ]
+        }
+      },
+      "live": {
+        "first_month": "2027-01",
+        "latest_month": "2027-01",
+        "snapshot_rows": 4,
+        "by_horizon": [
+          {
+            "horizon": 3,
+            "eligible": 4,
+            "scored": 3,
+            "mae_pp": 2.125,
+            "bias_pp": -1.5,
+            "direction_pct": 33.333333333333336,
+            "coverage_pct": 75.0,
+            "model_sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+            "months": 1,
+            "flat_mae_pp": 3.0
+          },
+          {
+            "horizon": 6,
+            "eligible": 4,
+            "scored": 3,
+            "mae_pp": 2.125,
+            "bias_pp": -1.5,
+            "direction_pct": 33.333333333333336,
+            "coverage_pct": 75.0,
+            "model_sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+            "months": 1,
+            "flat_mae_pp": 3.0
+          },
+          {
+            "horizon": 12,
+            "eligible": 4,
+            "scored": 3,
+            "mae_pp": 2.125,
+            "bias_pp": -1.5,
+            "direction_pct": 33.333333333333336,
+            "coverage_pct": 75.0,
+            "model_sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+            "months": 1,
+            "flat_mae_pp": 3.0
+          }
+        ],
+        "next_result": {}
+      },
+      "current_model": {
+        "sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+        "cutoff": "2026-12",
+        "model_version": "joint_curve@2026-12-20261203",
+        "indexed_reference": false
+      }
+    }
+  },
+  "empty": {
+    "status": 200,
+    "body": {
+      "backtest": {
+        "official": null,
+        "trend": null
+      },
+      "live": {
+        "first_month": null,
+        "latest_month": null,
+        "snapshot_rows": 0,
+        "by_horizon": [],
+        "next_result": {}
+      },
+      "current_model": {
+        "sha256": "6d31f101c93ab71d7c6a33c80b45e27a3eae8811b6f00d8d16338e73944b8c2a",
+        "cutoff": "2026-12",
+        "model_version": "joint_curve@2026-12-20261203",
+        "indexed_reference": false
+      }
+    }
+  }
+}

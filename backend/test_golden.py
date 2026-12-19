@@ -70,8 +70,8 @@ class GoldenTests(DatabaseCase):
         self.assertEqual((golden["as_of"], golden["indexed_reference"]), ("2026-11", True))
         normal, unpredictable = golden["cases"]
         self.assertEqual((normal["complex_id"], normal["area_group"], normal["input"]["count12"]), (BUSY, 60, 24.0))
-        # The first such group by id: QUIET sorts before RARE.
-        self.assertEqual((unpredictable["complex_id"], unpredictable["area_group"]), (QUIET, 60))
+        # W5d makes QUIET (two trades in the last year) predictable; RARE has none and stays unpredictable.
+        self.assertEqual((unpredictable["complex_id"], unpredictable["area_group"]), (RARE, 60))
         self.assertEqual(len(normal["input"]["sequence"]["values"]), 18)
         self.assertEqual(self.record()["cases"], golden["cases"])
         # The recorded flag is used whatever this shell has.
@@ -140,7 +140,7 @@ class GoldenTests(DatabaseCase):
                 check_golden.check_online(url, offline, self.golden)
             self.db.execute("DELETE FROM model_inputs WHERE month='2026-12'")
             # An input for the unpredictable group breaks the 404.
-            self.model_input(QUIET, "2026-11")
+            self.model_input(RARE, "2026-11")
             with self.assertRaisesRegex(ValueError, "must be 404, the API answered 200"):
                 check_golden.check_online(url, offline, self.golden)
 

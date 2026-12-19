@@ -74,13 +74,13 @@ python backend/lifecycle_admin.py import-reference --from <jipfit_lifecycle>/sou
 기준 자료를 준비하기 전에는 `.env`의 `JIPFIT_LIFECYCLE_AUTO`를 0으로 둡니다(`.env.example`을 복사했다면 1을 0으로 바꿉니다).
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+docker compose --profile updates up -d --build --no-deps updater
 ```
 
 ### 4. 지문 저장
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py seed-fingerprints --as-of 2026-11-26
+docker compose --profile updates exec updater python lifecycle_admin.py seed-fingerprints --as-of 2026-11-26
 ```
 
 `지문 9,219개 지번 저장`과 `원본 지문과 같습니다`가 나와야 합니다.
@@ -88,7 +88,7 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 ### 5. 리허설 (반영 없음)
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py run --dry-run --offline
+docker compose --profile updates exec updater python lifecycle_admin.py run --dry-run --offline
 ```
 
 기준 자료만으로 판정해 `lifecycle-data/reports/rehearsal-<오늘>/`에 보고서를 씁니다. 자동 확정 0곳, 결과는 기준선 뒤 등록된 새 단지 몇 건이어야 합니다(2026-11-28 백업 기준 2곳, 모두 `수집미완`).
@@ -96,7 +96,7 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 ### 6. 실제 수집 리허설 (선택)
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py run --dry-run
+docker compose --profile updates exec updater python lifecycle_admin.py run --dry-run
 ```
 
 이번 달 캐시를 채웁니다. 시간 한도로 남은 조회가 있으면 같은 명령을 다시 실행합니다. 7일 안에 시작한 캐시만 이어 씁니다.
@@ -106,14 +106,14 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 `.env`에 `JIPFIT_LIFECYCLE_AUTO=1`을 넣고 updater를 다시 올립니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --no-deps updater
+docker compose --profile updates up -d --no-deps updater
 ```
 
 - 이번 달의 월간 작업 기록이 아직 완료 상태가 아니면 올리자마자 이번 달 판정이 시작될 수 있습니다.
 - 이번 달 월간 작업이 이미 끝났으면 다음 달 1일부터 자동입니다. 이번 달 판정을 바로 반영하려면 다음 명령을 실행합니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py run
+docker compose --profile updates exec updater python lifecycle_admin.py run
 ```
 
 `run`은 자동 작업과 같은 실행 기록(`complex_lifecycle_runs`)을 써서 같은 달을 두 번 반영하지 않습니다.
@@ -121,7 +121,7 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 ## 매달 확인
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml logs --tail 100 updater
+docker compose --profile updates logs --tail 100 updater
 ```
 
 ```text
@@ -149,7 +149,7 @@ Lifecycle 호출 속도 ArchPmsHubService 초당 2.00 → 1.00회 (HTTP 429)
 - 초당 2회면 기본 대장 약 28,000건에 약 77분이 걸립니다. 속도가 낮아져 90분을 넘으면 남은 조회는 다음 시도가 이어받습니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml exec db psql -U jipfit -d jipfit -c "SELECT month, status, attempts, remaining_calls, batch, last_error FROM complex_lifecycle_runs ORDER BY month DESC LIMIT 3;"
+docker compose exec db psql -U jipfit -d jipfit -c "SELECT month, status, attempts, remaining_calls, batch, last_error FROM complex_lifecycle_runs ORDER BY month DESC LIMIT 3;"
 ```
 
 첫 몇 달은 `reports/monthly-<날짜>/auto_confirmed.csv`를 훑어보는 것을 권합니다(필수 아님). 첫 실제 실행에서는 기준 자료의 K-apt 정보와 정비사업 페이지가 2026-11-26에 멈춰 있으므로, 새 단지 보류가 늘어나는지도 확인합니다.
@@ -157,7 +157,7 @@ docker compose -f compose.yaml -f compose.pages.yaml exec db psql -U jipfit -d j
 ## 보류 처리
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py holds
+docker compose --profile updates exec updater python lifecycle_admin.py holds
 ```
 
 열린 보류를 출력하고 `lifecycle-data/reports/holds-<오늘>.csv`로 저장합니다. `수집미완`은 `--all`을 붙여야 보입니다.
@@ -182,11 +182,11 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 먼저 `--dry-run`으로 바뀔 존치·효력일·학습 제외·마커를 확인합니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py resolve "<complex_id>" --existence present --evidence "<확인한 근거>" --dry-run
+docker compose --profile updates exec updater python lifecycle_admin.py resolve "<complex_id>" --existence present --evidence "<확인한 근거>" --dry-run
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py resolve "<complex_id>" --existence demolished --evidence "<확인한 근거>" --effective-date 2026-11-30 --successor-id "<후속 complex_id>"
+docker compose --profile updates exec updater python lifecycle_admin.py resolve "<complex_id>" --existence demolished --evidence "<확인한 근거>" --effective-date 2026-11-30 --successor-id "<후속 complex_id>"
 ```
 
 - `--precision day|month|year`는 `--effective-date`와 함께 씁니다(기본 `day`).
@@ -197,7 +197,7 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 ### 대량확정보류 (`accept`)
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py accept --batch monthly-20261201 --all --dry-run
+docker compose --profile updates exec updater python lifecycle_admin.py accept --batch monthly-20261201 --all --dry-run
 ```
 
 `--all` 대신 단지 ID를 하나 이상 적을 수 있습니다. 그사이 판정이 바뀐 단지는 건너뛰고, 효력일 이후 거래가 있으면 `말소후거래` 보류가 됩니다.
@@ -209,7 +209,7 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 ## 되돌리기
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec updater python lifecycle_admin.py revert --batch monthly-20261201 --complex "<complex_id>" --dry-run
+docker compose --profile updates exec updater python lifecycle_admin.py revert --batch monthly-20261201 --complex "<complex_id>" --dry-run
 ```
 
 `--complex`를 빼면 그 묶음이 바꾼 모든 단지를 되돌립니다. 묶음 직전의 확정 판정으로 정정합니다.
@@ -244,11 +244,11 @@ docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec upda
 `.env`에 `JIPFIT_LIFECYCLE_READ_ONCE=0`을 넣고 updater만 다시 올립니다(05:30~07:30 KST는 피함). 되돌릴 때는 그 줄을 지우고 같은 명령을 실행합니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --no-deps updater
+docker compose --profile updates up -d --no-deps updater
 ```
 
 수동 실행 한 번만 끄려면 다시 올리지 않고 `exec` 뒤에 `-e JIPFIT_LIFECYCLE_READ_ONCE=0`을 붙입니다.
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates exec -e JIPFIT_LIFECYCLE_READ_ONCE=0 updater python lifecycle_admin.py run --dry-run
+docker compose --profile updates exec -e JIPFIT_LIFECYCLE_READ_ONCE=0 updater python lifecycle_admin.py run --dry-run
 ```

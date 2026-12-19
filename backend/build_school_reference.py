@@ -3,10 +3,12 @@ import argparse
 from collections import defaultdict
 import csv
 import json
+from math import ceil, isfinite
 from pathlib import Path
 
 OUTPUT = Path(__file__).parent / "data" / "school_reference.json"
 RATES = ("retake_rate", "elite_share", "univ4_rate")
+TOP_SHARE = 0.2     # Same definition as X7c (link_schools.py top): the highest 20% of Seoul middle schools.
 
 
 def rows(path):
@@ -21,15 +23,30 @@ def ratio(value):
     return number
 
 
+def top_middle_schools(source):
+    """school_keys of the top 20% middle schools by 3-year elite-school rate (X7c: with coordinates, not 광역모집).
+
+    Returns (top keys, schools counted). ceil(0.2 * n) schools, descending rate, ties broken by file order."""
+    placed = {r["SHL_IDF_CD"] for r in rows(source / "school_match.csv")
+              if r["latitude"] and r["longitude"] and isfinite(float(r["latitude"])) and isfinite(float(r["longitude"]))}
+    middle = [r for r in rows(source / "school_metrics.csv")
+              if r["학교급"] == "중" and int(r["광역모집중"]) == 0 and r["school_key"] in placed and r["mid_elite_rate_3y"]]
+    middle.sort(key=lambda r: -float(r["mid_elite_rate_3y"]))     # sorted() is stable
+    return {r["school_key"] for r in middle[:ceil(TOP_SHARE * len(middle))]}, len(middle)
+
+
 def build(lab):
     source = lab / "scripts/X7_school"
     districts = {r["district_name"]: r["school_group"] for r in rows(source / "school_groups.csv")}
     metrics = {r["db_school_key"]: r for r in rows(source / "school_metrics.csv") if r["학교급"] == "중"}
+    top, _ = top_middle_schools(source)
     nearby = defaultdict(dict)
+    near_top = defaultdict(bool)
     for link in rows(source / "data/middle_links.csv"):
         school = metrics[link["school_key"]]
         if school["학교명"] != link["school_name"] or link["same_district"] != "True":
             raise ValueError(f"Check middle school link {link}")
+        near_top[link["complex_id"]] |= school["school_key"] in top
         nearby[link["complex_id"]][int(link["rank"])] = {
             "name": school["학교명"], "distance_m": round(float(link["distance_m"])),
             "elite_rate": round(ratio(school["mid_elite_rate_3y"]), 6),
@@ -50,7 +67,8 @@ def build(lab):
         rates = {k: ratio(row[f"x7_high_{k}_grp"]) for k in RATES}
         if groups.setdefault(group, rates) != rates:
             raise ValueError(f"Inconsistent rates for {group}")
-        complexes[key] = {"school_group": group, "middle_schools": [links[i] for i in (1, 2, 3)]}
+        complexes[key] = {"school_group": group, "middle_schools": [links[i] for i in (1, 2, 3)],
+                          "mid_top20": near_top[key]}
 
     if nearby or len(groups) != 11:
         raise ValueError("Unmatched complexes or missing school groups")

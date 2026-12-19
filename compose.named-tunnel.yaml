@@ -1,0 +1,11 @@
+# Pages API_ORIGIN=https://api.jipfit.dev. Cloudflare routes this hostname to http://api:8000.
+services:
+  tunnel-named:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      api:
+        condition: service_healthy

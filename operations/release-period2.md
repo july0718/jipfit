@@ -1,136 +1,174 @@
-# 2구간 반영 배포 절차 (초안, 2026-12-17)
+# 2구간 반영 배포 절차 (2026-12-18 정리)
 
-- 기준: `operations/release-period1.md`(1구간, PR #36 = main `cea0a91`).
-- 실을 것:
-  - D1 공급 공표일 기준 `5028ba7`.
-  - school-ref 학군 참고 정보 API·화면 `d0d8d0d`.
-- 모델은 바꾸지 않는다. W2_hl48을 그대로 쓰고 승격하지 않는다. `joint_model.joblib`·설명 기준값·골든 파일은 그대로다.
-- **push·PR·병합·재빌드는 사용자 확인 뒤에만.**
+- 기준: `operations/release-period1.md`(1구간, PR #36 = main `cea0a91`). 운영 컨테이너 api·web·updater는 아직 이 시점 이미지다.
+- **모델은 바꾸지 않는다.** W2_hl48 그대로(X8은 2-3 합격했으나 승격하지 않기로 결정, 12-18). `joint_model.joblib`·설명 기준값·골든 파일은 그대로다.
+- **이 문서의 병합·push·PR·재빌드·확인은 모두 사용자가 직접 한다.** AI 세션은 각 브랜치에 커밋까지만 했다.
   - 05:30~07:30(KST) 일간 갱신 시간은 피한다.
-  - 저장소 루트(`compose.yaml`이 있는 폴더)에서 실행한다.
+  - 저장소 루트(`compose.yaml`이 있는 폴더, `jipfit`, 브랜치 `backend`)에서 실행한다.
 
-## 0. 병합 순서와 결과
+## 0. 실을 것
 
-1. school-ref → backend. 병합 커밋 **`35b90cb`**(2026-12-17).
-   - `backend/Dockerfile`은 두 쪽이 모두 고쳤지만 자동 병합됐다. 두 파일이 모두 이미지에 들어간다.
-     - `COPY … macro_series.py supply_release_dates.csv …`(D1)
-     - `COPY data/school_reference.json data/`(school-ref)
-   - 다른 충돌은 없었다.
-2. backend → main. PR을 만들고 CI가 통과하면 사용자 지시로 병합한다.
-
-| 확인 | 시점 | 결과 |
+| 내용 | 위치 | 상태 |
 |---|---|---|
-| 백엔드 전체 테스트(`.github/scripts/backend_tests.py`) | `5028ba7`(병합 전) | 857개 실행, 실패 0, 건너뜀 49 |
-| 백엔드 전체 테스트 | `35b90cb`(병합 뒤) | 858개 실행, 실패 0, 건너뜀 49(같은 47개 DB 테스트 + 허용 2) |
-| 프론트 테스트 `node --test *.test.mjs` | `35b90cb` | 82개 통과, 실패 0 |
-| 프론트 빌드 `npm run build` | `35b90cb` | 성공(`dist/app.js` 290.2kb) |
+| D1 공급 공표일 기준 | `5028ba7` | main `3b24af2`(PR #37)에 들어감 |
+| 학군 참고 정보 API·화면 | school-ref `d0d8d0d` | main `3b24af2`(PR #37)에 들어감 |
+| 교수님 피드백 연결(`mid_top20`, 설명 끝 문장, 카드 아래 분석 한 줄) | **feedback-school `028bd55`** | 로컬 브랜치, 미병합 |
+| 확정된 미래 정보(참고) 카드 | future-info `5a78da0` | amenity-map에 포함됨(따로 병합하지 않음) |
+| 주변 생활시설 참고 정보 + 지도 표시(마트·백화점, 종합병원, 공원, 1km 안 학원 수, 개통 예정 역 마커) | amenity-map `beda30d`(future-info 위) | caution-1y에 포함됨(따로 병합하지 않음) |
+| 1년 예측 주의 문구(단지 상세 카드·전체 기간 표·그래프·비교·목록·지도 툴팁) | caution-1y `006f537`(amenity-map 위) | w5d-h3에 포함됨(따로 병합하지 않음). 프론트 테스트 89건 통과, 빌드 성공 |
+| W5d: 3개월 예측을 최근 1년 거래 2건 면적군까지 확대(6개월·1년은 그대로 3건 이상, 모델 파일 불변, 2건 행은 신뢰 중) | **w5d-h3 `e4c34d3`**(caution-1y 위) | 로컬 브랜치, 미병합. 백엔드 870건 중 실패 0(오류 21건은 backend만 연결한 컨테이너에서 compose.yaml·frontend 파일을 못 찾은 것, W5d 무관). 근거 model-lab reports/W5dg |
 
-- 백엔드 건너뜀 49개:
-  - 47개는 시험용 PostgreSQL(`JIPFIT_TEST_DSN`)이 이 PC에 없어서 건너뛴 DB 테스트다. CI가 PostgreSQL 18로 돌린다.
-  - 2개는 허용 목록(검증기 저장소·torch)이다.
-  - 그래서 이 PC에서는 `backend_tests.py`가 exit 1을 낸다. CI 결과로 판단한다.
-- 이 PC에는 Node가 없어서 프론트는 이미 받아 둔 `node:22-alpine` 이미지의 임시 컨테이너로 돌렸다.
-  - 저장소를 읽기 전용으로 붙이고 컨테이너 안 복사본에서 실행했다.
-  - 서비스 컨테이너는 건드리지 않았다.
+- feedback-school과 future-info는 `backend` `dbf8e16`에서, amenity-map은 future-info에서 시작했다. 백엔드 전체 테스트: feedback-school 865건, amenity-map 868건 실행 실패 0(건너뜀은 이 PC에 테스트용 PostgreSQL이 없어서인 47건 + 허용분). 프론트 테스트 82·88건 통과, 빌드 성공.
+- main `3b24af2`의 Pages 배포는 이미 끝났다. 공개 화면에서의 확인 조건은 1절을 따른다.
 
-## 1. CI와 공개 사이트(Pages)
+## 1. 공개 사이트(Pages)에 대해
 
-- PR(backend → main): `backend-tests`(DB 테스트 포함)와 `feature19-checks`(프론트 테스트·빌드)가 통과해야 병합한다.
-- main 병합 뒤 GitHub Actions `deploy-pages.yml`이 공개 사이트를 다시 만든다.
-- 공개 JSON(`export_public_json.py`)에는 `explanation`이 없다(X5 설명과 같음). 그래서 공개 사이트에서는 학군 참고 정보 펼침이 나오지 않는다(`schoolReferenceRows(undefined)` → 표시 없음).
-- 학군 정보는 이 PC의 api를 거치는 화면에만 나온다. 공개 사이트에도 넣으려면 공개 JSON에 `school_reference`를 추가하는 별도 작업이 필요하다.
+- 공개 화면은 `https://jipfit-48v.pages.dev`이다. Worker가 허용한 `/api/*` 요청은 `https://api.jipfit.dev`와 Named Tunnel을 거쳐 운영 PC의 FastAPI에 도달한다. API 주소에서는 발표 화면을 제공하지 않는다.
+- 설명·참고 카드가 보이려면 Pages에 해당 화면이 배포되고 운영 PC의 api가 필요한 필드를 제공해야 한다. 두 배포를 마친 뒤 공개 화면과 `http://127.0.0.1:5173`에서 각각 확인한다.
 
-## 2. 무엇이 바뀌어 어떤 컨테이너가 필요한가
+## 2. 병합 (사용자)
+
+```powershell
+git switch backend
+git status
+```
+
+작업 트리가 깨끗한지 확인한 뒤:
+
+```powershell
+git merge --no-ff feedback-school -m "Merge feedback-school (학군 분석을 설명에 연결) into backend"
+```
+
+```powershell
+git merge --no-ff w5d-h3 -m "Merge w5d-h3 (미래 정보 카드 + 주변 생활시설 + 1년 주의 문구 + W5d 3개월 확대) into backend"
+```
+
+두 번째 병합은 `backend/explain.py` **한 곳**에서 충돌한다(`git merge-tree feedback-school w5d-h3`로 확인, 프론트 파일과 W5d 파일은 자동 병합). 충돌 부분을 아래 세 줄로 바꾼다:
+
+```python
+        "school_reference": school,
+        "future_info": future_info(row["complex_id"]),
+        "nearby": nearby(row["complex_id"]),
+```
+
+- `school`은 feedback-school이 위에서 만든 변수다(`school_reference(row["complex_id"])` 결과). 다른 파일(`test_explain.py`, `ComplexDetail.jsx`, Dockerfile)은 자동 병합된다.
+
+줄바꿈 설정 추가(이 PC는 `core.autocrlf=true`라 데이터 파일이 CRLF로 바뀌면 재생성 일치 테스트가 실패할 수 있다):
+
+```powershell
+Set-Content -Path .gitattributes -Value "backend/data/** text eol=lf"
+```
+
+```powershell
+git add backend/explain.py .gitattributes
+git commit --no-edit
+```
+
+병합 뒤 확인:
+
+```powershell
+git diff dbf8e16 --stat
+python .github/scripts/backend_tests.py
+```
+
+- 기대: 실패 0. 이 PC에서는 DB 테스트 47건이 건너뛰어져 exit 1이 나는 것이 정상이며, CI 결과로 판단한다.
+
+push와 PR:
+
+```powershell
+git push origin backend
+gh pr create --base main --head backend --title "2구간: 학군 분석 연결 + 미래 정보 카드 + 주변 생활시설 + 1년 주의 문구 + W5d" --body "feedback-school 028bd55, future-info 5a78da0, amenity-map beda30d, caution-1y 006f537, w5d-h3 e4c34d3. 모델 파일 변경 없음(W2_hl48). W5d: 3개월 예측만 최근 1년 거래 2건 면적군까지 확대(model-lab reports/W5dg 6조건 통과)."
+```
+
+- CI `backend-tests`·`feature19-checks`가 통과하면 병합한다. 병합 뒤 `deploy-pages.yml`이 공개 사이트를 다시 만든다.
+
+## 3. 무엇이 바뀌어 어떤 컨테이너가 필요한가
 
 | 변경 | 쓰는 곳 | 재빌드 |
 |---|---|---|
-| `explanation.school_reference`(`explain.py`, `data/school_reference.json`) | api(`/api/predict`) | api |
-| 학군 참고 정보 펼침(`ComplexDetail.jsx`, `display.mjs`, `style.css`) | web, 공개 사이트(Pages) | web |
-| 공급 지표 공표일 기준(`macro_series.py`, `feature_providers/supply_pipeline.py`, `supply_release_dates.csv`) | updater(`refresh.py` → `compute_extra`), 수동 도구(`macro_series.py refresh`, `model_lab.export_panel`) | updater — **권장**(아래) |
+| `explanation.school_reference`(+ `mid_top20`), 설명 끝 학군 문장 | api | api |
+| `explanation.future_info`(`future_info.py`, `data/future_info.json`) | api | api |
+| `explanation.nearby`(`nearby_places.py`, `data/nearby_places.json`) | api | api |
+| 학군 참고 정보 펼침, 분석 한 줄, 미래 정보 카드(`FutureInfo.jsx`), 주변 생활시설(`NearbyInfo.jsx`)과 지도 마커(`DistrictMap.jsx`) | web | web |
+| 공급 지표 공표일 기준, 1구간 보류분(`forecast_tracking.py`) | updater | updater(사용자 결정: 함께 재빌드) |
 
-### updater 재빌드 판단: 이번에 함께 재빌드를 권한다(필수는 아님)
+- updater 재빌드는 예측값을 바꾸지 않는다(W2_hl48에는 공급 피처가 없다). 실험·승격 도구가 새 공표일 규칙을 쓰게 하려는 것이다. DB 행을 다시 모을 필요는 없다.
 
-- **예측에는 영향이 없다.**
-  - `refresh.py publish`는 모든 제공자 값(`compute_extra`)을 `model_inputs.extra`에 저장한다. 공급 그룹도 포함된다.
-  - api는 운영 모델의 피처만 읽는다(`inference.py`, `model.features`).
-  - W2_hl48에는 공급 피처가 없다. `test_supply_release.ServedModelUnchanged`가 산출물로 확인한다.
-  - 그래서 재빌드를 하든 안 하든 예측값은 같다.
-- **재빌드하지 않으면 남는 문제.**
-  - 옛 updater 이미지는 공급 값을 2개월 고정 규칙으로 계산해 `model_inputs.extra`에 계속 저장한다.
-  - 2구간 실험·승격 절차는 updater 이미지에서 돈다. `operations/model-promotion.md`의 `docker compose run --rm --no-deps updater python …`(`export_panel`, `reb_stats.py`, `macro_series.py refresh`)가 그렇다.
-  - 그 결과 새로 뽑는 패널이나 다시 모으는 공급 행이 옛 규칙을 쓴다.
-  - D1의 목적은 공표 전 값이 새는 것을 막는 것이므로, M2_24_supply_rel 같은 공급 실험이 운영 이미지로 이어질 때 어긋난다.
-- **함께 들어가는 1구간 보류분.**
-  - updater는 1구간에도 재빌드하지 않았다. 그래서 이번 재빌드에 1구간의 `forecast_tracking.py` 면적군별 스냅샷 삭제도 같이 들어간다.
-  - 이 규칙은 희소 행에 예측을 내는 모델에서만 결과가 달라진다. W2_hl48(`min_count12 = 3`)은 희소 행에 예측을 내지 않으므로 지금 결과는 같다.
-- **DB 행을 다시 모을 필요는 없다.**
-  - DB에는 옛 규칙의 `available_at`(자료월+2개월 1일)으로 저장된 공급 행이 있다.
-  - `supply_pipeline`이 저장 날짜와 표의 공표일 중 늦은 쪽을 쓰므로 그대로 둬도 안전하다.
-  - 행을 다시 쓰고 싶으면 `macro_series.py refresh` 뒤 `load`를 한다. 운영 DB 쓰기이므로 사용자 지시 때만.
-
-## 3. 명령 (사용자 지시 뒤)
+## 4. 재빌드 명령 (사용자)
 
 ```powershell
 .\operations\backup.ps1
 ```
 
-배포 전 예측값 저장(비교용, 배포 뒤 4-4와 비교):
+배포 전 예측값 저장(배포 뒤 5-5와 비교):
 
 ```powershell
-$cases = @(@{c='서울특별시 광진구 구의동|587-6|강변스카이타워';a=20}, @{c='서울특별시 서대문구 영천동|100|독립문삼호';a=85}, @{c='서울특별시 동작구 사당동|1008-1|스타팰리스이수';a=20})
+$cases = @(@{c='서울특별시 광진구 구의동|587-6|강변스카이타워';a=20}, @{c='서울특별시 서대문구 영천동|100|독립문삼호';a=85}, @{c='서울특별시 강남구 대치동|1014-3|대치삼성';a=60}, @{c='서울특별시 강남구 대치동|1030|대치르엘';a=85})
 $before = foreach ($x in $cases) { (Invoke-RestMethod "http://127.0.0.1:8000/api/predict?complex_id=$([uri]::EscapeDataString($x.c))&area_group=$($x.a)").forecasts | ConvertTo-Json -Compress }
 ```
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --wait api web
+docker compose --profile updates up -d --build --wait api web
 ```
-
-updater도 반영하기로 하면(권장, 일간 갱신 시간 밖에서):
 
 ```powershell
-docker compose -f compose.yaml -f compose.pages.yaml --profile updates up -d --build --no-deps updater
+docker compose --profile updates up -d --build --no-deps updater
 ```
 
-## 4. 배포 뒤 확인
+- db·tunnel-named는 건드리지 않는다(`--no-deps`, 대상 서비스만 지정).
 
-1. 서비스 확인(이 PC):
+## 5. 배포 뒤 확인 (사용자)
+
+1. 서비스:
    ```powershell
    docker compose exec api python verify_service.py http://web
    ```
-2. 예측값이 PR #36 배포 때와 같은지(골든, 온라인):
+2. 예측값이 그대로인지(골든). 기준월 `as_of` 2026-12, 2027-01 월간 갱신 전에만 유효:
    ```powershell
    docker compose exec api python -m model_lab.check_golden --artifact joint_model.joblib --base-url http://127.0.0.1:8000
    ```
-   - 골든 사례는 12-03에 기록됐고, PR #36 배포 때 같은 값으로 통과했다.
-   - 기준월 `as_of`는 2026-12다. 2027-01 월간 갱신 뒤에는 다시 기록해야 하므로 이번 배포는 그 전에 한다.
-3. `/api/predict` 학군 참고 정보:
-   - 있는 단지(`서울특별시 서대문구 영천동|100|독립문삼호`, 85)는 `explanation.school_reference`에 다음이 있다.
-     - `school_group`: 서대문구가 속한 학교군.
-     - `middle_schools`: 3개, `name`·`distance_m`·`elite_rate`.
-     - `retake_rate`·`elite_share`·`univ4_rate`, `ranks`, `group_count` 11, `source`.
-   - 학군 정보가 없는 단지는 `school_reference`가 `null`이고 나머지 응답(예측·설명)은 그대로다.
-     - 예: `서울특별시 동작구 사당동|1008-1|스타팰리스이수`, 20.
-     - 지금 예측 대상 3,057개 단지 중 23개가 학군 스냅샷 이후 등록돼 여기에 해당한다(12-17 읽기 전용 조회).
-   - 서대문구의 좌표 없는 단지 2곳(`…서대문구 길동|103-5|청원파크빌3`, `…서대문구 홍은동|13-25|북한산두산위브2차`)은 스냅샷 값이 `null`이다.
-     - 지금은 `model_inputs`에 행이 없어 `/api/predict`가 예측 자체를 내지 않는다.
-     - 예측 대상이 되면 위 규칙대로 `school_reference: null`이 된다. `test_explain.test_school_context_is_optional_and_does_not_change_the_forecast`가 이 경로를 확인한다.
-4. 배포 전 저장한 예측값과 비교(같아야 함):
+3. 새 필드 확인용 함수:
+   ```powershell
+   function Get-Explain($c, $a) { (Invoke-RestMethod "http://127.0.0.1:8000/api/predict?complex_id=$([uri]::EscapeDataString($c))&area_group=$a").explanation }
+   ```
+
+   | 단지(면적군) | 확인할 것 |
+   |---|---|
+   | `서울특별시 강남구 대치동\|1014-3\|대치삼성` (60) | `school_reference.mid_top20 = True`. 각 기간 `sentences` 마지막 줄이 "이 단지 주변 학군은 서울 상위권입니다. …"(요인이 모두 작은 기간은 그 줄이 없다). `future_info.projects` 1건(역삼동(758,은하수,760), 923m), `stations` 0건. `nearby`에 마트·병원·공원과 1km 안 학원 수가 있음 |
+   | `서울특별시 강남구 대치동\|1030\|대치르엘` (85) | `future_info.stations` 2건(GTX-A·GTX-C 삼성, 814m), `projects` 3건, `note` "예측에 쓰지 않은 사실 정보이며, 예정 일정은 바뀔 수 있습니다." `nearby`: 현대백화점 무역센터점 876m, 강남세브란스병원 1,845m, 한티근린공원 723m, 학원 795곳 |
+   | `서울특별시 강동구 강일동\|114\|강동리버스트4단지` (50) | `mid_top20 = False`, 학군 문장 없음. `future_info`의 두 목록이 비어 있음 → 화면에서 카드 숨김 |
+   | `서울특별시 동작구 사당동\|1008-1\|스타팰리스이수` (20) | `school_reference = $null`, 예측·설명은 정상 |
+
+   ```powershell
+   $e = Get-Explain '서울특별시 강남구 대치동|1014-3|대치삼성' 60; $e.school_reference.mid_top20; $e.horizons | % { $_.sentences[-1] }; $e.future_info | ConvertTo-Json -Depth 4
+   ```
+4. 화면(`http://127.0.0.1:5173`, 대치삼성 → 상세 예측 카드):
+   - "학군 참고 정보" 펼침 아래에 분석 한 줄("같은 구 안에서 학군 상위 단지는 가격이 27~37% 높았지만, …").
+   - "확정된 미래 정보(참고)" 카드. 강동리버스트4단지에서는 카드가 없음.
+   - 주변 생활시설 행(대치삼성: 롯데백화점 강남점 451m, 강남세브란스병원 1,138m, 한티근린공원 359m, 1km 안 학원 947곳)과 "예측에 쓰지 않은 참고 정보" 문구.
+   - 지도: 단지를 고르면 기존 역·학교 마커에 더해 마트·병원·공원 마커가 나오고, 대치르엘에서는 개통 예정 역이 "예정"으로 구분돼 보인다.
+5. 배포 전 예측값과 비교(출력이 없으면 같다):
    ```powershell
    $after = foreach ($x in $cases) { (Invoke-RestMethod "http://127.0.0.1:8000/api/predict?complex_id=$([uri]::EscapeDataString($x.c))&area_group=$($x.a)").forecasts | ConvertTo-Json -Compress }
    Compare-Object $before $after
    ```
-   (출력이 없으면 같다.)
-5. 공개 사이트: main 병합 뒤 `deploy-pages.yml`이 끝나면
+6. W5d(거래 2건 면적군 3개월 예측). 거래 2건 행은 **배포 뒤 첫 일간 갱신(06:00)이 입력을 다시 만든 뒤**에 생긴다. 그 뒤 DB 읽기 전용으로:
+   ```powershell
+   docker compose exec db psql -U postgres -d jipfit -c "SELECT count(*) AS rows2, count(DISTINCT complex_id) AS complexes FROM model_inputs WHERE month=(SELECT max(month) FROM model_inputs) AND count12=2"
+   ```
+   - 기대: 수백~천여 행(2026-11 패널 기준 W5d 대상 1,322행). 사용자·DB 이름이 다르면 `.env`의 값으로 바꾼다.
+   - 그중 한 행을 골라 API 확인: `forecasts`에 `months` 3만 있고 6·12가 없으며 `confidence_tier`가 `medium`.
+   ```powershell
+   $r = docker compose exec db psql -U postgres -d jipfit -At -F '|' -c "SELECT complex_id, area_group FROM model_inputs WHERE month=(SELECT max(month) FROM model_inputs) AND count12=2 LIMIT 1"
+   $c = ($r -split '\|')[0..2] -join '|'; $a = ($r -split '\|')[3]
+   $p = Invoke-RestMethod "http://127.0.0.1:8000/api/predict?complex_id=$([uri]::EscapeDataString($c))&area_group=$a"; $p.confidence_tier; $p.forecasts | Select-Object months, return_percent
+   ```
+7. 공개 사이트(main 병합 뒤 `deploy-pages.yml` 완료 후):
    ```powershell
    python operations\verify_public.py
    ```
-6. 화면(`http://127.0.0.1:5173`):
-   - 상세 예측 카드에 "학군 참고 정보" 펼침이 있다.
-   - 펼치면 가까운 중학교 3곳(거리·특목고·자사고 진학률)과 학교군 비율·순위가 나온다.
-   - 정보가 없는 단지는 펼침 자체가 없다.
 
-## 5. 되돌리기
+## 6. 되돌리기
 
-- api·web(그리고 재빌드했다면 updater) 이미지를 이전 커밋으로 다시 빌드한다. `git checkout cea0a91` 뒤 3절의 명령을 쓴다.
-- DB 스키마 변경은 없다.
-- updater를 되돌리면 공급 값이 다시 2개월 규칙으로 저장되지만, 예측에는 영향이 없다.
+- api·web·updater 이미지를 이전 커밋으로 다시 빌드한다. `git checkout cea0a91`(현재 운영 이미지 기준) 뒤 4절의 재빌드 명령을 쓰고, 끝나면 `git switch backend`.
+- DB 스키마·운영 DB 변경은 없다. W5d만 되돌리려면 `backend/inference.py`의 `SERVING_H3_MIN_COUNT12`를 3으로 바꿔 api·updater를 다시 빌드한다(다음 갱신에서 거래 2건 행이 빠진다).

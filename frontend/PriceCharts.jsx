@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { readStaticReference, referenceBandPoints } from "./forecastReference.mjs";
-import { changeClass, formatChange, formatEok, formatWon, groupPyeongLabel, horizonLabel, targetMonth } from "./display.mjs";
+import { adjacentForecastMonths, hasContinuousBand, sanitizeForecast } from "./publicForecast.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, changeClass, formatChange, formatEok, formatWon, groupPyeongLabel,
+  hasOneYearForecast, horizonLabel, oneYearCautionFor, targetMonth
+} from "./display.mjs";
 
 function monthNum(ym) {
   const [year, month] = ym.split("-").map(Number);
@@ -26,23 +29,16 @@ function monthlyPrices(rows) {
 }
 
 // Combined timeline: historical monthly median dots + dashed forecast line from as_of.
-export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast }) {
-  const [showReference, setShowReference] = useState(false);
-  const [staticReference, setStaticReference] = useState(null);
+export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, forecast: rawForecast }) {
+  const forecast = useMemo(() => sanitizeForecast(rawForecast), [rawForecast]);
   const [picked, setPicked] = useState(null);
-
-  useEffect(() => {
-    // The API may still return an older Gwangjin reference. Never use it.
-    let active = true;
-    readStaticReference().then(reference => { if (active) setStaticReference(reference); });
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => { setPicked(null); }, [forecast]);
 
   const history = useMemo(() => monthlyPrices(rows), [rows]);
 
   const basePoint = forecast ? {
+    months: 0,
     time: monthNum(forecast.as_of),
     price: Number(forecast.reference_price_manwon),
     label: forecast.as_of
@@ -55,7 +51,6 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
       months: Number(f.months),
       price: Number(f.price_manwon),
       returnPercent: f.return_percent,
-      cagrPercent: f.cagr_percent,
       lowPrice: f.low_price_manwon,
       highPrice: f.high_price_manwon,
       label: targetMonth(forecast.as_of, f.months),
@@ -63,22 +58,9 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
     }));
   }, [forecast, basePoint?.time]);
 
-  const quantileBand = useMemo(() => futurePoints
-    .filter(p => p.lowPrice != null && p.highPrice != null)
-    .map(p => ({time: p.time, lower: Number(p.lowPrice), upper: Number(p.highPrice)})), [futurePoints]);
-  const hasQuantiles = quantileBand.length === futurePoints.length && quantileBand.length > 0;
-
-  const reference = useMemo(() => {
-    if (!forecast || hasQuantiles) return [];
-    return referenceBandPoints({...forecast, historical_reference: staticReference});
-  }, [forecast, hasQuantiles, staticReference]);
-  const available = Boolean(forecast) && reference.length === futurePoints.length && futurePoints.length > 0;
-
-  const activeBand = hasQuantiles
-    ? quantileBand
-    : (showReference && available && basePoint
-      ? reference.map(r => ({time: basePoint.time + r.time, lower: r.lower, upper: r.upper}))
-      : []);
+  const hasQuantiles = hasContinuousBand(futurePoints);
+  const activeBand = hasQuantiles ? futurePoints.map(p =>
+    ({time: p.time, lower: p.lowPrice, upper: p.highPrice})) : [];
 
   const forecastLine = basePoint ? [basePoint, ...futurePoints] : [];
   const allTimes = [...history.map(p => p.time), ...forecastLine.map(p => p.time)];
@@ -127,9 +109,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
         {basePoint && <line x1={x(basePoint.time)} x2={x(basePoint.time)} y1="20" y2="152"
           stroke="#bbcfc4" strokeDasharray="3 3"/>}
         {polygon && <polygon points={polygon} fill="#a6c8dc" fillOpacity="0.45">
-          <title>{hasQuantiles
-            ? "80% 예측 범위(10~90백분위)"
-            : "2025년 서울 통합 HGB 모델의 과거 홀드아웃 오차 10~90백분위 참고범위. 현재 운영 모델의 신뢰구간 아님."}</title>
+          <title>80% 예측 범위(10~90백분위)</title>
         </polygon>}
         {history.map((p, i) => <g key={"h-" + p.time}>
           {i > 0 && p.time - history[i - 1].time <= 3 &&
@@ -139,7 +119,7 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
             <title>{p.label} ({p.count}건) · {formatWon(p.price)}</title>
           </circle>
         </g>)}
-        {forecastLine.map((p, i) => i > 0 && <line key={"fl-" + p.time}
+        {forecastLine.map((p, i) => i > 0 && adjacentForecastMonths(forecastLine[i - 1].months, p.months) && <line key={"fl-" + p.time}
           x1={x(forecastLine[i - 1].time)} y1={y(forecastLine[i - 1].price / 10000)}
           x2={x(p.time)} y2={y(p.price / 10000)} stroke="#087e74" strokeWidth="2.2" strokeDasharray="5 4"/>)}
         {basePoint && <circle cx={x(basePoint.time)} cy={y(basePoint.price / 10000)} r="3.5"
@@ -149,14 +129,15 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
         {futurePoints.map(p => {
           const active = picked === p.months;
           const desc = `${p.horizon} (${p.label}) · ${formatWon(p.price)} · ${formatChange(p.returnPercent)}`;
+          const caution = oneYearCautionFor(p);
           return <circle key={"fp-" + p.months} className={"forecast-dot" + (active ? " active" : "")}
             cx={x(p.time)} cy={y(p.price / 10000)} r={active ? 6 : 4.5}
             fill={active ? "#172f2b" : "#087e74"} stroke="#fff" strokeWidth="1.5"
-            tabIndex={0} role="button" aria-label={desc}
+            tabIndex={0} role="button" aria-label={caution ? `${desc} · ${caution}` : desc}
             onClick={() => setPicked(p.months)}
             onFocus={() => setPicked(p.months)}
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPicked(p.months); } }}>
-            <title>{desc}</title>
+            <title>{caution ? `${desc}\n${caution}` : desc}</title>
           </circle>;
         })}
         {ticks.map(t => <text key={"t-" + t} x={x(t)} y="174" textAnchor="middle">{monthLabel(t)}</text>)}
@@ -168,19 +149,14 @@ export const ForecastTimeline = React.memo(function ForecastTimeline({ rows, for
           <span className={changeClass(selectedPoint.returnPercent)}>
             {formatChange(selectedPoint.returnPercent)}
           </span>
-          {selectedPoint.months >= 24 && selectedPoint.cagrPercent != null &&
-            <> (연평균 {formatChange(selectedPoint.cagrPercent)})</>}
           {selectedPoint.lowPrice != null && selectedPoint.highPrice != null &&
             <> · 80% 예측 범위 {formatEok(selectedPoint.lowPrice)}~{formatEok(selectedPoint.highPrice)}</>}
         </p>
       : <p className="chart-hint">예측점을 누르면 대상 연월·예상가·변화율을 볼 수 있습니다.</p>)}
-    {forecast && (hasQuantiles
-      ? <p className="chart-note" role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p>
-      : available && <div className="reference-toggle">
-          <label><input type="checkbox" checked={showReference}
-            onChange={e => setShowReference(e.target.checked)}/> 서울 통합 HGB 과거 검증 오차 참고범위 표시</label>
-          {showReference && <p className="chart-note" role="note">참고용: 2025년 서울 통합 HGB의 과거 홀드아웃 오차(10~90백분위)를 단순 적용한 값입니다. 현재 모델의 신뢰구간 아님.</p>}
-        </div>)}
+    {hasOneYearForecast(futurePoints) &&
+      <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
+    {forecast && hasQuantiles &&
+      <p className="chart-note" role="note">음영 구간은 보정된 80% 예측 범위(10~90백분위)입니다. 장기일수록 거시·공급 변수에 따른 불확실성이 커집니다.</p>}
   </section>;
 });
 
@@ -188,11 +164,12 @@ const colors = ["#087e74", "#994b19", "#5952a4", "#9c3457"];
 
 function comparedSeries(column) {
   const history = monthlyPrices(column.data?.trades || []);
-  const fc = column.data?.forecast;
+  const fc = sanitizeForecast(column.data?.forecast);
   const future = fc && Number(fc.reference_price_manwon) > 0 ? [
-    {time: monthNum(fc.as_of), price: Number(fc.reference_price_manwon), label: fc.as_of, isBase: true},
+    {months: 0, time: monthNum(fc.as_of), price: Number(fc.reference_price_manwon), label: fc.as_of, isBase: true},
     ...fc.forecasts.map(f => ({
       time: monthNum(fc.as_of) + Number(f.months),
+      months: Number(f.months),
       price: Number(f.price_manwon),
       label: targetMonth(fc.as_of, f.months),
       horizon: horizonLabel(f.months),
@@ -249,12 +226,13 @@ export function ComparisonChart({ columns }) {
           </circle>
         </g>)}
         {future.map((p, j) => <g key={"f-" + p.time}>
-          {j > 0 && <line
+          {j > 0 && adjacentForecastMonths(future[j - 1].months, p.months) && <line
             x1={x(future[j - 1].time)} y1={y(yVal(future[j - 1], basePrice))}
             x2={x(p.time)} y2={y(yVal(p, basePrice))} stroke={colors[i]} strokeWidth="2" strokeDasharray="5 4"/>}
           <circle cx={x(p.time)} cy={y(yVal(p, basePrice))} r={p.isBase ? "2.5" : "3.5"}
             fill={p.isBase ? "#fff" : colors[i]} stroke={colors[i]} strokeWidth="1.5">
-            <title>{label} · {p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · {formatWon(p.price)}</title>
+            <title>{`${label} · ${p.isBase ? `모델 기준가 (${p.label})` : `${p.horizon} 예측 (${p.label})`} · ${formatWon(p.price)}` +
+              (!p.isBase && oneYearCautionFor(p) ? `\n${ONE_YEAR_FORECAST_CAUTION}` : "")}</title>
           </circle>
         </g>)}
       </g>)}
@@ -263,5 +241,7 @@ export function ComparisonChart({ columns }) {
       {!history.length && !future.length && (columns[i].data ? " · 자료 없음" : " · 조회 중")}
     </li>)}</ul>
     <small>실선은 월별 실거래 중앙값, 점선은 모델 기준가에서 각 기간 예측가까지의 추이입니다.</small>
+    {series.some(s => hasOneYearForecast(s.future)) &&
+      <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
   </figure>;
 }

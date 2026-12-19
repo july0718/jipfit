@@ -200,7 +200,7 @@ class ServedForecasts(unittest.TestCase):
     # X4: the /api/predict field.
     def test_the_api_field_has_parts_sentences_regime_and_a_note(self):
         found = explain.api_explanation(self.model, self.rows[0], self.baseline)
-        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "school_reference", "note"})
+        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "school_reference", "future_info", "nearby", "note"})
         self.assertEqual(found["note"], explain.NOTE)
         self.assertIn(found["regime"], explain.REGIME_SENTENCES)
         self.assertIn(self.rows[0]["complex_id"].split(" ")[1], found["regime_sentence"])
@@ -210,7 +210,7 @@ class ServedForecasts(unittest.TestCase):
             self.assertEqual(item["sentences"][0],
                              f"{explain.period(item['months'])} 뒤 예상 변화율은 {item['return_percent']:+.1f}%입니다.")
             self.assertTrue(item["sentences"][1].startswith("모델의 기준 예측은"))
-            self.assertLessEqual(len(item["sentences"]), 3 + explain.SENTENCE_MAX)
+            self.assertLessEqual(len(item["sentences"]), 4 + explain.SENTENCE_MAX)  # + the school line
             self.assertEqual(set(item["factors"][0]), {"key", "label", "percent_points"})
             # Factors of other models (전세·공급·심리) stay in the table only.
             self.assertFalse({f["key"] for f in item["factors"]} & {"jeonse", "supply", "sentiment"})
@@ -226,9 +226,36 @@ class ServedForecasts(unittest.TestCase):
         with patch.object(explain, "_school_snapshot", return_value={}):
             missing = explain.api_explanation(self.model, row, self.baseline)
             self.assertIsNone(missing.pop("school_reference"))
-            self.assertEqual(result, missing)
+        # Only the added school line differs.
+        for item in result["horizons"]:
+            item["sentences"] = [line for line in item["sentences"] if not line.startswith("이 단지 주변 학군은")]
+        self.assertEqual(result, missing)
         row["complex_id"] = "서울특별시 서대문구 홍은동|13-25|북한산두산위브2차"
         self.assertIsNone(explain.api_explanation(self.model, row, self.baseline)["school_reference"])
+
+    def test_a_top_school_area_adds_one_line_and_leaves_the_numbers_alone(self):
+        top = {**self.rows[0], "complex_id": "서울특별시 강남구 대치동|1014-3|대치삼성"}
+        plain = {**self.rows[0], "complex_id": "서울특별시 노원구 공릉동|366-15|테라파크뷰"}
+        self.assertTrue(explain.school_reference(top["complex_id"])["mid_top20"])
+        self.assertFalse(explain.school_reference(plain["complex_id"])["mid_top20"])
+        with_line = explain.api_explanation(self.model, top, self.baseline)
+        without = explain.api_explanation(self.model, plain, self.baseline)
+        with patch.object(explain, "_school_snapshot", return_value={}):
+            unknown = explain.api_explanation(self.model, top, self.baseline)
+        self.assertIsNone(unknown["school_reference"])
+        for found, bare in zip(with_line["horizons"], unknown["horizons"], strict=True):
+            self.assertEqual(found["factors"], bare["factors"])
+            self.assertEqual(found["return_percent"], bare["return_percent"])
+            extra = [line for line in found["sentences"] if line.startswith("이 단지 주변 학군은 서울 상위권입니다.")]
+            largest = max(found["factors"], key=lambda f: abs(f["percent_points"]))
+            if abs(largest["percent_points"]) < explain.SENTENCE_MIN_POINTS:
+                self.assertEqual(extra, [])
+            else:
+                self.assertEqual(found["sentences"][-1], extra[0])
+                self.assertIn(f"주로 {largest['label']}", extra[0])
+            self.assertEqual([line for line in found["sentences"] if line not in extra], bare["sentences"])
+        for item in without["horizons"]:
+            self.assertFalse([line for line in item["sentences"] if "학군" in line])
 
     def test_an_explanation_failure_or_a_missing_baseline_gives_none(self):
         import inference
@@ -279,6 +306,29 @@ class Sentences(unittest.TestCase):
         self.assertEqual(lines[2:], ["개별 요인이 예상치를 바꾼 폭은 각각 0.3%p 미만입니다.",
                                      "주요 요인만 보여 드려 합계가 다를 수 있습니다."])
 
+    def test_a_top_school_area_names_the_largest_part_in_each_horizon(self):
+        horizon = {**self.horizon(regional=-1.25, macro=0.8, price=0.1), "months": 6}
+        horizon["factors"][0]["label"], horizon["factors"][1]["label"] = "지역 시장 흐름", "금리·거시"
+        lines = explain.sentences(horizon, True)
+        self.assertEqual(lines[:-1], explain.sentences(horizon))
+        self.assertEqual(lines[-1], "이 단지 주변 학군은 서울 상위권입니다. 학군의 가치는 이미 현재 가격에 반영돼 있어, "
+                                    "이 예측은 주로 지역 시장 흐름이 좌우합니다.")
+        horizon["factors"][0]["percent_points"] = 0.2
+        self.assertTrue(explain.sentences(horizon, True)[-1].endswith("주로 금리·거시가 좌우합니다."))
+
+    def test_the_josa_follows_the_final_sound(self):
+        self.assertEqual({word: explain.subject_josa(word) for word in
+                          ("지역 시장 흐름", "금리·거시", "거래 활동", "단지 특성", "전세 시장", "모델 보정", "기타", "ABC")},
+                         {"지역 시장 흐름": "이", "금리·거시": "가", "거래 활동": "이", "단지 특성": "이",
+                          "전세 시장": "이", "모델 보정": "이", "기타": "가", "ABC": "이(가)"})
+        for key, label in explain.LABELS.items():
+            self.assertIn(explain.subject_josa(label), ("이", "가"), key)
+
+    def test_a_quiet_horizon_gets_no_school_line(self):
+        lines = explain.sentences(self.horizon(macro=0.1, correction=-0.2), True)
+        self.assertEqual(lines, explain.sentences(self.horizon(macro=0.1, correction=-0.2)))
+        self.assertFalse([line for line in lines if "학군" in line])
+
     def test_the_period_reads_in_years_from_12_months(self):
         self.assertEqual([explain.period(m) for m in (3, 6, 12, 24)], ["3개월", "6개월", "1년", "2년"])
         self.assertEqual(explain.REGIME_SENTENCES["반등"].format(district="광진구"),
@@ -298,7 +348,8 @@ class SentenceTables(unittest.TestCase):
         tables = {"REGIME_SENTENCES": explain.REGIME_SENTENCES, "FACTOR_SENTENCES": explain.FACTOR_SENTENCES,
                   "REFERENCE_SENTENCE": {"": explain.REFERENCE_SENTENCE},
                   "QUIET_SENTENCE": {"": explain.QUIET_SENTENCE}, "TOTAL_SENTENCE": {"": explain.TOTAL_SENTENCE},
-                  "PARTIAL_SENTENCE": {"": explain.PARTIAL_SENTENCE}}
+                  "PARTIAL_SENTENCE": {"": explain.PARTIAL_SENTENCE},
+                  "SCHOOL_SENTENCE": {"": explain.SCHOOL_SENTENCE}}
         self.assertEqual(set(tables), set(explain.SENTENCE_FIELDS))
         for name, table in tables.items():
             for key, template in table.items():

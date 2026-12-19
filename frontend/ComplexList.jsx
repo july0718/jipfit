@@ -1,5 +1,8 @@
 import React from "react";
-import { changeClass, dongOf, formatChange, formatEok, horizonLabel, markerPyeongLabel } from "./display.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, MEDIUM_CONFIDENCE_BADGE, changeClass, dongOf, formatChange, formatEok,
+  horizonLabel, isMediumConfidence, isOneYearHorizon, markerPyeongLabel, pickReturn
+} from "./display.mjs";
 
 const SORTS = [["count", "거래 많은 순"], ["recent", "최근 거래순"], ["return", "예상 변화율순"]];
 
@@ -40,13 +43,18 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
         <label className="badge-toggle"><input type="checkbox" checked={Boolean(showBadges)}
           onChange={e => setShowBadges(e.target.checked)}/> 변화율 표시</label>
       </div>
+      {!zoomedOut && isOneYearHorizon(horizon) && (sort === "return" || showBadges) &&
+        items.some(c => c.marker.returns?.[horizon] != null) &&
+        <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
     </div>
     {error && <p className="list-note" role="alert">{error} <button type="button" onClick={retry}>다시 불러오기</button></p>}
     {zoomedOut ? <p className="list-note">확대하면 단지 목록이 보입니다.</p> : <>
       {loading && !items.length && !error && <p className="list-note" role="status">단지를 불러오는 중입니다.</p>}
       {!loading && !error && !items.length &&
         <p className="list-note">지도 범위에 조건에 맞는 단지가 없습니다. 지도를 옮기거나 조건을 바꿔 보세요.</p>}
-      <ul>{items.slice(0, shown).map(c => <li key={c.complex_id}>
+      <ul>{items.slice(0, shown).map(c => {
+        const predicted = sort === "return" ? pickReturn(c.marker.returns, horizon) : null;
+        return <li key={c.complex_id}>
         <button type="button" className="home" aria-pressed={selectedId === c.complex_id}
           onClick={() => onSelect(c)} onMouseEnter={() => onHover(c.complex_id)} onMouseLeave={() => onHover(null)}
           onFocus={() => onHover(c.complex_id)} onBlur={() => onHover(null)}>
@@ -55,9 +63,9 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
           <span className="home-price"><strong>{formatEok(c.marker.marker_price_manwon)}</strong> · {markerPyeongLabel(c.marker)}
             {c.marker.last_contract_date && " · " + c.marker.last_contract_date}</span>
           <span className="home-meta">거래 {(c.trade_count ?? 0).toLocaleString("ko-KR")}건
-            {sort === "return" && <> · {c.marker.returns?.[horizon] == null ? "예측 없음"
-              : horizonLabel(horizon) + " " + formatChange(c.marker.returns[horizon])}</>}</span>
-          {c.marker.confidence_tier === "medium" && <span className="confidence-badge">최근 거래 적음 · 참고용</span>}
+            {sort === "return" && <> · {predicted == null ? "예측 없음"
+              : horizonLabel(predicted.months) + " " + formatChange(predicted.value)}</>}</span>
+          {isMediumConfidence(c.marker) && <span className="confidence-badge">{MEDIUM_CONFIDENCE_BADGE}</span>}
         </button>
         <div className="list-home-actions">
           <button type="button" aria-pressed={favoriteOf(c.marker)} onClick={() => onToggleFavorite(c.marker)}>
@@ -65,7 +73,8 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
           <button type="button" aria-pressed={compared.some(row => row.complex_id === c.complex_id)} onClick={() => onToggleCompare(c.marker)}>
             {compared.some(row => row.complex_id === c.complex_id) ? "✓ 비교에서 빼기" : "＋ 비교에 담기"}</button>
         </div>
-      </li>)}</ul>
+      </li>;
+      })}</ul>
       {items.length > shown && <button type="button" className="list-more" onClick={onMore}>
         더 보기 ({shown}/{items.length})</button>}
     </>}

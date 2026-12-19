@@ -19,6 +19,8 @@ import numpy as np
 import pandas as pd
 
 from feature_registry import EXPLAIN_FACTOR_OF, EXPLAIN_FACTORS, OTHER_FACTOR, expand_row
+from future_info import future_info
+from nearby_places import nearby
 
 BASELINE_FORMAT = 1
 BASELINE_FILE = "model_explain_baseline.json"
@@ -256,12 +258,15 @@ TOTAL_SENTENCE = "{period} 뒤 예상 변화율은 {percent}%입니다."
 REFERENCE_SENTENCE = "모델의 기준 예측은 {percent}%입니다."
 QUIET_SENTENCE = "개별 요인이 예상치를 바꾼 폭은 각각 0.3%p 미만입니다."
 PARTIAL_SENTENCE = "주요 요인만 보여 드려 합계가 다를 수 있습니다."
+SCHOOL_SENTENCE = ("이 단지 주변 학군은 서울 상위권입니다. 학군의 가치는 이미 현재 가격에 반영돼 있어, "
+                   "이 예측은 주로 {factor}{josa} 좌우합니다.")
 DIRECTIONS = {"up": "올렸습니다", "down": "낮췄습니다"}
 PERIODS = {12: "1년", 24: "2년"}          # Other horizons read "{n}개월".
 # Placeholders each table may use (test_explain checks every template against them).
 SENTENCE_FIELDS = {"REGIME_SENTENCES": {"district"}, "FACTOR_SENTENCES": {"points", "direction"},
                    "TOTAL_SENTENCE": {"period", "percent"}, "REFERENCE_SENTENCE": {"percent"},
-                   "QUIET_SENTENCE": set(), "PARTIAL_SENTENCE": set()}
+                   "QUIET_SENTENCE": set(), "PARTIAL_SENTENCE": set(),
+                   "SCHOOL_SENTENCE": {"factor", "josa"}}
 SHOWN_POINTS = 0.05             # A part that rounds to 0.0%p is not "left out".
 
 
@@ -269,10 +274,20 @@ def period(months):
     return PERIODS.get(int(months), f"{int(months)}개월")
 
 
-def sentences(horizon):
+def subject_josa(word):
+    """이 after a final consonant, 가 after a vowel; 이(가) when the last character is not Hangul."""
+    code = ord(word[-1]) - 0xAC00
+    if not 0 <= code < 11172:
+        return "이(가)"
+    return "이" if code % 28 else "가"
+
+
+def sentences(horizon, school_top=False):
     """Rule-based sentences of one horizon (plan §2-3, X3): the forecast, the model's baseline forecast, then the
     two or three largest parts of at least SENTENCE_MIN_POINTS, largest first, and a line saying the named parts
-    do not add up when a visible part was left out. Only the parts and the row's own regime are named."""
+    do not add up when a visible part was left out. Only the parts and the row's own regime are named.
+    ``school_top`` (school_reference.mid_top20) appends the reference line about a top-20% school area, naming the
+    part with the largest absolute contribution; it is left out when no part is large (quiet). Nothing else changes."""
     lines = [TOTAL_SENTENCE.format(period=period(horizon["months"]), percent=f"{horizon['return_percent']:+.1f}"),
              REFERENCE_SENTENCE.format(percent=f"{horizon['reference_percent']:+.1f}")]
     ranked = sorted(horizon["factors"], key=lambda f: -abs(f["percent_points"]))
@@ -285,6 +300,9 @@ def sentences(horizon):
         lines.append(QUIET_SENTENCE)
     if any(abs(f["percent_points"]) >= SHOWN_POINTS for f in ranked[len(large):]):
         lines.append(PARTIAL_SENTENCE)
+    if school_top and large:
+        name = {**LABELS, CORRECTION[0]: CORRECTION[1]}.get(large[0]["key"], large[0]["label"])
+        lines.append(SCHOOL_SENTENCE.format(factor=name, josa=subject_josa(name)))
     return lines
 
 
@@ -309,6 +327,8 @@ def school_reference(complex_id):
 def api_explanation(model, row, baseline):
     """The ``explanation`` field of /api/predict for one model-input row (plan X4)."""
     explained = explain_rows(model, [row], baseline)[0]
+    school = school_reference(row["complex_id"])
+    school_top = bool(school and school.get("mid_top20"))
     district = row["complex_id"].split(" ")[1] if len(row["complex_id"].split(" ")) > 1 else None
     horizons = [{
         "months": item["months"],
@@ -316,7 +336,7 @@ def api_explanation(model, row, baseline):
         "return_percent": item["return_percent"],
         "factors": [{"key": f["key"], "label": f["label"], "percent_points": f["percent_points"]}
                     for f in item["factors"]],
-        "sentences": sentences(item),
+        "sentences": sentences(item, school_top),
     } for item in explained["horizons"]]
     regime_name = explained["regime"]
     return {
@@ -326,6 +346,8 @@ def api_explanation(model, row, baseline):
         if regime_name in REGIME_SENTENCES and district else None,
         "horizons": horizons,
         "reference_help": REFERENCE_HELP,
-        "school_reference": school_reference(row["complex_id"]),
+        "school_reference": school,
+        "future_info": future_info(row["complex_id"]),
+        "nearby": nearby(row["complex_id"]),
         "note": NOTE,
     }

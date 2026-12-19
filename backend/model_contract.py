@@ -167,15 +167,22 @@ def eligibility_of(artifact_or_model):
             int(found.get("mid_min_count12", DEFAULT_MIN_COUNT12)))
 
 
-def served_mask(horizons, count12, *, min_count12, mid_min_count12):
+def served_mask(horizons, count12, *, min_count12, mid_min_count12, h3_min_count12=None):
     """(rows, horizons) booleans: whether a row gets a value for a horizon (contract §3-2). Short-group horizons
-    need count12 >= min_count12, mid-group ones count12 >= mid_min_count12. An unknown count12 (None, NaN)
-    is served, as inference.servable has always done."""
+    need count12 >= min_count12, mid-group ones count12 >= mid_min_count12; the 3-month horizon alone needs
+    count12 >= h3_min_count12 when it is given (W5d, 6구간). An unknown count12 (None, NaN) is served, as
+    inference.servable has always done."""
     count12 = np.asarray([np.nan if value is None else value for value in np.atleast_1d(count12)], dtype=float)
     unknown = ~np.isfinite(count12)
+    h3 = min_count12 if h3_min_count12 is None else h3_min_count12
     columns = []
     for months in horizons:
-        minimum = min_count12 if int(months) <= SHORT_GROUP_MAX else mid_min_count12
+        if int(months) == 3:
+            minimum = h3
+        elif int(months) <= SHORT_GROUP_MAX:
+            minimum = min_count12
+        else:
+            minimum = mid_min_count12
         columns.append(unknown | (count12 >= minimum))
     return np.column_stack(columns) if columns else np.ones((len(count12), 0), dtype=bool)
 

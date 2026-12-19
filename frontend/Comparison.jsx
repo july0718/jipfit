@@ -5,7 +5,11 @@ import { comparisonHighlights } from "./housingAnalysis.mjs";
 import { formatPp, pastError, readReportOnce } from "./performance.mjs";
 import { readTrades } from "./staticData";
 import { facilityFields, readApi, readForecast } from "./ComplexDetail";
-import { formatChange, formatWon, groupPyeongLabel, horizonLabel, targetMonth, tradePyeongLabel } from "./display.mjs";
+import { isPublicMonth, sanitizeForecast } from "./publicForecast.mjs";
+import {
+  ONE_YEAR_FORECAST_CAUTION, MEDIUM_CONFIDENCE_BADGE, formatChange, formatWon, groupPyeongLabel,
+  hasOneYearForecast, horizonLabel, isMediumConfidence, isOneYearHorizon, targetMonth, tradePyeongLabel
+} from "./display.mjs";
 
 function useComparedHome(item) {
   const [result, setResult] = useState(null);
@@ -18,7 +22,7 @@ function useComparedHome(item) {
     Promise.all([readTrades(item.complex_id, item.area_group, controller.signal), read("/api/complex"), readForecast(params, controller.signal)])
       .then(([rows, detail, forecast]) => {
         const trades = rows.filter(r => !r.is_cancelled);
-        if (!controller.signal.aborted) setResult({ item, attempt, detail, forecast, trades, count: trades.length, latest: trades[0] });
+        if (!controller.signal.aborted) setResult({ item, attempt, detail, forecast: sanitizeForecast(forecast), trades, count: trades.length, latest: trades[0] });
       }).catch(err => {
         if (!controller.signal.aborted) setResult({ item, attempt, error: err.message });
       });
@@ -28,7 +32,8 @@ function useComparedHome(item) {
     retry: () => setAttempt(n => n + 1) };
 }
 
-export default function Comparison({ items, months, setMonths, remove, close, save, busy, error, signedIn = false, saveLimit = 4 }) {
+export default function Comparison({ items, months: requested, setMonths, remove, close, save, busy, error, signedIn = false, saveLimit = 4 }) {
+  const months = isPublicMonth(requested) ? requested : 6;
   const dialog = useRef(null);
   const [onlyDifferent, setOnlyDifferent] = useState(false);
   const [name, setName] = useState("관심 후보 비교");
@@ -55,8 +60,7 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
     ...facilityFields.map(([label, show]) => [label, d => show(d.item.facilities)]),
     ["예측 기준 가격", d => d.forecast ? <>{formatWon(d.forecast.reference_price_manwon)}<small>{d.forecast.as_of} 기준</small></> : "산정값 없음"],
     [horizonLabel(months) + " 후 예상가격", (_, f) => f ? formatWon(f.price_manwon) : "예측 없음"],
-    ["예측 기준 대비 변화율", (_, f) => f ? formatChange(f.return_percent) +
-      (f.months >= 24 && f.cagr_percent != null ? ` (연평균 ${formatChange(f.cagr_percent)})` : "") : "—"],
+    ["예측 기준 대비 변화율", (_, f) => f ? formatChange(f.return_percent) : "—"],
     ["기준가 대비 예상 차액", (d, f) => f ? formatWon(f.price_manwon - d.forecast.reference_price_manwon) : "—"],
     ["이 면적군 유효 거래", d => d.count.toLocaleString("ko-KR") + "건"],
   ];
@@ -74,6 +78,8 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
     }
     return [...found].sort((a, b) => a - b);
   }, [columns, months]);
+  const hasComparedOneYear = isOneYearHorizon(months) &&
+    columns.some(c => hasOneYearForecast(c.data?.forecast?.forecasts));
   const highlights = comparisonHighlights(columns.map(column => column.data));
   const official = report?.backtest?.official;
   const historicalError = pastError(report, months);
@@ -102,10 +108,11 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
                   <dd>{prediction ? formatWon(prediction.price_manwon) : "이 기간의 예측 없음"}
                     {prediction && <small>예측 기준 대비 {formatChange(prediction.return_percent)}</small>}</dd></div></dl>
               <p className="outlook-data-note">이 면적군 유효 거래 {data.count.toLocaleString("ko-KR")}건
-                {data.forecast?.confidence_tier === "medium" && " · 최근 거래 적음, 참고용"}</p>
+                {isMediumConfidence(data.forecast) && " · " + MEDIUM_CONFIDENCE_BADGE}</p>
             </>}
           </article>;
         })}</div>
+        {hasComparedOneYear && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
         <p className="outlook-caption">최근 실거래가는 실제 거래 한 건, 예측 기준 가격은 전망을 계산하는 출발점이에요. 단지별 면적·거래 시점이 다를 수 있어요.</p>
       </section>
       <section className="outlook-evidence" aria-label="가격 전망의 검증 근거">
@@ -135,6 +142,7 @@ export default function Comparison({ items, months, setMonths, remove, close, sa
       )}</tr></thead><tbody>{shownFields.map(([label, value]) => <tr key={label}><th scope="row">{label}</th>
         {columns.map(({item,data}, i) => <td key={i}>{!item || data?.error ? "—" : !data ? "조회 중…" :
           value(data, data.forecast?.forecasts.find(f => f.months === months))}</td>)}</tr>)}</tbody></table></div>
+      {hasComparedOneYear && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       <ComparisonChart columns={columns}/>
       <small>면적과 거래 시점이 다를 수 있어요. 예상 차액은 예측 기준 가격 대비 변화이며 거래 비용은 포함하지 않습니다.</small>
       <form className="comparison-save" onSubmit={async e => {e.preventDefault(); if (await save(name.trim())) setSaved(true);}}>

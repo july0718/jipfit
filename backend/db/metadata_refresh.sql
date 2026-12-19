@@ -414,14 +414,56 @@ CREATE TABLE IF NOT EXISTS facility_school_anchors (
     latitude double precision NOT NULL, longitude double precision NOT NULL,
     PRIMARY KEY (name, level, address)
 );
+-- Living facilities shown near a complex (facilities.py). seq keeps the source order: equal distances
+-- keep the earlier row, as the former fixed nearby snapshot did.
+CREATE TABLE IF NOT EXISTS facility_marts (
+    seq integer PRIMARY KEY,
+    name text NOT NULL, kind text NOT NULL CHECK (kind IN ('대형마트', '백화점')),
+    address text NOT NULL,
+    latitude double precision NOT NULL, longitude double precision NOT NULL
+);
+CREATE TABLE IF NOT EXISTS facility_hospitals (
+    seq integer PRIMARY KEY,
+    name text NOT NULL, address text NOT NULL,
+    latitude double precision NOT NULL, longitude double precision NOT NULL
+);
+CREATE TABLE IF NOT EXISTS facility_parks (
+    seq integer PRIMARY KEY,
+    name text NOT NULL, area_m2 double precision NOT NULL,
+    latitude double precision NOT NULL, longitude double precision NOT NULL
+);
+-- Academy names are not stored; only the count within 1 km is shown.
+CREATE TABLE IF NOT EXISTS facility_academies (
+    seq integer PRIMARY KEY,
+    address text NOT NULL,
+    latitude double precision NOT NULL, longitude double precision NOT NULL
+);
+-- Naver geocoding cache by address; failures are retried by the next monthly refresh.
+CREATE TABLE IF NOT EXISTS facility_geocode (
+    address text PRIMARY KEY,
+    latitude double precision, longitude double precision,
+    status text NOT NULL,
+    checked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 -- State per source, shown as the data basis. refreshed_month ('YYYY-MM') stays NULL for the bundled seed.
 CREATE TABLE IF NOT EXISTS facility_sources (
-    source text PRIMARY KEY CHECK (source IN ('apartments', 'stations', 'schools')),
+    source text PRIMARY KEY CHECK (source IN ('apartments', 'stations', 'schools',
+                                              'marts', 'hospitals', 'parks', 'academies')),
     label text NOT NULL,
     row_count integer NOT NULL,
     refreshed_month text,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Expand the source CHECK on existing volumes (idempotent).
+DO $$
+BEGIN
+    IF to_regclass('facility_sources') IS NOT NULL THEN
+        ALTER TABLE facility_sources DROP CONSTRAINT IF EXISTS facility_sources_source_check;
+        ALTER TABLE facility_sources ADD CONSTRAINT facility_sources_source_check
+            CHECK (source IN ('apartments', 'stations', 'schools',
+                              'marts', 'hospitals', 'parks', 'academies'));
+    END IF;
+END $$;
 -- Derived per complex from the catalogs and complexes; rebuilt by facilities.sync_complex_facilities().
 CREATE TABLE IF NOT EXISTS complex_facilities (
     complex_id text PRIMARY KEY REFERENCES complexes(complex_id),
@@ -429,8 +471,10 @@ CREATE TABLE IF NOT EXISTS complex_facilities (
     parking double precision,       -- parking spaces per household; verified zero is 0, unknown is NULL
     station jsonb,                  -- [name, lines, metres, latitude, longitude] or NULL
     schools jsonb,                  -- [[name, level, metres, latitude, longitude], ...] or NULL
+    nearby jsonb,                   -- {mart, hospital, park, academy_count_1km} or NULL when unlocated
     computed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE complex_facilities ADD COLUMN IF NOT EXISTS nearby jsonb;
 -- Housing types whose supply area the building register supports; rebuilt by supply_areas.py sync.
 -- A trade's type is the row with its exclusive area (round(trades.area, 2)).
 CREATE TABLE IF NOT EXISTS complex_unit_types (

@@ -4,6 +4,7 @@ from math import expm1, isfinite
 from feature_registry import CORE_NAMES
 from inference import confidence_tier, forecast_log_offset, load_model, predict_growth, report_unserved, servable
 from model_contract import artifact_horizons
+from public_forecast import PUBLIC_HORIZONS
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
 
@@ -15,7 +16,7 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
                a.area_group, a.representative_area,
                (m.complex_id IS NOT NULL) AS predictable,
                CASE WHEN m.complex_id IS NOT NULL THEN COALESCE(m.confidence_tier, 'high') ELSE NULL END AS confidence_tier,
-               m.count12 AS input_count12,
+               m.count12 AS input_count12, m.month AS input_month,
                COALESCE(ls.existence = 'demolished', FALSE) AS demolition_confirmed
         FROM complexes c JOIN area_groups a USING (complex_id)
         LEFT JOIN complex_lifecycle_state ls USING (complex_id)
@@ -28,6 +29,10 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         if isinstance(row, dict):
             row["demolition_confirmed"] = bool(row.get("demolition_confirmed", False))
             count12 = row.pop("input_count12", None)
+            month = row.pop("input_month", None)
+            cutoff = getattr(model, "serving_cutoff", None)
+            if cutoff and (not month or month < cutoff):
+                row.update(predictable=False, confidence_tier=None)
             if row.get("confidence_tier") is not None:      # The same rule as the /api/predict response.
                 row["confidence_tier"] = confidence_tier({"count12": count12,
                                                           "confidence_tier": row["confidence_tier"]})
@@ -75,15 +80,17 @@ def load_home_rows(db, *, district=None, include_sort=True, model=None):
         active_model = model if model is not None else load_model()
         horizons = artifact_horizons(active_model)
         # A row without a required value has no forecast; the other area groups and complexes are served.
-        served = servable(active_model, inputs)
-        report_unserved("home list", active_model, inputs, served)
+        cutoff = getattr(active_model, "serving_cutoff", None)
+        candidates = [row for row in inputs if not cutoff or (row.get("month") or "") >= cutoff]
+        served = servable(active_model, candidates)
+        report_unserved("home list", active_model, candidates, served)
         unserved = ({(row["complex_id"], row["area_group"]) for row in inputs}
                     - {(row["complex_id"], row["area_group"]) for row in served})
         for row, rates in zip(served, predict_growth(active_model, served) if served else [], strict=True):
             returns[row["complex_id"], row["area_group"]] = {
                 horizon: 100 * expm1(forecast_log_offset(row, horizon) + float(rate))
                 for horizon, rate in zip(horizons, rates, strict=True)
-                if isfinite(float(rate))
+                if horizon in PUBLIC_HORIZONS and isfinite(float(rate))
             }
     # sort_returns keeps its old meaning for existing clients: the smallest area group that has inputs.
     sort_returns = {}

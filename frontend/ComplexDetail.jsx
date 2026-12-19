@@ -1,21 +1,34 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 import { ForecastTimeline } from "./PriceCharts";
+import { HoldingConditions, OutlookTabs } from "./LongTerm";
+import { Rentals } from "./Rentals";
+import { sanitizeForecast } from "./publicForecast.mjs";
 import { readTrades } from "./staticData";
 import { tradeSummary } from "./tradeSummary.mjs";
+import { TRADE_PAGE_SIZE, tradePage, tradePageCount } from "./tradePaging.mjs";
+import { NearbyInfo } from "./NearbyInfo";
+import { FutureInfo } from "./FutureInfo";
 import { formatPp, pastError } from "./performance.mjs";
 import { SCHOOL_LEVELS as schoolLevels, schoolAt } from "./housingAnalysis.mjs";
 import {
+  ONE_YEAR_FORECAST_CAUTION,
+  MEDIUM_CONFIDENCE_BADGE,
+  MEDIUM_CONFIDENCE_NOTE,
   formatArea,
   formatChange,
   formatEok,
   formatWon,
   changeClass,
+  forecastPeriodLabel,
   groupPyeongLabel,
+  hasOneYearForecast,
   horizonExplanation,
   schoolReferenceRows,
   horizonGroups,
   horizonLabel,
+  isMediumConfidence,
+  isOneYearHorizon,
   markerPyeongLabel,
   perPyeong,
   pyeongBasis,
@@ -38,7 +51,7 @@ export async function readApi(url, signal) {
 
 export async function readForecast(params, signal) {
   try {
-    return await readApi("/api/predict?" + params, signal);
+    return sanitizeForecast(await readApi("/api/predict?" + params, signal));
   } catch (error) {
     if (error.status === 404 && error.message === "선택한 단지와 면적군의 모델 입력이 없습니다.") return null;
     throw error;
@@ -72,7 +85,6 @@ const TRADE_RANGES = [
   { years: 5, label: "최근 5년" },
   { years: 0, label: "전체" }
 ];
-const PAGE_SIZE = 20;
 
 function useComplexInfo(complexId) {
   const [detail, setDetail] = useState(null);
@@ -89,18 +101,20 @@ function useComplexInfo(complexId) {
   return { detail, error };
 }
 
-function useForecast(complexId, areaGroup) {
+export function useForecast(complexId, areaGroup) {
   const [state, setState] = useState({ data: undefined, error: "" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    if (!complexId) return;
     setState({ data: undefined, error: "" });
     readForecast(new URLSearchParams({ complex_id: complexId, area_group: areaGroup }), controller.signal)
-      .then(data => { if (!controller.signal.aborted) setState({ data, error: "" }); })
-      .catch(err => { if (!controller.signal.aborted) setState({ data: undefined, error: err.message }); });
+      .then(data => { if (!controller.signal.aborted) setState({ complexId, areaGroup, data, error: "" }); })
+      .catch(err => { if (!controller.signal.aborted) setState({ complexId, areaGroup, data: undefined, error: err.message }); });
     return () => controller.abort();
   }, [complexId, areaGroup, attempt]);
-  return { ...state, retry: () => setAttempt(n => n + 1) };
+  const current = state.complexId === complexId && state.areaGroup === areaGroup ? state : {};
+  return { ...current, retry: () => setAttempt(n => n + 1) };
 }
 
 function useTrades(complexId, areaGroup) {
@@ -144,10 +158,13 @@ function ForecastExplanation({ explanation, months }) {
   </details>;
 }
 
+const SCHOOL_ANALYSIS_NOTE = "같은 구 안에서 학군 상위 단지는 가격이 27~37% 높았지만, 이후 1년 상승률 차이는 해마다 달랐습니다(2019~2024 분석).";
+
 function SchoolReference({ info }) {
   const rows = schoolReferenceRows(info);
   if (!rows) return null;
-  return <details className="forecast-explanation forecast-reasons school-reference">
+  return <>
+  <details className="forecast-explanation forecast-reasons school-reference">
     <summary>학군 참고 정보</summary>
     <p>예측에 쓰지 않은 참고 정보입니다. 재수 비율은 공시 '기타' 기준 추정치로, 실제 재수율과 다를 수 있습니다.</p>
     <strong>같은 구의 가까운 중학교 · 특목고·자사고 진학률</strong>
@@ -158,10 +175,13 @@ function SchoolReference({ info }) {
     <dl>{rows.group.map(({ label, rate, rank }) =>
       <div key={label}><dt>{label}</dt><dd>{rate} · {rank}위</dd></div>)}</dl>
     <small>{info.source}</small>
-  </details>;
+  </details>
+  <small className="school-reference-note">{SCHOOL_ANALYSIS_NOTE}</small>
+  </>;
 }
 
-function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
+export function ForecastCard({ home, data: raw, error, retry, lastSyncAt, report, onOpenPerformance, months, setMonths }) {
+  const data = useMemo(() => sanitizeForecast(raw), [raw]);
   const [groupKey, setGroupKey] = useState("all");
   useEffect(() => { setGroupKey("all"); }, [data]);
 
@@ -197,8 +217,10 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
     </p> : error ? <p role="alert">
       예측 요청 실패 · {error} <button type="button" onClick={retry}>다시 예측</button>
     </p> : !data ? <p className="forecast-loading">예측값을 계산하고 있습니다.</p> : <>
-      {data.confidence_tier === "medium" &&
-        <p className="confidence-badge" role="note">최근 거래 적음 · 참고용</p>}
+      {isMediumConfidence(data) && <>
+        <p className="confidence-badge" role="note">{MEDIUM_CONFIDENCE_BADGE}</p>
+        <p className="confidence-note" role="note">{MEDIUM_CONFIDENCE_NOTE}</p>
+      </>}
       <div className="reference">
         <span>예측 기준 가격 · {data.as_of} 기준</span>
         <strong>{formatWon(data.reference_price_manwon)}</strong>
@@ -206,14 +228,17 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
       </div>
       <div className="forecast-periods" aria-label="미래 전망 기간">{data.forecasts.map(f =>
         <button type="button" key={f.months} aria-pressed={months === f.months}
-          onClick={() => setMonths(f.months)}>{horizonLabel(f.months)} 후</button>)}</div>
+          onClick={() => setMonths(f.months)}>{forecastPeriodLabel(f)}</button>)}</div>
       {selectedForecast && <div className="forecast-summary" aria-live="polite">
         <span>{horizonLabel(months)} 후 예상 가격 · {targetMonth(data.as_of, months)}</span>
         <strong>{formatWon(selectedForecast.price_manwon)}</strong>
         <small>예측 기준 대비 {formatChange(selectedForecast.return_percent)} · {formatWon(selectedForecast.price_manwon - data.reference_price_manwon)}</small>
+        {isOneYearHorizon(selectedForecast.months) &&
+          <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       </div>}
       {selectedForecast && <ForecastExplanation explanation={data.explanation} months={months}/>}
       <SchoolReference info={data.explanation?.school_reference}/>
+      <FutureInfo info={data.explanation?.future_info}/>
       <details className="forecast-explanation"><summary>최근 실거래가와 예측 기준 가격은 왜 다른가요?</summary>
         <p>최근 실거래가는 실제로 체결된 한 건의 거래 가격이에요. 예측 기준 가격은 여러 거래와 시장 변화를 반영해 예측을 시작하는 가격이라 최근 한 건과 다를 수 있어요.</p>
       </details>
@@ -244,15 +269,18 @@ function ForecastCard({ home, data, error, retry, lastSyncAt, report, onOpenPerf
             <td>{formatWon(f.price_manwon)}</td>
             <td className={changeClass(f.return_percent)}>
               <span>{formatChange(f.return_percent)}</span>
-              {f.months >= 24 && f.cagr_percent != null &&
-                <small>연평균 {formatChange(f.cagr_percent)}</small>}
             </td>
             {hasInterval && <td>{f.low_price_manwon != null && f.high_price_manwon != null
-              ? formatEok(f.low_price_manwon) + "~" + formatEok(f.high_price_manwon) : "—"}</td>}
+              ? formatEok(f.low_price_manwon) + "~" + formatEok(f.high_price_manwon) : "자료 부족"}</td>}
           </tr>)}</tbody>
         </table>
       </div>
+      {hasOneYearForecast(rows) &&
+        <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
       </details>
+      <p className="past-error-line">80%는 모델이 설정한 명목 범위입니다. 실제 포함률은 검증 결과에서 확인하세요.
+        {data.forecasts.some(f => f.low_price_manwon == null || f.high_price_manwon == null) &&
+          " 유효한 상한과 하한이 모두 확인되지 않은 기간은 범위를 표시하지 않습니다."}</p>
       {pastErrorText && <p className="past-error-line">{pastErrorText}</p>}
       {!pastErrorText && <p className="past-error-line">검증 결과 준비 중 · 결과가 연결되면 실제 가격과의 차이를 함께 보여드려요.</p>}
       <div className="forecast-caveat">
@@ -298,13 +326,19 @@ function TradeSummary({ rows }) {
   </>;
 }
 
-export default function ComplexDetail({
+export default function ComplexDetail(props) {
+  const { complex_id, area_group } = props.home;
+  return <DetailContent key={JSON.stringify([complex_id, area_group])} {...props}/>;
+}
+
+function DetailContent({
   complex,
   home,
   onChangeGroup,
   onBack,
   comparedGroup,
   onToggleCompare,
+  forecastState,
   showFacilities,
   setShowFacilities,
   report,
@@ -316,7 +350,10 @@ export default function ComplexDetail({
   noteSlot
 }) {
   const { detail } = useComplexInfo(complex.complex_id);
-  const { data: forecast, error: forecastError, retry: retryForecast } = useForecast(home.complex_id, home.area_group);
+  const { data, error: forecastError, retry: retryForecast } = forecastState;
+  const forecast = useMemo(() => sanitizeForecast(data), [data]);
+  const [longTerm, setLongTerm] = useState(false);
+  const explanation = forecast?.explanation;
   const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
 
   const [years, setYears] = useState(3);
@@ -389,19 +426,38 @@ export default function ComplexDetail({
       {partialNotice && <p className="partial-notice">일부 주택형 공급면적 미확인</p>}
     </div>
 
-    <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
-      lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
-      months={forecastMonths} setMonths={setForecastMonths}/>
+    <OutlookTabs longTerm={longTerm} onChange={setLongTerm}>
+      <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
+        lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
+        months={forecastMonths} setMonths={setForecastMonths}/>
+    </OutlookTabs>
 
     {trades && <TradeSummary rows={trades}/>}
 
-    <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
+    <details className="detail-facilities" open>
+      <summary>주변 시설 · 단지 규모</summary>
+      <FacilityList fields={scaleFields} facilities={complex.facilities}/>
+      <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
+      <FacilityList fields={distanceFields} facilities={complex.facilities}/>
+      <NearbyInfo info={explanation?.nearby}/>
+      {(complex.facilities || explanation?.nearby || explanation?.future_info?.stations?.length > 0) && <label className="facility-toggle">
+        <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
+        지도에 역·학교·생활시설·개통 예정 역 표시
+      </label>}
+      <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
+        {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
+    </details>
+
+    {!longTerm && <><h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p></>}
     <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
       {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
         aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
     </div>
 
-    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>
+    {!longTerm && <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>}
+
+    <HoldingConditions complex={complex}/>
+    <Rentals complexId={home.complex_id} areaGroup={home.area_group}/>
 
     <section className="trade-history" aria-label="실거래 이력">
       <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>
@@ -418,9 +474,9 @@ export default function ComplexDetail({
                 <th>거래금액</th>
                 <th>{basis === "supply" ? "공급평당가" : "전용평당가"}</th>
               </tr></thead>
-              <tbody>{visibleRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row, index) => {
+              <tbody>{tradePage(visibleRows, page).map((row, index) => {
                 const unitPrice = perPyeong(row, basis);
-                return <tr key={page * PAGE_SIZE + index} className={row.is_cancelled ? "cancelled-trade" : undefined}>
+                return <tr key={page * TRADE_PAGE_SIZE + index} className={row.is_cancelled ? "cancelled-trade" : undefined}>
                   <td>{row.contract_date}{row.is_cancelled && <strong> · 해제</strong>}</td>
                   <td>{tradePyeongLabel(row)}</td>
                   <td>{row.floor ?? "미상"}</td>
@@ -430,27 +486,14 @@ export default function ComplexDetail({
               })}</tbody>
             </table>
           </div>
-          {visibleRows.length > PAGE_SIZE && <div className="trade-pager">
+          {visibleRows.length > TRADE_PAGE_SIZE && <div className="trade-pager">
             <button type="button" disabled={page === 0} onClick={() => setPage(n => n - 1)}>앞 페이지</button>
-            <span>{page + 1} / {Math.ceil(visibleRows.length / PAGE_SIZE)}</span>
-            <button type="button" disabled={(page + 1) * PAGE_SIZE >= visibleRows.length}
+            <span>{page + 1} / {tradePageCount(visibleRows)}</span>
+            <button type="button" disabled={page + 1 >= tradePageCount(visibleRows)}
               onClick={() => setPage(n => n + 1)}>이전 거래</button>
           </div>}
         </>}
     </section>
-
-    <details className="detail-facilities">
-      <summary>주변 시설 · 단지 규모</summary>
-      <FacilityList fields={scaleFields} facilities={complex.facilities}/>
-      <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
-      <FacilityList fields={distanceFields} facilities={complex.facilities}/>
-      {complex.facilities && <label className="facility-toggle">
-        <input type="checkbox" checked={showFacilities} onChange={e => setShowFacilities(e.target.checked)}/>
-        지도에 역·학교 표시
-      </label>}
-      <small>거리 기준은 수록된 시설까지의 직선거리입니다. 학교 배정은 별도 확인이 필요합니다.
-        {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
-    </details>
 
     <p className="detail-footnote">가까운 전용면적의 거래를 묶어 예측합니다.</p>
   </section>;

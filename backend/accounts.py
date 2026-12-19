@@ -5,6 +5,7 @@ import secrets
 import threading
 
 import psycopg
+from public_forecast import PUBLIC_HORIZONS
 
 COOKIE = "jipfit_session"
 LIFETIME = 7 * 24 * 3600
@@ -230,21 +231,21 @@ def profile(db, user):
     """, (user["id"],)).fetchall()
     comparisons = db.execute("""
         SELECT left_id,left_area,right_id,right_area,months,note FROM saved_comparisons
-        WHERE user_id=%s ORDER BY left_id,right_id,left_area,right_area,months
+        WHERE user_id=%s AND months IN (3,6,12) ORDER BY left_id,right_id,left_area,right_area,months
     """, (user["id"],)).fetchall()
     notes = db.execute("SELECT complex_id,note FROM complex_notes WHERE user_id=%s ORDER BY complex_id",
                        (user["id"],)).fetchall()
     preference = db.execute("SELECT preferences FROM user_preferences WHERE user_id=%s", (user["id"],)).fetchone()
-    lists = db.execute("SELECT id,name,items,months FROM saved_comparison_lists WHERE user_id=%s ORDER BY id DESC",
+    lists = db.execute("SELECT id,name,items,months FROM saved_comparison_lists WHERE user_id=%s AND months IN (3,6,12) ORDER BY id DESC",
                        (user["id"],)).fetchall()
     return {
         "username": user["username"],
         "email": user.get("email"),
         "favorites": rows,
-        "comparisons": comparisons,
+        "comparisons": [row for row in comparisons if row["months"] in PUBLIC_HORIZONS],
         "notes": notes,
         "preferences": preference["preferences"] if preference else {},
-        "comparison_lists": lists,
+        "comparison_lists": [row for row in lists if row["months"] in PUBLIC_HORIZONS],
     }
 
 

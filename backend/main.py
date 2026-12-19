@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi import FastAPI, HTTPException, Query
 import accounts
 from account_api import router
+from rental_api import router as rental_router
 from database import connect
 from districts import DISTRICTS
 from district_summary import district_summaries
@@ -19,7 +20,8 @@ from facilities import SOURCES as FACILITY_SOURCES
 from complex_list import load_home_rows
 import molit
 from inference import (explanation, forecast, indexed_reference_enabled, load_explain_baseline, load_model,
-                       model_fingerprint, unservable)
+                       model_fingerprint, unservable, approved_bytes, ModelApprovalError)
+from public_forecast import public_prediction, public_rows
 from performance_report import load_performance
 from unit_types import group_pyeongs, pyeong, supply_statuses
 
@@ -43,6 +45,12 @@ async def lifespan(app):
 
 app = FastAPI(title="집핏 예측 API", lifespan=lifespan)
 app.include_router(router)
+app.include_router(rental_router)
+
+
+@app.exception_handler(ModelApprovalError)
+async def model_unavailable(request, exc):
+    return JSONResponse({"detail": "예측 모델 승인 정보를 확인할 수 없습니다. 담당자 확인이 필요합니다."}, status_code=503)
 
 
 @app.exception_handler(RequestValidationError)
@@ -121,15 +129,17 @@ def list_complexes(include_sort: bool = False, district: str | None = None):
         raise HTTPException(422, "자치구를 지정해 주세요.")
     if district not in DISTRICTS.values():
         raise HTTPException(422, "지원하지 않는 자치구입니다.")
+    if include_sort:
+        approved_bytes()
     if LIST_CACHE_SECONDS <= 0:
-        return _load_rows(district, include_sort)
+        return public_rows(_load_rows(district, include_sort))
     key = (district, include_sort)
     with _list_lock(key):
         rows = _fresh_rows(key)
         if rows is None:
             rows = _load_rows(district, include_sort)
             _list_cache[key] = (time.monotonic(), rows)
-        return rows
+        return public_rows(rows)
 
 
 @app.get("/api/facilities")
@@ -206,7 +216,8 @@ def list_trades(complex_id: str = Query(min_length=1), area_group: int = Query(g
 @app.get("/api/predict")
 def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0),
             as_of: str | None = Query(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
-    if as_of is not None and as_of < model_fingerprint()["cutoff"]:
+    fingerprint = model_fingerprint()
+    if as_of is not None and as_of < fingerprint["cutoff"]:
         raise HTTPException(404, "이 달은 현재 예측 모델의 학습 기간 안이라 과거 예측을 다시 계산하지 않습니다.")
     with connect() as db:
         row = db.execute("""
@@ -218,11 +229,13 @@ def predict(complex_id: str = Query(min_length=1), area_group: int = Query(gt=0)
         """, (complex_id, area_group, as_of)).fetchone()
     if row is None:
         raise HTTPException(404, "선택한 단지와 면적군의 모델 입력이 없습니다.")
+    if not row.get("month") or row["month"] < fingerprint["cutoff"]:
+        raise HTTPException(404, "이 달은 현재 예측 모델의 학습 기간 안이라 과거 예측을 다시 계산하지 않습니다.")
     if unservable(app.state.model, row):
         raise HTTPException(404, "이 면적군은 이번 달 예측 입력이 부족합니다.")
     result = forecast(app.state.model, row)
     result["calculated_at"] = datetime.now(timezone.utc)
-    result["model_version"] = model_fingerprint()["model_version"]
+    result["model_version"] = fingerprint["model_version"]
     # Why the forecast moves (plan NEW-모델-설명기능 X4); null when the model has no baseline file.
     result["explanation"] = explanation(app.state.model, row, getattr(app.state, "explain_baseline", None))
-    return result
+    return public_prediction(result)

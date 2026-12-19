@@ -1,5 +1,7 @@
 # 월간 멸실·재건축 판정 자동화(E2E) 설계서
 
+> **역사적 기록 (2026-12-18 확인):** 이 문서는 작성 당시의 `compose.pages.yaml`·Quick Tunnel 기준 설계입니다. 현행 운영은 `compose.named-tunnel.yaml`의 Named Tunnel과 고정 `https://api.jipfit.dev`를 쓰며, 아래 옛 Compose 명령·배포 전제를 현재 절차로 사용하지 않습니다. 현행 절차는 [운영 총괄 매뉴얼](../../operations/operations-overview.md#공개-연결-유지)을 따릅니다.
+
 작성일: 2026-11-28
 대상 저장소: 집핏 `전전심설/jipfit-prototype/jipfit`(팀 저장소, `backend` 브랜치)
 이전 문서: 검증기 저장소 `jipfit_lifecycle`의 `PLAN_MONTHLY.md`(판정 규칙), `DESIGN.md`(B 트랙 구조)
