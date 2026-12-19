@@ -1,6 +1,7 @@
 """Read-only integration checks, run inside the API container on the server PC."""
 import argparse
 import json
+import re
 from datetime import datetime
 from math import isclose
 from urllib.error import HTTPError, URLError
@@ -34,7 +35,19 @@ def verify(base, district=GWANGJIN):
             raise ValueError(f"{path} connection failed: {exc.reason}") from None
 
     failures = []
-    for path in ("/", "/app.js", "/config.js", "/style.css", "/api/account", "/api/performance"):
+    assets = ["/config.js"]
+    try:
+        page = fetch("/", raw=True)
+        require(b'id="root"' in page, "React page missing")
+        app = re.search(rb"""<script\b[^>]*\ssrc=["'](/app(?:\.[0-9a-f]{16})?\.js)["']""", page)
+        style = re.search(rb"""<link\b[^>]*\shref=["'](/style(?:\.[0-9a-f]{16})?\.css)["']""", page)
+        require(app and style, "Missing asset references")
+        assets.extend((app[1].decode(), style[1].decode()))
+        print("PASS /", flush=True)
+    except (ValueError, OSError) as exc:
+        failures.append("/")
+        print("FAIL /", exc, flush=True)
+    for path in (*assets, "/api/account", "/api/performance"):
         try:
             if path == "/api/account":
                 require(fetch(path)["username"] is None, "Expected guest account")
@@ -43,10 +56,7 @@ def verify(base, district=GWANGJIN):
                 require({"backtest", "live", "current_model"} <= set(body), "Performance report keys missing")
             else:
                 content = fetch(path, raw=True)
-                if path == "/":
-                    require(b'id="root"' in content, "React page missing")
-                else:
-                    require(content.strip() and not content.lstrip().startswith(b"<"), "Missing asset")
+                require(content.strip() and not content.lstrip().startswith(b"<"), "Missing asset")
             print("PASS", path, flush=True)
         except (ValueError, KeyError, OSError) as exc:
             failures.append(path)

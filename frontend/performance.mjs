@@ -1,5 +1,3 @@
-import { validRangeValidation } from "./publicForecast.mjs";
-
 // Pure calculations of the "예측 성능" dialog: formatting, table rows, sorting and chart coordinates.
 export const HORIZONS = Object.freeze([3, 6, 12]);
 export const DEFAULT_SORT = {key: "mae_pp", ascending: true};
@@ -13,33 +11,12 @@ export const PERFORMANCE_SUMMARY_NOTE =
 export const activeHorizons = () => HORIZONS;
 const publicRows = rows => Array.isArray(rows) ? rows.filter(row => HORIZONS.includes(row?.horizon)) : [];
 
-function rangeReport(row) {
-  const unavailable = {months: 24, status: "unavailable"};
-  if (row?.status !== "available" || !validRangeValidation(row) ||
-      !Array.isArray(row.folds) || row.folds.length < 2) return unavailable;
-  const folds = [], seen = new Set();
-  let total = 0, covered = 0;
-  for (const item of row.folds) {
-    const {fold, n, coverage_pct: pct} = item ?? {};
-    if (typeof fold !== "string" || !/^F\d{4}$/.test(fold) || seen.has(fold) ||
-        !validN(n) || !Number.isFinite(pct) || pct < 70 || pct > 90) return unavailable;
-    seen.add(fold);
-    folds.push({fold, n, coverage_pct: pct});
-    total += n;
-    covered += pct * n;
-  }
-  if (total !== row.validation_n || Math.abs(covered / total - row.validation_coverage_pct) > 1e-6) return unavailable;
-  return {months: 24, status: "available", nominal_coverage_pct: 80, validation_n: total,
-    validation_coverage_pct: row.validation_coverage_pct, folds};
-}
-
 // Filter before caching, including fields that can affect chart axes and live status.
 export function publicReport(report) {
   const {official, trend} = report?.backtest ?? {};
   const live = report?.live ?? {};
   return {
     current_model: report?.current_model ?? {},
-    range_24: rangeReport(report?.range_24),
     backtest: {
       official: official && {...official, by_horizon: publicRows(official.by_horizon),
         by_district: publicRows(official.by_district)},

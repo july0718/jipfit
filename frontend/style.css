@@ -752,3 +752,16 @@ thead th { color:var(--muted); font-size:12px; }
   .jp-personal form { gap:10px }
   .jp-personal label:has([name=complex_id]), .jp-personal form:has([name=complex_id]) label:first-child { grid-column:1/-1 }
 }
+
+.market-outlook { margin-top:14px; padding:16px; border:1px solid #c9dbd0; border-radius:12px; background:#f5faf6; font-size:12px; font-variant-numeric:tabular-nums; word-break:keep-all; }
+.market-outlook h3, .market-outlook p { margin:0; }
+.market-outlook p { margin-top:4px; }
+.market-period, .market-stats, .market-bounds { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; }
+.market-period { margin:14px 0 10px; color:var(--muted); }
+.market-period strong { color:var(--accent); }
+.market-stats { border-top:1px solid var(--line); padding-top:10px; }
+.market-stats b { display:block; font-size:20px; }
+.market-stats span:first-child b { color:var(--accent); }
+.market-range { position:relative; height:8px; margin:12px 6px 8px; border-radius:6px; background:linear-gradient(90deg,#b9dccc,#58ac89); }
+.market-range i { position:absolute; top:50%; transform:translate(-50%,-50%); width:15px; height:15px; background:var(--accent); border:2px solid white; border-radius:50%; box-shadow:0 0 0 1px var(--accent); }
+.market-outlook small { display:block; margin-top:10px; font-size:11px; }

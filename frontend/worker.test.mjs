@@ -2,6 +2,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./_worker.js";
 
+test("market outlook forwards only public GET requests without account cookies", async t => {
+  const snapshot = {month:"2024-09", target_month:"2026-09", historical:true};
+  const upstream = t.mock.method(globalThis, "fetch", async () => Response.json(snapshot));
+  const env = {API_ORIGIN:"https://api.invalid"};
+  const path = "/api/market/outlook-24m";
+  const url = "https://site.invalid" + path;
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]) {
+    assert.equal((await worker.fetch(new Request(url, {method}), env)).status, 405);
+  }
+  const response = await worker.fetch(new Request(url, {headers:{Cookie:"jipfit_session=test"}}), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), snapshot);
+  assert.equal(upstream.mock.callCount(), 1);
+  const [target, options] = upstream.mock.calls[0].arguments;
+  assert.equal(target.href, env.API_ORIGIN + path);
+  assert.equal(options.method, "GET");
+  assert.equal(options.headers.has("Cookie"), false);
+});
+
 test("internal and unknown rental paths never reach assets or the API", async () => {
   for (const path of ["/internal/jeonse/raw", "/internal/jeonse/publish", "/internal/jeonse/range",
     "/api/jeonse/range", "/api/personal/admin", "/api/rentals/activity/other"]) {

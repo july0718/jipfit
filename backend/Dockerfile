@@ -15,7 +15,7 @@ COPY db/rental_trades.sql db/zz_rental_activity.sql db/jeonse_shadow.sql db/
 COPY jeonse/ jeonse/
 RUN python -B -m jeonse.verify
 COPY lifecycle_check/*.py lifecycle_check/
-COPY data/school_reference.json data/future_info.json data/
+COPY data/school_reference.json data/future_info.json data/market_outlook_24m.json data/
 COPY facilities_seed/ facilities_seed/
 COPY db/user_accounts.sql db/trade_status.sql db/regions.sql db/metadata_refresh.sql db/trade_revisions.sql db/forecast_performance.sql db/long_horizon.sql db/
 COPY accounts.py account_api.py account_mail.py database.py complex_list.py unit_types.py supply_areas.py main.py inference.py seoul_reference.py joint_model.py joint_model.joblib export_public_json.py check_public_json.py benchmark_web.py refresh_metadata.py ./

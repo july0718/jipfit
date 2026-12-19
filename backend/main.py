@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import json
 import os
 import threading
 import time
@@ -74,6 +75,16 @@ def health():
     with connect() as db:
         db.execute("SELECT 1")
     return {"status": "ok"}
+
+
+@app.get("/api/market/outlook-24m")
+def market_outlook_24m():
+    # 2024-09 기준으로 봉인한 서울 공통 전망(t+24). 이후 실거래나 단지별 입력은 사용하지 않는다.
+    path = Path(__file__).parent / "data/market_outlook_24m.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    return {key: snapshot[key] for key in (
+        "month", "target_month", "model", "q10", "q50", "q90", "p", "note", "historical"
+    )}
 
 
 @app.get("/api/performance")
