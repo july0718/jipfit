@@ -5,6 +5,7 @@ import {
   ONE_YEAR_FORECAST_CAUTION, changeTone, formatChange, formatEok, horizonLabel,
   isOneYearHorizon, markerGroup, markerPyeongLabel, pickReturn
 } from "./display.mjs";
+import { pinAriaLabel, pinForecastLabel, pinPyeongLine, pinZIndex } from "./mapHighlights.mjs";
 
 // Gwangjin, until the district bounds arrive.
 const START = {center: [37.5495, 127.086], zoom: 14};
@@ -54,37 +55,46 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     const title = count != null
       ? `${pin.district.name} · ${count.toLocaleString("ko-KR")}개 단지 확대`
       : pin.district.name + " 확대";
-    return {className: "district-pin" + (count != null ? " with-count" : ""), lines, title,
+    return {className: "district-pin" + (count != null ? " with-count" : ""), lines, title, ariaLabel: title,
       anchor: count != null ? [52, 22] : [38, 17]};
   }
-  const state = (pin.complex_id === selectedId ? " selected" : "") +
+  const selected = pin.complex_id === selectedId;
+  const state = (selected ? " selected" : "") +
     (pin.complex_id === hoveredId || pin.ids?.includes(hoveredId) ? " hovered" : "");
   if (pin.count) return {className: "cluster-pin" + state, lines: [["b", pin.count + "개 단지"]],
-    title: pin.count + "개 단지 확대", anchor: [40, 16]};
+    title: pin.count + "개 단지 확대", ariaLabel: pin.count + "개 단지 확대", anchor: [40, 16]};
   if (pin.highlight) {
     const group = pin.group;
-    const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
+    const price = formatEok(group?.marker_price_manwon), pyeong = markerPyeongLabel(group);
+    const lines = [["span", pin.name], ["b", price], ["small", pinPyeongLine(group)]];
     if (pin.highlight.favorite) lines.push(["em", "♥", "pin-mark favorite"]);
     if (pin.highlight.number != null) lines.push(["em", String(pin.highlight.number), "pin-mark compare"]);
     const className = "price-pin highlight" + (pin.highlight.favorite ? " favorite" : "") +
       (pin.highlight.number != null ? " compared" : "") + state;
-    const title = [pin.name, formatEok(group?.marker_price_manwon), markerPyeongLabel(group),
+    const title = [pin.name, price, pyeong,
       ...(pin.highlight.favorite ? ["관심 단지"] : []),
       ...(pin.highlight.number != null ? ["비교 " + pin.highlight.number] : [])].join(" · ");
-    return withJeonseBadge({className, lines, title, anchor: [58, 66], highlight: true}, pin.jeonse);
+    const ariaLabel = pinAriaLabel({name: pin.name, group, selected,
+      favorite: pin.highlight.favorite, number: pin.highlight.number});
+    return withJeonseBadge({className, lines, title, ariaLabel, anchor: [58, 66], highlight: true}, pin.jeonse);
   }
   const group = markerGroup(pin.groups);
-  const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
+  const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", pinPyeongLine(group)]];
   const shownReturn = pickReturn(group?.returns, horizon);
   const change = showBadges && shownReturn ? shownReturn.value : null;
+  let forecastText = null;
   if (change != null) {
     const tone = changeTone(change) || "flat";
     const arrow = tone === "up" ? "▲ " : tone === "down" ? "▼ " : "";
+    // The visible badge keeps its wording; the accessible name spells the forecast out.
+    forecastText = pinForecastLabel(shownReturn.months, change);
     lines.push(["em", `${horizonLabel(shownReturn.months)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
   }
   const caution = change != null && isOneYearHorizon(shownReturn.months) ? ONE_YEAR_FORECAST_CAUTION : null;
+  const ariaLabel = pinAriaLabel({name: pin.name, group, forecast: forecastText, selected});
   return withJeonseBadge({className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
-    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]}, pin.jeonse);
+    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), ariaLabel,
+    anchor: [58, change != null ? 84 : 66]}, pin.jeonse);
 }
 
 function withJeonseBadge(description, jeonse) {
@@ -94,6 +104,7 @@ function withJeonseBadge(description, jeonse) {
   const explanation = label + (zero_active_notice ? " " + zero_active_message : "");
   return {...description, className: description.className + " has-jeonse",
     title: description.title + "\n" + explanation, anchor: [74, description.anchor[1] + 20],
+    ariaLabel: description.ariaLabel ? description.ariaLabel + ", " + explanation : description.ariaLabel,
     lines: [...description.lines, ["em", label, "jeonse-badge", {
       "data-jeonse-area": exclusive_m2, "data-jeonse-grade": grade, role: "img", "aria-label": explanation
     }]]};
@@ -106,8 +117,13 @@ function element(tag, className, text) {
   return node;
 }
 
-function markerContent({className, lines}) {
+function markerContent({className, lines, ariaLabel}) {
   const card = element("div", className);
+  // The Naver marker has no native button; this name is what assistive tech reads for the same pin.
+  if (ariaLabel) {
+    card.setAttribute("aria-label", ariaLabel);
+    card.setAttribute("role", "button");
+  }
   for (const [tag, text, cls, attributes] of lines) {
     const line = element(tag, cls || "", text);
     if (attributes) for (const [name, value] of Object.entries(attributes)) line.setAttribute(name, value);
@@ -235,7 +251,9 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
         const id = pin.complex_id;
         const description = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         const content = markerContent(description);
-        const signature = JSON.stringify([pin.latitude, pin.longitude, content, description.title]);
+        // One stacking order for both maps: hovered > selected > favorite/compare > ordinary.
+        const zIndex = pinZIndex(pin, selectedId, hoveredId);
+        const signature = JSON.stringify([pin.latitude, pin.longitude, content, description.title, zIndex]);
         const existing = markers.get(id);
         if (existing?.signature === signature) {
           existing.pin = pin;
@@ -245,8 +263,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
         const position = new maps.LatLng(pin.latitude, pin.longitude);
         const marker = new maps.Marker({
           map, position, title: description.title,
-          zIndex: description.className.includes("hovered") ? 121 : id === selectedId ? 120 :
-            description.className.includes("highlight") ? 110 : 1,
+          zIndex,
           icon: {content, anchor: new maps.Point(...description.anchor)}
         });
         const entry = {marker, pin, signature};
@@ -315,12 +332,13 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
     {failure ? <div className="coordinate-map" aria-label="단지 좌표 지도">
       <p className="map-status">좌표 지도 · {failure}</p>
       {pins.map(pin => {
-        const {className, lines, title} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
+        const {className, lines, title, ariaLabel} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         return <button key={pin.complex_id} type="button" className={className} title={title}
           data-complex-id={!pin.count && !pin.district ? pin.complex_id : undefined}
           data-member-ids={pin.count ? JSON.stringify(pin.ids) : undefined}
-          aria-label={pin.jeonse ? title : undefined}
-          style={place(pin.latitude, pin.longitude)} onClick={() => open(pin, view.zoom)}>
+          aria-label={ariaLabel}
+          style={{...place(pin.latitude, pin.longitude), zIndex: pinZIndex(pin, selectedId, hoveredId)}}
+          onClick={() => open(pin, view.zoom)}>
           {lines.map(([Tag, text, cls, attributes], i) => <Tag key={Tag + i} className={cls} {...attributes}>{text}</Tag>)}</button>;
       })}
       {bounds && facilityPlaces(facilities, explanation).map((item, i) =>

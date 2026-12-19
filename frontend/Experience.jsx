@@ -1,9 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import { EMPTY_FILTERS } from "./housingAnalysis.mjs";
-import {
-  ONE_YEAR_FORECAST_CAUTION, changeClass, formatChange, formatEok, groupPyeongLabel, horizonLabel, isOneYearHorizon
-} from "./display.mjs";
-import { readForecast } from "./ComplexDetail";
+import { groupPyeongLabel } from "./display.mjs";
 
 export function Brand({onClick}) {
   const content = <><img src="/jipfit-mark.png" alt="" width="40" height="40"/>집핏 <small>JipFit</small></>;
@@ -92,43 +89,6 @@ export function Entry({districts, onExplore, onAccount, account, onLogout}) {
   </main>;
 }
 
-// 현재 필터를 조건 창의 입력값으로 되돌린다. 조건 창과 상단 칩이 같은 필터 상태를 쓰게 하는 연결이다.
-export function filtersToPreferences(filters, district = "") {
-  const size = ["e60", "e85"].includes(filters.exclusiveBands?.[0]) && filters.exclusiveBands.length === 1
-    ? {e60: "small", e85: "medium"}[filters.exclusiveBands[0]]
-    : filters.exclusiveBands?.length && filters.exclusiveBands.every(key => ["e135", "e136"].includes(key)) ? "large" : "";
-  const num = value => value === "" || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
-  return {...emptyPreferences, district, size, price_min: num(filters.priceMin), price_max: num(filters.priceMax)};
-}
-
-// The same condition fields are available from the map toolbar.
-export function ConditionsDialog({districts, onApply, onClose, initial}) {
-  const dialog = useRef(null);
-  const [value, setValue] = useState({...emptyPreferences, ...initial});
-  const [error, setError] = useState("");
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  function submit(event) {
-    event.preventDefault();
-    const problem = preferencesError(value);
-    setError(problem);
-    if (problem) return;
-    onApply(value);
-    dialog.current?.close();
-  }
-  return <dialog ref={dialog} className="conditions-dialog" aria-labelledby="conditions-title" onClose={onClose}>
-    <div className="conditions-heading">
-      <div><p className="entry-kicker">조건으로 찾기</p><h2 id="conditions-title">어떤 집이면 좋을까요?</h2></div>
-      <button type="button" className="conditions-close" onClick={() => dialog.current.close()}>닫기</button>
-    </div>
-    <form className="conditions-body" onSubmit={submit}>
-      <p>우선 지역·예산·면적만 골라보세요. 나중에 바꿔도 괜찮아요.</p>
-      <ConditionFields value={value} setValue={setValue} districts={districts}/>
-      {error && <p role="alert">{error}</p>}
-      <div className="entry-actions"><span>현재 제공 범위: 서울 아파트 매매</span><button className="primary-button">이 조건으로 집 찾기 →</button></div>
-    </form>
-  </dialog>;
-}
-
 export function PreferenceEditor({initial, districts, busy, onSave, onSkip}) {
   const [value, setValue] = useState({...emptyPreferences, ...initial});
   const [error, setError] = useState("");
@@ -141,71 +101,22 @@ export function PreferenceEditor({initial, districts, busy, onSave, onSkip}) {
   </form>;
 }
 
-// 담은 처음 두 단지의 예측을 읽어 80% 범위까지 한 번에 보여 준다. 실패하면 목록에 있는 값만 쓴다.
-function useTrayForecasts(items, enabled) {
-  const [state, setState] = useState({});
-  const key = items.slice(0, 2).map(i => i.complex_id + ":" + i.area_group).join("|");
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    setState({});
-    items.slice(0, 2).forEach(item => {
-      readForecast(new URLSearchParams({complex_id: item.complex_id, area_group: item.area_group}), controller.signal)
-        .then(data => { if (!controller.signal.aborted) setState(prev => ({...prev, [item.complex_id + ":" + item.area_group]: data})); })
-        .catch(() => {});
-    });
-    return () => controller.abort();
-  }, [key, enabled]);
-  return state;
-}
-
-const stationDistance = item => item.facilities?.station?.[2] != null
-  ? Number(item.facilities.station[2]).toLocaleString("ko-KR") + "m" : "정보 없음";
-const buildingAge = item => item.built > 0 ? new Date().getFullYear() - item.built + "년차 (" + item.built + ")" : "미상";
-
-function TraySummary({items, months}) {
-  const pair = items.slice(0, 2);
-  const forecasts = useTrayForecasts(items, true);
-  const cells = pair.map(item => {
-    const data = forecasts[item.complex_id + ":" + item.area_group];
-    const point = data?.forecasts?.find(f => f.months === months);
-    const change = point ? point.return_percent : item.returns?.[months];
-    return {item, change: Number.isFinite(change) ? change : null,
-      range: point?.low_price_manwon != null && point?.high_price_manwon != null
-        ? formatEok(point.low_price_manwon) + " ~ " + formatEok(point.high_price_manwon) : data === undefined ? "불러오는 중" : "자료 없음"};
-  });
-  const [a, b] = cells;
-  const gap = a.change != null && b.change != null ? a.change - b.change : null;
-  const conclusion = gap == null ? "예상 변동률을 비교할 수 없는 단지가 있습니다. 비교 화면에서 근거를 확인하세요."
-    : Math.abs(gap) < 0.05 ? horizonLabel(months) + " 예상 변동률은 두 단지가 비슷합니다."
-    : a.item.name + "의 " + horizonLabel(months) + " 예상 변동률이 " + b.item.name + "보다 " + Math.abs(gap).toFixed(1) + "%p " + (gap > 0 ? "높습니다." : "낮습니다.");
-  const rows = [
-    ["현재가", c => c.item.marker_price_manwon ? formatEok(c.item.marker_price_manwon) : "거래 없음"],
-    ["예상 변동률 · " + horizonLabel(months), c => <b className={changeClass(c.change)}>{c.change == null ? "예측 없음" : formatChange(c.change)}</b>],
-    ["80% 범위", c => c.range],
-    ["연식", c => buildingAge(c.item)],
-    ["세대수", c => c.item.facilities?.households != null ? c.item.facilities.households.toLocaleString("ko-KR") + "세대" : "정보 없음"],
-    ["역 거리", c => stationDistance(c.item)]
-  ];
-  return <div className="tray-summary" aria-label="두 단지 핵심 비교">
-    <p className="tray-conclusion" role="status">{conclusion}</p>
-    <table><thead><tr><th scope="col"><span className="sr-only">항목</span></th>
-      {cells.map(c => <th scope="col" key={c.item.complex_id}>{c.item.name}</th>)}</tr></thead>
-      <tbody>{rows.map(([label, show]) => <tr key={label}><th scope="row">{label}</th>
-        {cells.map(c => <td key={c.item.complex_id}>{show(c)}</td>)}</tr>)}</tbody></table>
-    {isOneYearHorizon(months) && <p className="forecast-caution" role="note">{ONE_YEAR_FORECAST_CAUTION}</p>}
-    {items.length > 2 && <small>처음 담은 두 단지만 요약합니다. 전체는 비교하기에서 확인하세요.</small>}
-  </div>;
-}
-
+// 담은 단지는 한 줄 트레이에만 보여 주고, 자세한 비교표는 비교 화면에서 본다.
+// months는 호출부 계약 유지용이며 트레이에서는 더 이상 예측을 읽지 않는다.
 export function CompareTray({items, remove, clear, open, months = 6}) {
   return <section className="compare-tray" aria-label="비교할 후보">
-    <div className="compare-tray-heading"><strong>비교할 단지 <span>{items.length} / 4</span></strong>
-      <button type="button" onClick={clear}>모두 비우기</button></div>
-    <div className="compare-tray-items">{items.map(item => <span key={item.complex_id}>{item.name} · {groupPyeongLabel(item)}
-      <button type="button" onClick={() => remove(item)} aria-label={item.name + " 비교에서 빼기"}>×</button></span>)}</div>
-    {items.length >= 2 && <TraySummary items={items} months={months}/>}
-    <div className="compare-tray-actions"><small role="status">{items.length < 2 ? "한 단지만 더 담으면 비교할 수 있어요." : "후보를 같은 항목으로 나란히 살펴보세요."}</small>
-      <button type="button" className="primary-button" disabled={items.length < 2} onClick={open}>{items.length}개 후보 비교하기 →</button></div>
+    <strong className="compare-tray-count">비교 {items.length}/4</strong>
+    <div className="compare-tray-chips">
+      {items.map((item, index) => <span className="compare-tray-chip" key={item.complex_id}>
+        <span className="compare-tray-chip-number" aria-hidden="true">{index + 1}</span>
+        <span className="compare-tray-chip-name" title={item.name}>{item.name}</span>
+        <span className="compare-tray-chip-size">{groupPyeongLabel(item)}</span>
+        <button type="button" className="compare-tray-chip-remove" onClick={() => remove(item)}
+          aria-label={item.name + " 비교에서 빼기"}>×</button>
+      </span>)}
+    </div>
+    <p className="compare-tray-status sr-only" role="status">{items.length < 2 ? "한 단지만 더 담으면 비교할 수 있어요." : "후보를 같은 항목으로 나란히 살펴보세요."}</p>
+    <button type="button" className="primary-button compare-tray-open" disabled={items.length < 2} onClick={open}>비교하기</button>
+    <button type="button" className="compare-tray-clear" onClick={clear}>비우기</button>
   </section>;
 }
