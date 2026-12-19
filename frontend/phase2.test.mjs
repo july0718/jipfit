@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { buildSync } from "esbuild";
 import React from "react";
@@ -16,12 +17,32 @@ function load(file) {
 const render = (view, props) => renderToStaticMarkup(React.createElement(view, props));
 const noop = () => {};
 
-test("start bar offers the five representative complexes and a close button", () => {
-  const {StartBar, QUICK_PICKS} = load("Experience.jsx");
-  assert.equal(QUICK_PICKS.length, 5);
-  const html = render(StartBar, {onPick: noop, onConditions: noop, onClose: noop});
-  for (const {name} of QUICK_PICKS) assert.ok(html.includes(name), name);
-  assert.match(html, /aria-label="시작 안내 닫기"/);
+test("entry screen offers the headline, the three steps and its two choices", () => {
+  const {Entry} = load("Experience.jsx");
+  const html = render(Entry, {districts: [], onExplore: noop, onAccount: noop, onLogout: noop,
+    account: {profile: {username: null}, busy: false}});
+  assert.match(html, /<h1>지금 가격부터 미래 전망까지,<br\/>나에게 맞는 집을 비교하세요\.<\/h1>/);
+  for (const step of ["01", "02", "03"]) assert.ok(html.includes("<b>" + step + "</b>"), step);
+  const choices = html.slice(html.indexOf('class="entry-choices"'), html.indexOf('class="entry-guest"'));
+  assert.equal((choices.match(/<button/g) || []).length, 2);
+  assert.match(choices, /조건 고르기 →/);
+  assert.match(choices, /바로 지도 보기 →/);
+});
+
+test("only plain addresses open the entry screen, and it hides the map behind it", () => {
+  const source = readFileSync(import.meta.dirname + "/app.jsx", "utf8");
+  const isEntryUrl = new Function(source.match(/const isEntryUrl = [\s\S]*?\r?\n};/)[0] + "return isEntryUrl;")();
+  for (const search of ["", "?utm_source=x"]) assert.equal(isEntryUrl(search), true, search);
+  for (const search of ["?map=1", "?gu=송파구", "?complex_id=1", "?mode=renewal", "?horizon=6"])
+    assert.equal(isEntryUrl(search), false, search);
+  assert.match(source, /className="top-bar" hidden=\{entryScreen\}/);
+  assert.match(source, /className="app" hidden=\{entryScreen\}/);
+});
+
+test("single complex pins keep name, price and pyeong with their anchors at every zoom", () => {
+  const source = readFileSync(import.meta.dirname + "/DistrictMap.jsx", "utf8");
+  assert.match(source, /anchor: \[58, change != null \? 84 : 66\]/);
+  assert.doesNotMatch(source + readFileSync(import.meta.dirname + "/style.css", "utf8"), /PIN_DETAIL_ZOOM|price-pin\.compact/);
 });
 
 test("current filters round-trip into the conditions dialog fields", () => {

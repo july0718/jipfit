@@ -17,7 +17,7 @@ import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
 import SearchBar from "./SearchBar";
-import { Brand, StartBar, ConditionsDialog, AccountActions, CompareTray, filtersToPreferences, preferenceFilters } from "./Experience";
+import { Brand, Entry, ConditionsDialog, AccountActions, CompareTray, filtersToPreferences, preferenceFilters } from "./Experience";
 import MapLayers from "./MapLayers";
 import { buildSearch, parseUrlState } from "./urlState.mjs";
 import { comparisonRequest, supportsComparisonLists } from "./accountCompatibility.mjs";
@@ -29,6 +29,11 @@ import { readReportOnce } from "./performance.mjs";
 const entry = new URLSearchParams(window.location.search);
 const initialUrl = parseUrlState(window.location.search);
 const initialGu = initialUrl.gu && initialUrl.gu !== SEOUL_ALL ? initialUrl.gu : "";
+// 지도 상태가 담긴 주소(공유 링크, 새로고침)는 바로 지도를 열고, 그 밖의 주소는 시작 화면을 연다.
+const isEntryUrl = search => {
+  const query = new URLSearchParams(search);
+  return query.get("map") !== "1" && !["gu", "complex_id", "mode", "horizon"].some(key => query.has(key));
+};
 const MAX_COMPARED = 4;
 const LIST_STEP = 100;
 const REFRESH_MS = 5 * 60 * 1000;
@@ -114,8 +119,7 @@ function useJeonseMap(listed, enabled, grades, refresh, loading) {
 }
 
 function App() {
-  // 첫 방문에서만 시작 안내를 띄운다. 링크로 들어왔거나 지도 진입(map=1)이면 바로 지도를 보여 준다.
-  const [startOpen, setStartOpen] = useState(!(entry.get("map") === "1" || entry.has("gu") || entry.has("complex_id") || entry.has("mode")));
+  const [entryScreen, setEntryScreen] = useState(isEntryUrl(window.location.search));
   const [mode, setMode] = useState(initialUrl.mode);
   const [conditionScope, setConditionScope] = useState(null);
   const [districts, setDistricts] = useState([]);
@@ -167,7 +171,7 @@ function App() {
   const heldView = useRef(null);
   const seoulView = useRef(false);
   const navState = useRef(null);
-  navState.current = {compareOpen, performanceOpen, selection, view: panel.view};
+  navState.current = {entryScreen, compareOpen, performanceOpen, selection, view: panel.view};
 
   useEffect(() => {
     let active = true;
@@ -178,7 +182,13 @@ function App() {
   useEffect(() => {
     const onPopState = () => {
       const current = navState.current;
-      if (current.compareOpen) setCompareOpen(false);
+      // 시작 화면과 지도 사이의 이동은 주소로 가린다.
+      if (isEntryUrl(window.location.search)) showEntry();
+      else if (current.entryScreen) {
+        setEntryScreen(false);
+        setMode(parseUrlState(window.location.search).mode);
+      }
+      else if (current.compareOpen) setCompareOpen(false);
       else if (current.performanceOpen) setPerformanceOpen(false);
       else if (current.selection) {
         request.current += 1;
@@ -419,7 +429,6 @@ function App() {
     const exact = /^\d{1,6}(?:\.\d{1,18})?$/.test(area) && Number(area) > 0;
     if (openedEntry.current || !id || !districts.some(d => d.name === districtOf(id)) || (!exact && !initialUrl.areaGroup)) return;
     openedEntry.current = true;
-    setStartOpen(false);
     setRegion({district:districtOf(id), dong:""});
     setPinned(districtOf(id));
     if (!exact) return goTo(id, initialUrl.areaGroup);
@@ -443,6 +452,7 @@ function App() {
   };
   const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
   const openCompare = useCallback(() => {
+    if (navState.current.entryScreen) return;
     pushNav("compare");
     setCompareOpen(true);
   }, [pushNav]);
@@ -492,7 +502,7 @@ function App() {
     setNotice(item.name + "을 비교에서 뺐습니다.");
   };
   function toggleCompared(row) {
-    if (revision !== homeRevision.current) return;
+    if (revision !== homeRevision.current || navState.current.entryScreen) return;
     const existing = compared.find(c => c.complex_id === row.complex_id);
     if (existing?.area_group === row.area_group) return removeCompared(row);
     if (existing) setCompared(previous => previous.map(c => c.complex_id === row.complex_id ? row : c));
@@ -514,19 +524,19 @@ function App() {
     return item;
   }, [load]);
   const selectSaved = useCallback(item => {
-    if (revision === homeRevision.current) goTo(item.complex_id, item.area_group);
+    if (revision === homeRevision.current && !navState.current.entryScreen) goTo(item.complex_id, item.area_group);
   }, [goTo, revision]);
   const openSavedComparison = useCallback((items, months) => {
-    if (revision !== homeRevision.current || !isPublicMonth(months)) return;
+    if (revision !== homeRevision.current || navState.current.entryScreen || !isPublicMonth(months)) return;
     setCompared(items);
     setHorizon(months);
     openCompare();
   }, [openCompare, revision]);
 
   // 고른 구·기간·단지·모드·핵심 필터를 주소에 반영해 새로고침과 링크 공유에서 같은 화면으로 돌아오게 한다.
-  // history.state는 그대로 둔다(뒤로 가기 처리가 이 값을 읽는다). 시작 안내가 떠 있는 동안은 주소를 바꾸지 않는다.
+  // history.state는 그대로 둔다(뒤로 가기 처리가 이 값을 읽는다). 시작 화면이 떠 있는 동안은 주소를 바꾸지 않는다.
   useEffect(() => {
-    if (startOpen) return;
+    if (entryScreen) return;
     const search = buildSearch(window.location.search, {
       // 단지를 열었으면 그 단지의 구를 쓴다(지도 중심이 따라오기 전의 일시적인 구 이름을 주소에 남기지 않는다).
       gu: selection ? districtOf(selection.complexId) : region.district === SEOUL_ALL ? "" : region.district, horizon, complexId: selection?.complexId || "",
@@ -534,15 +544,15 @@ function App() {
     if (search !== window.location.search) {
       try { window.history.replaceState(window.history.state, "", window.location.pathname + search); } catch { /* ignore */ }
     }
-  }, [startOpen, region.district, horizon, selection, mode, filters]);
+  }, [entryScreen, region.district, horizon, selection, mode, filters]);
 
   const paneClass = view => "panel-view" + (panel.view === view ? "" : " inactive");
-  function returnToEntry() {
+  function showEntry() {
     homeRevision.current += 1;
     request.current += 1;
     openedEntry.current = true;
     pendingAccountAction.current = null;
-    setStartOpen(true);
+    setEntryScreen(true);
     setMode("sale");
     setJeonseEnabled(false);
     setConditionsOpen(false);
@@ -556,21 +566,19 @@ function App() {
     setHovered(null);
     setNotice("");
   }
-  // 대표 단지 퀵픽: 구의 단지 목록에서 이름이 같은 단지를 찾아 바로 연다.
-  async function pickQuick({district, name}) {
-    setStartOpen(false);
-    try {
-      const complex = groupComplexes(await load(district)).find(c => c.name === name);
-      if (!complex) throw new Error(name + " 단지를 찾지 못했습니다.");
-      setRegion({district, dong: ""});
-      setPinned(district);
-      goTo(complex.complex_id);
-    } catch (err) {
-      setNotice(err.message);
-    }
+  function returnToEntry() {
+    showEntry();
+    // 상세·비교·성능 창의 기록은 바꿔 쓰고, 지도 위에는 새로 쌓아 뒤로 가기로 지도에 돌아갈 수 있게 한다.
+    const layered = ["detail", "compare", "performance"].includes(window.history.state?.jipfit);
+    window.history[layered ? "replaceState" : "pushState"]({jipfit: "entry"}, "", "/");
+  }
+  // 지도를 새 기록으로 쌓아 뒤로 가기가 시작 화면으로 이어지게 한다. 주소는 곧바로 주소 동기화가 채운다.
+  function leaveEntry() {
+    pushNav("map");
+    setEntryScreen(false);
   }
   function explore(preferences) {
-    setStartOpen(false);
+    if (entryScreen) leaveEntry();
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
     setConditionScope(preferences ? preferences.district : null);
     showView("list");
@@ -595,7 +603,9 @@ function App() {
       <strong>로컬 화면 확인 모드</strong> · 거래·예측은 공개 서비스에서 조회하며 계정 저장은 이 실행 중에만 유지됩니다.<br/>
       테스트 로그인: <b>preview_user / preview-only-2026</b> · 가입 인증번호: <b>123456</b> · 실제 개인정보는 입력하지 마세요.
     </div>}
-    <header className="top-bar">
+    {entryScreen && <Entry districts={districts} onExplore={explore} account={account} onLogout={logout}
+      onAccount={() => {leaveEntry(); showView("account");}}/>}
+    <header className="top-bar" hidden={entryScreen}>
       <div className="top-bar-start">
         <button type="button" className="menu-button" aria-label={panel.open ? "목록 패널 접기" : "목록 패널 펼치기"}
           aria-expanded={panel.open} aria-controls="side-panel"
@@ -603,9 +613,9 @@ function App() {
         <Brand onClick={returnToEntry}/>
       </div>
       <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
-        <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
+        {!entryScreen && <SearchBar districts={districts} region={region} complexesOf={complexesOf} load={load} filters={filters}
           setFilters={setFilters} onPickDistrict={pickDistrict} onPickDong={pickDong}
-          onPickComplex={complex => goTo(complex.complex_id)}/>
+          onPickComplex={complex => goTo(complex.complex_id)}/>}
       </div>
       <div className="top-bar-actions">
         <div className="mode-toggle" role="group" aria-label="화면 모드">
@@ -629,7 +639,7 @@ function App() {
         </button>
       </div>
     </header>
-    <div className="app">
+    <div className="app" hidden={entryScreen}>
     {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
     <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <div className="panel-inner">
@@ -704,8 +714,6 @@ function App() {
         clear={() => setCompared([])} open={openCompare} months={horizon}/>}
       {notice && <p className="toast" role="status">{notice}</p>}
     </main>
-    {startOpen && <StartBar onPick={pickQuick} onClose={() => setStartOpen(false)}
-        onConditions={() => { setStartOpen(false); setConditionsOpen(true); }}/>}
     {compareOpen && <Comparison items={compared} months={horizon} setMonths={setHorizon} remove={removeCompared}
       close={closeCompare} save={saveComparison} busy={account.busy} error={account.message} signedIn={Boolean(account.profile.username)}
       saveLimit={account.profile.username && !supportsComparisonLists(account.profile) ? 2 : 4}/>}
