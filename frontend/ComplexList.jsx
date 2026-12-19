@@ -1,5 +1,6 @@
 import React from "react";
 import { JEONSE_GRADES } from "./jeonseMap.mjs";
+import { rankOf } from "./districtRank.mjs";
 import {
   ONE_YEAR_FORECAST_CAUTION, MEDIUM_CONFIDENCE_BADGE, changeClass, dongOf, formatChange, formatEok,
   horizonLabel, isMediumConfidence, isOneYearHorizon, markerPyeongLabel, pickReturn,
@@ -145,28 +146,68 @@ function ComplexList({ items, shown, onMore, zoomedOut, loading, error, retry, s
 
 const count = value => Number(value || 0).toLocaleString("ko-KR");
 
-// Market summary of one district from /api/districts; hidden without a summary (older API, static fallback).
-export function DistrictSummary({ district }) {
+// One row of the district card: the value, its place among the Seoul districts and a bar from lowest to highest.
+function RankRow({ label, sub, subClass, valueText, valueClass, stat, format }) {
+  const ranked = stat && stat.rank != null;
+  return <div className="district-row">
+    <div className="district-row-name"><span>{label}</span>{sub && <small className={subClass}>{sub}</small>}</div>
+    <div className="district-row-value">
+      <strong className={valueClass}>{valueText}</strong>
+      {ranked && <span className="district-rank" aria-label={"서울 " + stat.total + "개 구 중 " + stat.rank + "위"}>{stat.rank}위</span>}
+    </div>
+    {ranked && <>
+      <div className="district-bar" aria-hidden="true">
+        <i className="district-bar-median" style={{left: stat.medianPosition + "%"}}/>
+        <i className="district-bar-dot" style={{left: stat.position + "%"}}/>
+      </div>
+      <div className="district-bar-range"><span>{format(stat.min)}</span><span>{format(stat.max)}</span></div>
+    </>}
+  </div>;
+}
+
+// Market summary of one district from /api/districts, placed among all districts (past index changes and trade
+// counts only). Hidden without a summary (older API, static fallback). Open on wide screens, one line on narrow
+// ones; what the user toggles stays when the district changes.
+export function DistrictSummary({ district, districts = [], narrow = false }) {
+  const [userOpen, setUserOpen] = React.useState(null);
   const summary = district?.summary;
   if (!summary) return null;
   const { apt_index_change_3m: apt3, apt_index_change_12m: apt12, jeonse_index_change_12m: jeonse } = summary;
-  return <section className="district-summary" aria-label={district.name + " 시장 요약"}>
-    <h3>{district.name} 시장 요약</h3>
-    {(apt3 != null || apt12 != null) && <div className="latest-trade-line">
-      <span>아파트 매매지수</span>
-      <strong>{apt3 != null && <>3개월 <b className={changeClass(apt3)}>{formatChange(apt3)}</b></>}
-        {apt3 != null && apt12 != null && " · "}
-        {apt12 != null && <>12개월 <b className={changeClass(apt12)}>{formatChange(apt12)}</b></>}</strong>
-    </div>}
-    {jeonse != null && <div className="latest-trade-line">
-      <span>아파트 전세지수</span>
-      <strong>12개월 <b className={changeClass(jeonse)}>{formatChange(jeonse)}</b> <small>({summary.jeonse_month})</small></strong>
-    </div>}
-    <div className="latest-trade-line">
-      <span>거래량</span><strong>최근 1년 {count(summary.trades_1y)}건 · 3년 {count(summary.trades_3y)}건</strong>
-    </div>
-    <p className="past-error-line">한국부동산원 지수{summary.index_month ? "(예측 입력 " + summary.index_month + " 기준)" : ""}와
-      취소를 뺀 실거래 건수입니다.</p>
+  const apt = rankOf(districts, district.name, "apt_index_change_12m", "index_month");
+  const jeonseStat = rankOf(districts, district.name, "jeonse_index_change_12m", "jeonse_month");
+  const trades = rankOf(districts, district.name, "trades_1y");
+  const total = [apt, jeonseStat, trades].find(stat => stat?.rank != null)?.total;
+  const open = userOpen ?? !narrow;
+  const toggle = () => setUserOpen(!open);
+  const tradeLabel = summary.trades_1y == null ? "" : "거래 " + count(summary.trades_1y) + "건";
+  const oneLine = [district.name,
+    apt12 != null ? "매매 1년 " + formatChange(apt12) : tradeLabel,
+    apt?.rank != null ? "서울 " + apt.rank + "위" : ""].filter(Boolean).join(" · ");
+  const percent = value => formatChange(value);
+  return <section className="district-summary" aria-label={district.name + " 시장 요약"} data-open={open ? "true" : "false"}>
+    {open ? <>
+      <div className="district-summary-head">
+        <h3>{district.name} 시장 요약</h3>
+        {total != null && <small>서울 {total}개 구 비교</small>}
+        <button type="button" className="district-toggle" aria-expanded="true" onClick={toggle}>접기</button>
+      </div>
+      {(apt12 != null) && <RankRow label="매매지수 1년" stat={apt} format={percent}
+        sub={apt3 != null ? "3개월 " + formatChange(apt3) : ""} subClass={changeClass(apt3)}
+        valueText={formatChange(apt12)} valueClass={changeClass(apt12)}/>}
+      {jeonse != null && <RankRow label="전세지수 1년" stat={jeonseStat} format={percent}
+        sub={summary.jeonse_month ? summary.jeonse_month + " 기준" : ""}
+        valueText={formatChange(jeonse)} valueClass={changeClass(jeonse)}/>}
+      {summary.trades_1y != null && <RankRow label="거래 1년" stat={trades} format={count}
+        valueText={count(summary.trades_1y) + "건"}/>}
+      <details className="district-basis">
+        <summary>기준 보기</summary>
+        <p>세로선은 비교한 구의 중앙값입니다.</p>
+        <p>3년 거래 {count(summary.trades_3y)}건</p>
+        <p className="past-error-line">한국부동산원 지수{summary.index_month ? "(예측 입력 " + summary.index_month + " 기준)" : ""}와
+          취소를 뺀 실거래 건수입니다.</p>
+      </details>
+    </> : <button type="button" className="district-collapsed" aria-expanded="false" onClick={toggle}>
+      <span>{oneLine}</span><i aria-hidden="true">펼치기</i></button>}
   </section>;
 }
 
