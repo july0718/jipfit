@@ -85,12 +85,28 @@ def health():
 
 @app.get("/api/performance")
 def performance():
+    # The approval check and the flag are read on every request; only the stored aggregates are kept.
+    current = {**model_fingerprint(), "indexed_reference": indexed_reference_enabled()}
+    return {**_kept("performance", _load_performance), "current_model": current}
+
+
+def _load_performance():
     with connect() as db:
-        return load_performance(db, {**model_fingerprint(), "indexed_reference": indexed_reference_enabled()})
+        return load_performance(db, None)
 
 
 @app.get("/api/districts")
 def list_districts():
+    # The forecast averages come from the prepared lists and need an approved model, so they are read on every
+    # request; only the database part is kept.
+    bounds, summaries = _kept("districts", _load_districts)
+    averages = forecast_averages()
+    return [{"code": code, "name": name, "bounds": bounds.get(name),
+             "summary": {**summaries[name], "forecast_return_12m": averages.get(name)} if name in summaries else None}
+            for code, name in DISTRICTS.items()]
+
+
+def _load_districts():
     with connect() as db:
         areas = db.execute("""
             SELECT split_part(complex_id, ' ', 2) AS name,
@@ -101,10 +117,7 @@ def list_districts():
             GROUP BY 1
         """).fetchall()
         summaries = district_summaries(db)
-    averages = forecast_averages()
-    bounds = {row["name"]: [row[k] for k in ("south", "west", "north", "east")] for row in areas}
-    return [{"code": code, "name": name, "bounds": bounds.get(name), "summary": {**summaries[name], "forecast_return_12m": averages.get(name)} if name in summaries else None}
-            for code, name in DISTRICTS.items()]
+    return {row["name"]: [row[k] for k in ("south", "west", "north", "east")] for row in areas}, summaries
 
 
 LIST_CACHE_SECONDS = int(os.environ.get("JIPFIT_LIST_CACHE_SECONDS", "300"))
@@ -128,6 +141,19 @@ def _fresh_rows(key):
     if entry and time.monotonic() - entry[0] < LIST_CACHE_SECONDS:
         return entry[1]
     return None
+
+
+def _kept(key, compute):
+    """compute()'s answer, kept for LIST_CACHE_SECONDS like a district's list. Requests for one key compute it
+    once between them, and an error is not kept."""
+    if LIST_CACHE_SECONDS <= 0:
+        return compute()
+    with _list_lock(key):
+        value = _fresh_rows(key)
+        if value is None:
+            value = compute()
+            _list_cache[key] = (time.monotonic(), value)
+        return value
 
 
 def _load_rows(district, include_sort):

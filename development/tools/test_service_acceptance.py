@@ -86,6 +86,7 @@ class ServiceAcceptance(unittest.IsolatedAsyncioTestCase):
                 yield db
 
         self.enterContext(patch.object(main, "connect", connect))
+        self.enterContext(patch.object(main, "LIST_CACHE_SECONDS", 0))
         self.enterContext(patch.object(rentals, "connect", connect))
         self.enterContext(patch.object(main, "model_fingerprint", return_value={"model_sha256": SHA}))
         # ASGITransport issues requests without running the production DB/model lifespan.
