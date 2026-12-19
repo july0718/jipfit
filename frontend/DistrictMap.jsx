@@ -45,12 +45,7 @@ export function loadMaps() {
 
 // One description per pin, shared by the Naver markers and the coordinate map.
 // `anchor` is the point of the pin, in its own pixels, that sits on the coordinate.
-// 이 줌 미만에서는 값 하나만 보이는 작은 핀, 이상에서는 2줄 핀을 쓴다.
-export const PIN_DETAIL_ZOOM = 16;
-const COMPACT_ONE = {width: 64, height: 28};
-const COMPACT_TWO = {width: 128, height: 44};
-
-function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts, zoom} = {}) {
+function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts} = {}) {
   if (pin.district) {
     const count = districtCounts?.[pin.district.name];
     const lines = count != null
@@ -79,28 +74,17 @@ function describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtC
     return withJeonseBadge({className, lines, title, anchor: [58, 66], highlight: true}, pin.jeonse);
   }
   const group = markerGroup(pin.groups);
+  const lines = [["span", pin.name], ["b", formatEok(group?.marker_price_manwon)], ["small", markerPyeongLabel(group)]];
   const shownReturn = pickReturn(group?.returns, horizon);
   const change = showBadges && shownReturn ? shownReturn.value : null;
-  const tone = change != null ? changeTone(change) || "flat" : null;
-  const caution = change != null && isOneYearHorizon(shownReturn.months) ? ONE_YEAR_FORECAST_CAUTION : null;
-  const full = [pin.name, formatEok(group?.marker_price_manwon), markerPyeongLabel(group)];
-  const title = (change != null ? [...full, horizonLabel(shownReturn.months) + " " + formatChange(change)] : full).join(" · ") +
-    (caution ? `\n${caution}` : "");
-  const detailed = zoom == null || zoom >= PIN_DETAIL_ZOOM || pin.complex_id === selectedId;
-  if (!detailed) {
-    // 줌아웃: 단일 핵심값(변화율을 켰으면 변화율, 아니면 시세).
-    const lines = change != null ? [["b", formatChange(change), "pin-badge " + tone]] : [["b", formatEok(group?.marker_price_manwon)]];
-    return withJeonseBadge({className: "price-pin compact one" + state, lines, title,
-      anchor: [COMPACT_ONE.width / 2, COMPACT_ONE.height + 6]}, pin.jeonse);
-  }
-  // 줌인: `32평 · 12.4억` / `6개월 +4.2%` 2줄.
-  const lines = [["b", markerPyeongLabel(group) + " · " + formatEok(group?.marker_price_manwon)]];
   if (change != null) {
+    const tone = changeTone(change) || "flat";
     const arrow = tone === "up" ? "▲ " : tone === "down" ? "▼ " : "";
     lines.push(["em", `${horizonLabel(shownReturn.months)} ${arrow}${formatChange(change)}`, "pin-badge " + tone]);
   }
-  return withJeonseBadge({className: "price-pin compact two" + (change != null ? " has-badge" : "") + state, lines, title,
-    anchor: [COMPACT_TWO.width / 2, (change != null ? COMPACT_TWO.height : COMPACT_ONE.height) + 6]}, pin.jeonse);
+  const caution = change != null && isOneYearHorizon(shownReturn.months) ? ONE_YEAR_FORECAST_CAUTION : null;
+  return withJeonseBadge({className: "price-pin" + (change != null ? " has-badge" : "") + state, lines,
+    title: lines.map(line => line[1]).join(" · ") + (caution ? `\n${caution}` : ""), anchor: [58, change != null ? 84 : 66]}, pin.jeonse);
 }
 
 function withJeonseBadge(description, jeonse) {
@@ -161,6 +145,8 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
       map.fitBounds(new api.LatLngBounds(new api.LatLng(south, west), new api.LatLng(north, east)));
       if (map.getZoom() < next.minZoom) map.setZoom(next.minZoom);
       if (map.getZoom() > next.maxZoom) map.setZoom(next.maxZoom);
+      // fitBounds 직후의 setZoom은 중심을 이전 위치로 되돌릴 때가 있다(낮은 모바일 지도에서 다른 구가 열리던 원인).
+      map.setCenter(new api.LatLng((south + north) / 2, (west + east) / 2));
     } else {
       map.setCenter(new api.LatLng(next.center[0], next.center[1]));
       map.setZoom(next.zoom);
@@ -247,7 +233,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
       }
       for (const pin of pins) {
         const id = pin.complex_id;
-        const description = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts, zoom});
+        const description = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         const content = markerContent(description);
         const signature = JSON.stringify([pin.latitude, pin.longitude, content, description.title]);
         const existing = markers.get(id);
@@ -329,7 +315,7 @@ function DistrictMap({ complexes, districts, districtCounts, selectedId, hovered
     {failure ? <div className="coordinate-map" aria-label="단지 좌표 지도">
       <p className="map-status">좌표 지도 · {failure}</p>
       {pins.map(pin => {
-        const {className, lines, title} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts, zoom: view.zoom});
+        const {className, lines, title} = describePin(pin, selectedId, hoveredId, {showBadges, horizon, districtCounts});
         return <button key={pin.complex_id} type="button" className={className} title={title}
           data-complex-id={!pin.count && !pin.district ? pin.complex_id : undefined}
           data-member-ids={pin.count ? JSON.stringify(pin.ids) : undefined}
