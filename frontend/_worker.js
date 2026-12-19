@@ -1,6 +1,9 @@
 // /api/health is left out on purpose: only the Docker healthchecks on the operating PC use it.
 const methods = {
   "/api/rentals": "GET",
+  "/api/rentals/activity": "GET", "/api/rentals/activity/batch": "GET",
+  "/api/personal/config": "GET", "/api/personal/districts": "GET", "/api/personal/homes": "GET",
+  "/api/personal/search": "POST", "/api/personal/renewal": "POST", "/api/personal/activity": "POST",
   "/api/facilities": "GET", "/api/complex": "GET", "/api/trades": "GET", "/api/complexes": "GET", "/api/districts": "GET", "/api/predict": "GET", "/api/performance": "GET", "/api/account": "GET",
   "/api/account/register": "POST", "/api/account/login": "POST",
   "/api/account/check-username": "POST", "/api/account/send-register-code": "POST",
@@ -15,8 +18,9 @@ const methods = {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     const error = (detail, status) => Response.json({detail}, {status, headers: {"Cache-Control": "no-store"}});
+    if (/^\/internal(?:\/|$)/i.test(url.pathname)) return error("지원하지 않는 요청입니다.", 404);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     if (!methods[url.pathname]) return error("지원하지 않는 요청입니다.", 404);
     if (request.method !== methods[url.pathname]) return error("지원하지 않는 메서드입니다.", 405);
     const headers = new Headers({Accept:"application/json"});

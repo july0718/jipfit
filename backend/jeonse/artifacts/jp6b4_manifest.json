@@ -1,0 +1,69 @@
+{
+  "version": "JP6-B4",
+  "as_of": "2025-09",
+  "lag_months": 2,
+  "history": [
+    "2024-08",
+    "2025-07"
+  ],
+  "scope": "detail_only",
+  "search": false,
+  "retrain": false,
+  "auto_replace": false,
+  "default_public": false,
+  "source": "B3 확정만 유지. 건축HUB 공개 월별 조회에서 자동 확보 가능한 부속지번 원장 미확인. 추가 없음.",
+  "previous": {
+    "b3_verification": "PASS",
+    "b3_gate": "HOLD",
+    "scope_authorization": "B4 restricted only",
+    "before_files": 218,
+    "sha256_verified": true
+  },
+  "definition": "B1 기준월 대리 명부 linked & eligible_B, JP01 all_n>0. 현행 대장은 사후 식별용.",
+  "area": "5㎡ half-even, 0.01㎡ half-up 정수 표시 키 충돌 전부 제외. 원면적 round_trip 일치 필수.",
+  "denominators": "eligible=기준월 대리 B, proxy=대리 A, service=스냅샷 A. service_b3는 이전 범위 비교용.",
+  "volume": "2024-01~2025-09 JP01 신규 순수전세 new_n 합. 확정 단지, 허용군, 정확면적 순. 주값은 정확면적/전체. 고정 명부 사후 집계.",
+  "invalid_key_n": 0,
+  "counts": {
+    "complexes": 5626,
+    "enabled": 4386,
+    "groups": 8369,
+    "exact": 11712
+  },
+  "coverage": {
+    "district_name": "서울특별시",
+    "contracts": 149621,
+    "complex_contracts": 68303,
+    "group_contracts": 64533,
+    "exact_contracts": 63298,
+    "eligible_total": 13935,
+    "eligible_linked": 8369,
+    "service_total": 25340,
+    "service_linked": 8369,
+    "proxy_total": 25016,
+    "proxy_linked": 8369,
+    "service_b3_linked": 8431,
+    "eligible_rate": 0.6005740940078937,
+    "service_rate": 0.3302683504340963,
+    "proxy_rate": 0.3345458906299968,
+    "service_b3_rate": 0.33271507498026837,
+    "volume_rate": 0.42305558711678176
+  },
+  "sha256": {
+    "jp1_activity_model.joblib": "2fbd70ba4b75ed786d9f841c4faeda2cfdbbcb4e5c1c0d5f2004e4c916f7f64d",
+    "model_manifest.json": "e9c1e775dee7a6187487ad6329cd893c1b71e271e9a1f4f222137cd1cd03998f",
+    "jp6b_spec.json": "5a2383c76cc04a9b1e2254273d1c4547184f41051cc5fe378f76cfad3e4d6aa7",
+    "jp6b3_verification.json": "601366f1538d8eb09ccfd04f553be7c958d333b21c11900acad1aac05f73989e",
+    "jp6b3_decisions.csv": "fb35ddca26dd09170aa555ad7fa51c5aac735ad2aa0a437b9368030abc38984e",
+    "jp6b1_snapshot_groups.csv": "0a7a5b6f52503bf337ebb8c7a2c6a7a4c623d22dd8a8b4d4d17b35576119085d",
+    "jp6b1_asof_proxy_groups.csv": "9581b62b9af1abae204078d6fafbfcdeead858dcaf203536efa2a4d0f7b08e6d",
+    "jp6b4_before.json": "3f368ec7ba95bf0679859bc5a621774ee4e49ab242dcd276f382044f79ec1957",
+    "jp6b4_realtime_serving_spec.md": "811fe2cf134c7d800cf766f1078535e2b14115e7232c2a45bced4c4775d5fca6",
+    "jp6b4_replay.json": "04a8838a2944b91ab080234d01b03efc32b6db11534151278e203c261bc39d7f",
+    "../jeonse_JP01/cells.pkl": "0e56733a79333758f104ff0b7b72215ffd17cd7dea1e9c0404589624eee560ed",
+    "../jeonse_JP01/quality.csv": "a19aa8d5321a585e56a7a84269f003d98ec7e85be1bd2ca708b0acc34407dee2",
+    "jp6b4_final_complex_map.csv": "68dfc4bb2e6523c3922c7ed540030e8bd5bdb588a89fb0e2435d9b4a0c23ba80",
+    "jp6b4_area_allowlist.csv": "7ce31df4ad12c7c17d87ea087245066b67b0bc43dc5a8f06751d9af0dadf62af",
+    "jp6b4_coverage_summary.csv": "c3758a5f6d27e89ab88fc866b460a4ed30e55e1231df1dd525d78aef627e04fb"
+  }
+}

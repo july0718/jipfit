@@ -37,24 +37,26 @@ function Scenario() {
   </div>;
 }
 
-export function OutlookTabs({ longTerm, onChange, children }) {
+export function OutlookTabs({ tab, onChange, children, rentals }) {
   const id = useId();
   function navigate(event) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === "Home" ? false : event.key === "End" ? true : !longTerm;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? 2
+      : (tab + (event.key === "ArrowLeft" ? 2 : 1)) % 3;
     onChange(next);
-    event.currentTarget.children[Number(next)].focus();
+    event.currentTarget.children[next].focus();
   }
   return <>
     <div className="outlook-tabs" role="tablist" aria-label="전망 구분" onKeyDown={navigate}>
-      {["단기·중기 AI 예측", "장기 시나리오"].map((label, index) =>
+      {["매매 시세·AI", "전월세 현황", "장기 시나리오"].map((label, index) =>
         <button type="button" key={label} role="tab" id={id + "tab" + index}
-          aria-controls={id + "panel" + index} aria-selected={longTerm === Boolean(index)}
-          tabIndex={longTerm === Boolean(index) ? 0 : -1} onClick={() => onChange(Boolean(index))}>{label}</button>)}
+          aria-controls={id + "panel" + index} aria-selected={tab === index}
+          tabIndex={tab === index ? 0 : -1} onClick={() => onChange(index)}>{label}</button>)}
     </div>
-    <div role="tabpanel" id={id + "panel0"} aria-labelledby={id + "tab0"} hidden={longTerm}>{children}</div>
-    <div role="tabpanel" id={id + "panel1"} aria-labelledby={id + "tab1"} hidden={!longTerm}><Scenario/></div>
+    <div role="tabpanel" id={id + "panel0"} aria-labelledby={id + "tab0"} hidden={tab !== 0}>{children}</div>
+    <div role="tabpanel" id={id + "panel1"} aria-labelledby={id + "tab1"} hidden={tab !== 1}>{rentals}</div>
+    <div role="tabpanel" id={id + "panel2"} aria-labelledby={id + "tab2"} hidden={tab !== 2}><Scenario/></div>
   </>;
 }
 

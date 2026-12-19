@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Query
 import accounts
 from account_api import router
 from rental_api import router as rental_router
+from jeonse import activity_api, personal_api
 from database import connect
 from districts import DISTRICTS
 from district_summary import district_summaries
@@ -40,12 +41,15 @@ async def lifespan(app):
     app.state.model = load_model()
     model_fingerprint()  # Read together with the model, so both describe the same file.
     app.state.explain_baseline = load_explain_baseline(app.state.model)
+    activity_api.startup(app)
     yield
 
 
 app = FastAPI(title="집핏 예측 API", lifespan=lifespan)
 app.include_router(router)
 app.include_router(rental_router)
+app.include_router(activity_api.router)
+app.include_router(personal_api.router)
 
 
 @app.exception_handler(ModelApprovalError)
