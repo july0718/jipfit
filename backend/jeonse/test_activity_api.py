@@ -8,6 +8,18 @@ from . import activity_api as api
 from .activity import _success, failure
 
 
+class PublicAppTests(TestCase):
+    def test_range_routes_absent(self):
+        from main import app
+
+        client = TestClient(app)
+        self.addCleanup(client.close)
+        for method, path in (("GET", "/internal/jeonse/raw"), ("POST", "/internal/jeonse/publish"),
+                             ("GET", "/internal/jeonse/range"), ("GET", "/api/jeonse/range")):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(client.request(method, path).status_code, 404)
+
+
 class ActivityApiTests(TestCase):
     def setUp(self):
         self.app = FastAPI()

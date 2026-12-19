@@ -3,9 +3,6 @@ import {areaKey, contracts, indicatorPercent, dashboardIndicators as jeonseIndic
   readRentals, rentalPeriods, rentalRange, rentalUrl, rentalValue} from "./rentals.mjs";
 
 const states = {insufficient: "— 자료 부족", unavailable: "조회 실패", updating: "갱신 중"};
-// JP8 remains unregistered. No loader or customer-facing placeholder is mounted.
-const ENABLE_JP8_PUBLIC = false;
-const PriceRange = null;
 function Grade({result, main}) {
   return <span className="jr-grade" data-testid={main ? "grade" : undefined} data-grade={result?.grade}>
     {result?.grade ?? states[result?.status] ?? "조회 중"}
@@ -90,7 +87,6 @@ export function Dashboard({report, type, select, results, retry}) {
       <p>신규 전세 계약이 한 건 이상 관측될 가능성을 서울 내 다른 단지·면적과 비교했습니다. 매물 수나 원하는 가격의 계약을 보장하지 않습니다.</p>
       <h4>최근 {report.months}개월 신규 순수전세 실거래 범위 · {type.jeonse.n}건</h4>
       <strong>{rentalRange(type.jeonse)}</strong> <small>최소 / 중앙 / 최대</small>
-      {ENABLE_JP8_PUBLIC && PriceRange && <PriceRange type={type}/>}
     </section>
     <Risk type={type} report={report}/>
     <section>

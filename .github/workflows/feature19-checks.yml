@@ -36,7 +36,7 @@ jobs:
           back="^backend/|^frontend/_worker\.js$|^compose\.yaml$|^\.env\.example$|^\.gitignore$|^development/tools/|^frontend/public/metadata/|^\.github/workflows/deploy-pages\.yml$|$ci"
           echo "frontend=$(grep -Eq "$front" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "backend=$(grep -Eq "$back" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          changed_tests=$(grep -E '^backend/(.*/)?test_[^/]+\.py$' <<<"$files" | tr '\n' ' ' || true)
+          changed_tests=$(git -c core.quotepath=false diff --name-only --diff-filter=d "$BASE"...HEAD -- 'backend/**/test_*.py' 'backend/test_*.py' | tr '\n' ' ')
           echo "backend_tests=$changed_tests" >> "$GITHUB_OUTPUT"
 
   frontend:

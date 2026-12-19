@@ -1,4 +1,2 @@
 backend/data/** text eol=lf
 backend/jeonse/artifacts/** -text
-backend/jeonse/shadow.py text eol=lf
-backend/jeonse/range_features.py text eol=lf

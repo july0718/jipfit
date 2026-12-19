@@ -15,7 +15,6 @@ ALLOWED = (
     "JIPFIT_LIFECYCLE_PARITY_SRC",
     "jipfit-model-lab is not available",
     "torch is required",
-    "frozen JP8 integration requires LightGBM and the service artifact",
 )
 
 def path_to_module(path_str: str) -> str:

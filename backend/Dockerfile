@@ -2,17 +2,21 @@ FROM python:3.14.11-slim
 WORKDIR /app
 COPY requirements.txt requirements-lab.txt ./
 ARG LAB=0
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
-    && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir -r requirements.txt \
-    && if [ "$LAB" = "1" ]; then pip install --no-cache-dir -r requirements-lab.txt; \
-       else pip install --no-cache-dir lightgbm==4.6.0; fi
+RUN if [ "$LAB" = "1" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+        && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir -r requirements-lab.txt; \
+    else pip install --no-cache-dir -r requirements.txt; fi
 ENV OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 COPY indexed_reference.py backfill_history.py import_coordinates.py districts.py district_summary.py refresh.py automatic_metadata.py lifecycle_results.py lifecycle_inbox.py molit.py features.py fetch_macro.py macro_features.py ./
 COPY apply_lifecycle_baseline.py delete_complexes.py lifecycle_admin.py facilities.py station_openings.py planned_stations.py rent_trades.py macro_series.py supply_release_dates.csv redevelopment.py building_ledger.py reb_stats.py ./
 COPY forecast_tracking.py import_backtest.py performance_report.py price_metrics.py public_forecast.py ./
 COPY rental_api.py rentals.py rental_ingest.py rental_update.py ./
-COPY db/rental_trades.sql db/zz_rental_activity.sql db/jeonse_shadow.sql db/
-COPY jeonse/ jeonse/
+COPY db/rental_trades.sql db/zz_rental_activity.sql db/
+COPY jeonse/__init__.py jeonse/activity.py jeonse/activity_api.py jeonse/activity_features.py \
+    jeonse/dashboard.py jeonse/personal.py jeonse/personal_api.py jeonse/verify.py jeonse/
+COPY jeonse/artifacts/jp6b4_manifest.json jeonse/artifacts/jp1_activity_model.joblib \
+    jeonse/artifacts/model_manifest.json jeonse/artifacts/jp6b_spec.json \
+    jeonse/artifacts/jp6b4_final_complex_map.csv jeonse/artifacts/jp6b4_area_allowlist.csv jeonse/artifacts/
 RUN python -B -m jeonse.verify
 COPY lifecycle_check/*.py lifecycle_check/
 COPY data/school_reference.json data/future_info.json data/market_outlook_24m.json data/
