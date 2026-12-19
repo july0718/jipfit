@@ -81,7 +81,6 @@ test("the small line of a price pin names the trade basis before the same pyeong
   const exclusive = {marker_price_manwon: 154000, last_pyeong: null, last_area: 68.78, representative_area: 69.74, area_group: 70};
   const pin = describePin(plainPin("A", [exclusive]), null, null, {});
   assert.ok(pin.lines.some(line => line[1] === "실 20평"));
-  assert.match(pin.title, /실거래 전용 20\.8평/);
   assert.match(pin.ariaLabel, /전용 20\.8평/);
 });
 
@@ -188,7 +187,7 @@ test("both map paths take their stacking order from pinZIndex", () => {
 });
 
 test("both map paths render the shared pin aria-label and the shared basis line", () => {
-  assert.match(componentSource, /function markerContent\(\{[^}]*ariaLabel[^}]*\}\)/);
+  assert.match(componentSource, /function markerContent\(\{[^}]*ariaLabel[^}]*\}, tip\)/);
   assert.match(componentSource, /card\.setAttribute\("aria-label", ariaLabel\)/);
   assert.match(componentSource, /aria-label=\{ariaLabel\}/);
   assert.doesNotMatch(componentSource, /aria-label=\{pin\.jeonse \? title : undefined\}/);
@@ -286,7 +285,7 @@ test("both maps wire the control: Naver checks the pressed element, the coordina
   const app = readFileSync(new URL("./app.jsx", import.meta.url), "utf8");
   assert.match(app, /onCompare=\{\(row, remove\) => remove \? removeCompared\(row\) : toggleCompared\(row\)\}/);
   // The marker signature is built from the rendered content, so a state change redraws the marker.
-  assert.match(componentSource, /JSON\.stringify\(\[pin\.latitude, pin\.longitude, content, description\.title, zIndex\]\)/);
+  assert.match(componentSource, /JSON\.stringify\(\[pin\.latitude, pin\.longitude, content, zIndex\]\)/);
 });
 
 // ---- H: the house-shaped pin ----

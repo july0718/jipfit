@@ -278,6 +278,26 @@ thead th { color:var(--muted); font-size:12px; }
 .facility-marker[data-type=station] b, .facility-marker[data-type=planned] b { color:#1d4ed8; }
 .facility-marker[data-type=school] b { color:#6d28d9; }
 .coordinate-map .facility-marker { position:absolute; z-index:3; }
+/* The card shown next to the marker under the mouse */
+.map-hover-card { position:absolute; left:0; top:0; z-index:1020; width:max-content; max-width:min(264px,calc(100% - 16px)); padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius-card); background:var(--paper); box-shadow:var(--shadow-lg); color:var(--ink); font-size:12px; line-height:1.45; pointer-events:none; animation:hover-card-in .12s ease-out; }
+.map-hover-card.plain { padding:7px 11px; border-radius:var(--radius); font-weight:600; }
+.map-hover-card .hover-name { display:block; font-size:14px; font-weight:700; overflow-wrap:anywhere; }
+.map-hover-card .hover-sub { display:block; color:var(--muted); }
+.map-hover-card .hover-price { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px; margin:8px 0 0; }
+.map-hover-card .hover-price small { flex-basis:100%; color:var(--muted); font-size:11px; }
+.map-hover-card .hover-price strong { color:var(--ink); font-size:18px; }
+.map-hover-card dl { display:grid; gap:3px; min-width:188px; margin:9px 0 0; padding-top:8px; border-top:1px solid var(--line); }
+.map-hover-card dl > div { display:flex; justify-content:space-between; gap:16px; }
+.map-hover-card dt { color:var(--muted); }
+.map-hover-card dd { margin:0; font-weight:700; }
+.map-hover-card .tone-up { color:var(--up); }
+.map-hover-card .tone-down { color:var(--down); }
+.map-hover-card .hover-caution { margin:7px 0 0; color:var(--muted); font-size:11px; }
+.map-hover-card .hover-facility { display:flex; align-items:flex-start; gap:10px; }
+.map-hover-card .hover-facility img { flex:none; width:32px; height:32px; }
+.map-hover-card .hover-distance { display:block; margin-top:4px; }
+@keyframes hover-card-in { from { opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .map-hover-card { animation:none; } }
 .map-zoom { position:absolute; right:12px; top:50%; display:grid; gap:4px; z-index:4; }
 .map-zoom button { width:36px; height:36px; padding:0; font-size:20px; box-shadow:0 2px 6px rgb(25 31 40 / 16%); }
 
@@ -855,6 +875,9 @@ thead th { color:var(--muted); font-size:12px; }
 .quick-chips .chip[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
 
 .map-layers { position:absolute; top:12px; right:12px; z-index:1000; display:grid; gap:6px; justify-items:end; max-width:min(220px,60%); }
+/* Only the switches take the mouse; the empty space beside them belongs to the pins behind. */
+.map-layers { pointer-events:none; }
+.map-layers > .layer-toggle { pointer-events:auto; }
 .map-layers .layer-count { margin:0; padding:5px 11px; border-radius:8px; background:var(--accent); color:#fff; font-size:12px; font-weight:800; box-shadow:0 2px 8px rgb(25 31 40 / 16%); }
 .layer-toggle { display:flex; align-items:center; gap:6px; min-height:36px; padding:4px 11px; border:1px solid var(--line); border-radius:8px; background:var(--paper); box-shadow:0 2px 8px rgb(25 31 40 / 16%); font-size:12px; font-weight:700; cursor:pointer; }
 .layer-toggle[data-on=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }

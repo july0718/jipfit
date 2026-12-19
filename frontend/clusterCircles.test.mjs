@@ -133,7 +133,7 @@ test("the circle shows only its number, names its action, and keeps a 44px press
   const circle = {complex_id: "cluster:a:15", count: 15, ids: ["a"], latitude: 37.5, longitude: 127.1, radius: circleRadius(15)};
   const description = describePin(circle, null, null, {});
   assert.deepEqual(description.lines, [["b", "15"]]);
-  assert.equal(description.title, "15개 단지, 눌러서 확대");
+  assert.equal(description.ariaLabel, "15개 단지, 눌러서 확대");
   assert.equal(description.ariaLabel, "15개 단지, 눌러서 확대");
   assert.deepEqual(description.circle, {diameter: 39, box: 44});
   assert.deepEqual(description.anchor, [22, 22]);
@@ -143,7 +143,7 @@ test("the circle shows only its number, names its action, and keeps a 44px press
   assert.match(html, /<b>15<\/b>/);
   const big = describePin({...circle, count: 1204, radius: 40}, null, null, {});
   assert.deepEqual(big.lines, [["b", "1,204"]]);
-  assert.equal(big.title, "1,204개 단지, 눌러서 확대");
+  assert.equal(big.ariaLabel, "1,204개 단지, 눌러서 확대");
   assert.match(big.className, /\bbig\b/);
   assert.deepEqual(big.circle, {diameter: 80, box: 80});
   assert.match(describePin(circle, null, "a", {}).className, /hovered/);

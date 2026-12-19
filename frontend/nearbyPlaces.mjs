@@ -64,7 +64,7 @@ const MARKERS = {
 export function facilityMarker([name, kind, metresAway, , , type]) {
   const label = type === "station" && !name.endsWith("역") ? name + "역" : name;
   const distance = Number.isFinite(metresAway) ? Math.round(metresAway).toLocaleString("ko-KR") + "m" : "";
-  return {type, label, distance, title: [label, kind, distance].filter(Boolean).join(" · "),
+  return {type, label, kind, distance,
     src: "data:image/svg+xml," + encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">${MARKERS[type]}</svg>`)};
 }

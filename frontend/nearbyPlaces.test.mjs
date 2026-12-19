@@ -40,7 +40,7 @@ test("nearby rows and markers preserve existing places and count academies only"
   const markers = facilityPlaces(existing, { nearby, future_info }).map(facilityMarker);
   assert.deepEqual(markers.map(m => [m.label, m.distance]).slice(0, 3),
     [["한티역", "50m"], ["초교", "100m"], ["마트", "1,234m"]]);
-  assert.equal(markers[0].title, "한티역 · 수인분당선 · 50m");
+  assert.equal(markers[0].kind, "수인분당선");
   assert.equal(new Set(markers.map(m => m.src)).size, 6, "every kind has its own picture");
   const shape = m => decodeURIComponent(m.src).match(/<(circle|path|rect)/)[1];
   assert.deepEqual(markers.map(shape), ["circle", "path", "rect", "rect", "rect", "circle"]);
