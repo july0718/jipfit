@@ -197,7 +197,7 @@ export function DistrictSummary({ district, districts = [], narrow = false }) {
       {jeonse != null && <RankRow label="전세지수 1년" stat={jeonseStat} format={percent}
         sub={summary.jeonse_month ? summary.jeonse_month + " 기준" : ""}
         valueText={formatChange(jeonse)} valueClass={changeClass(jeonse)}/>}
-      {summary.trades_1y != null && <RankRow label="거래 1년" stat={trades} format={count}
+      {summary.trades_1y != null && <RankRow label="거래 1년" stat={trades} format={value => count(value) + "건"}
         valueText={count(summary.trades_1y) + "건"}/>}
       <details className="district-basis">
         <summary>기준 보기</summary>

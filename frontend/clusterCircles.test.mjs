@@ -95,7 +95,7 @@ test("representative pins keep 190 x 150 px apart and are the busiest complexes"
   assert.equal(at14.find(pin => pin.count).ids[0], "a");
 });
 
-test("circles do not touch each other and no circle centre lies inside a pin box", () => {
+test("circles do not touch each other and no circle number lies under a pin box", () => {
   for (const zoom of [12, 13, 14, 15, 16]) {
     const pins = clusterMarkers(complexes, zoom, "c00007");
     const circles = pins.filter(pin => pin.count), singles = pins.filter(pin => !pin.count);
@@ -106,9 +106,10 @@ test("circles do not touch each other and no circle centre lies inside a pin box
     }
     for (const circle of circles) {
       const [cx, cy] = px(circle, zoom);
+      const half = String(circle.count).length * 4.5; // half the width of the number
       for (const pin of singles) {
         const [x, y] = px(pin, zoom);
-        assert.equal(cx > x - 39 && cx < x + 39 && cy > y - 72 && cy < y, false, `a circle hides under a pin at zoom ${zoom}`);
+        assert.equal(cx + half > x - 39 && cx - half < x + 39 && cy + 7 > y - 72 && cy - 7 < y, false, `a circle hides under a pin at zoom ${zoom}`);
       }
     }
   }

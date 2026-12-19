@@ -53,7 +53,9 @@ const PIN_GAP_X = 190, PIN_GAP_Y = 150;
 const PIN_HALF_WIDTH = 39, PIN_HEIGHT = 72;
 const CELL = 120; // world-pixel cell used to gather the first circles and to find neighbours
 const TOUCH_GAP = 4;
-const MOVE_OFFSET = 14; // how far outside a pin box a circle's centre is moved so its number stays readable
+// Half the space a circle's number takes (14px digits, 16px from 100), so a pin never covers any part of it.
+const numberHalfWidth = count => String(count).length * (count >= 100 ? 5 : 4.5) + 3;
+const NUMBER_HALF_HEIGHT = 10;
 
 export const circleRadius = count => Math.min(40, Math.max(16, 12 + 2 * Math.sqrt(count)));
 
@@ -193,19 +195,21 @@ export function clusterMarkers(items, zoom, selectedId, marked = []) {
   }
   circles = circlesLeft;
 
-  // A circle whose centre lies inside a pin box moves beside or below the box so its number stays visible;
+  // A circle whose number would lie under a pin box moves beside or below the box so the number stays visible;
   // circles that touch afterwards merge, then everything is checked again.
   for (let round = 0; round < 8; round++) {
     index = boxIndex();
     for (const circle of order(circles)) for (let tries = 0; tries < 3; tries++) {
+      const halfWidth = numberHalfWidth(circle.members.length);
       let inside = null;
       index.near(circle.x, circle.y, PIN_HEIGHT + 80, other => {
         const b = other.box;
-        if (circle.x > b.left && circle.x < b.right && circle.y > b.top && circle.y < b.bottom) { inside = b; return false; }
+        if (circle.x > b.left - halfWidth && circle.x < b.right + halfWidth &&
+          circle.y > b.top - NUMBER_HALF_HEIGHT && circle.y < b.bottom + NUMBER_HALF_HEIGHT) { inside = b; return false; }
       });
       if (!inside) break;
-      const options = [[inside.left - MOVE_OFFSET, circle.y], [inside.right + MOVE_OFFSET, circle.y],
-        [circle.x, inside.bottom + MOVE_OFFSET]];
+      const options = [[inside.left - halfWidth, circle.y], [inside.right + halfWidth, circle.y],
+        [circle.x, inside.bottom + NUMBER_HALF_HEIGHT]];
       options.sort((p, q) => Math.hypot(p[0] - circle.x, p[1] - circle.y) - Math.hypot(q[0] - circle.x, q[1] - circle.y));
       [circle.x, circle.y] = options[0];
     }
