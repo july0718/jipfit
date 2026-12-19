@@ -5,13 +5,16 @@ import logging
 import re
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, ConfigDict, Field
 from psycopg.rows import tuple_row
 
 from database import connect
-from .activity import Activity, GRADES, NOTICE, failure
+from .activity import Activity, ExpansionLimit, GRADES, NOTICE, failure
 from .activity_features import Incomplete
 
 PUBLIC = "/api/rentals/activity"
+MAP_BODY_LIMIT = 128 * 1024
 KST = timezone(timedelta(hours=9))
 LOG = logging.getLogger(__name__)
 router = APIRouter()
@@ -28,6 +31,18 @@ def startup(app):
     except Exception as exc:
         LOG.warning("Activity unavailable (%s)", type(exc).__name__)
         app.state.activity = None
+
+
+def warmup(app):
+    model = app.state.activity
+    if model is None:
+        return
+    try:
+        with connect() as db:
+            db.row_factory = tuple_row
+            model.ensure_current(db, origin())
+    except Exception as exc:
+        LOG.warning("Activity warmup deferred (%s)", type(exc).__name__)
 
 
 def public_body(result):
@@ -87,3 +102,92 @@ def activity(request: Request, response: Response):
 @router.get(PUBLIC + "/batch")
 def activities(request: Request, response: Response):
     return _query(request, response, 64)
+
+
+class MapItem(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    complex_id: str = Field(min_length=1, max_length=256)
+    area_group: int = Field(gt=0)
+
+
+class MapQuery(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    items: list[MapItem] = Field(min_length=1, max_length=64)
+
+
+class MapSummaryQuery(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+
+def _map_area(result):
+    body = public_body(result)
+    return {key: body[key] for key in (
+        "exclusive_m2", "grade", "zero_active_notice", "zero_active_message") if key in body}
+
+
+def _map_prediction(model, groups):
+    if model is None:
+        raise Incomplete("Model unavailable")
+    t = origin()
+    with connect() as db:
+        db.row_factory = tuple_row
+        if groups is None:
+            edition, payload = model.map_summary(db, t)
+        else:
+            edition, month, grouped = model.predict_map(db, t, groups)
+    if t != origin():
+        raise Incomplete("Origin changed")
+    if groups is None:
+        return edition, payload
+    items = [dict(complex_id=cid, area_group=group,
+                  areas=[_map_area(result) for result in grouped[cid, group]])
+             for cid, group in groups]
+    return edition, dict(origin_month=month, items=items)
+
+
+@router.post(PUBLIC + "/map")
+async def activity_map(request: Request, response: Response):
+    return await _map_response(request, response, summary=False)
+
+
+@router.post(PUBLIC + "/map/summary")
+async def activity_map_summary(request: Request, response: Response):
+    return await _map_response(request, response, summary=True)
+
+
+async def _map_response(request, response, *, summary):
+    headers = {"Cache-Control": "no-store"}
+    if request.headers.getlist("X-Jipfit-Action") != ["1"]:
+        raise HTTPException(403, "다시 시도해 주세요.", headers=headers)
+    try:
+        if (request.query_params or
+                request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"):
+            raise ValueError
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > MAP_BODY_LIMIT:
+                raise HTTPException(413, "요청을 나누어 주세요.", headers=headers)
+            raw.extend(chunk)
+        if summary:
+            MapSummaryQuery.model_validate_json(raw)
+            groups = None
+        else:
+            query = MapQuery.model_validate_json(raw)
+            groups = [(item.complex_id, item.area_group) for item in query.items]
+            if any(not cid.strip() or "\x00" in cid for cid, _ in groups) or len(set(groups)) != len(groups):
+                raise ValueError
+    except ValueError:
+        raise HTTPException(422, "요청 형식을 확인해 주세요.", headers=headers) from None
+    try:
+        model = getattr(request.app.state, "activity", None)
+        edition, body = await run_in_threadpool(_map_prediction, model, groups)
+    except ExpansionLimit:
+        raise HTTPException(413, "요청을 나누어 주세요.", headers=headers) from None
+    except Exception as exc:
+        LOG.warning("Activity map unavailable (%s)", type(exc).__name__)
+        raise HTTPException(503, "전세 전망을 조회할 수 없습니다.", headers=headers) from None
+    headers["X-Jipfit-Edition"] = edition
+    if summary:
+        return Response(body, media_type="application/json", headers=headers)
+    response.headers.update(headers)
+    return body
