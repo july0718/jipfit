@@ -1,6 +1,8 @@
 import React, {useEffect, useRef, useState} from "react";
-import {areaKey, contracts, indicatorPercent, dashboardIndicators as jeonseIndicators, kstMonth, loadActivities, pickType,
-  readRentals, rentalPeriods, rentalRange, rentalUrl, rentalValue} from "./rentals.mjs";
+import {ForecastTimeline} from "./PriceCharts";
+import {areaKey, contracts, depositRisk, indicatorPercent, dashboardIndicators as jeonseIndicators, koreanAmount, kstMonth,
+  loadActivities, parseDeposit, pickType, readRentals, renewalConclusion, rentalPeriods, rentalRange, rentalUrl, rentalValue,
+  riskDrops, sharesForecast, smallSampleLabel} from "./rentals.mjs";
 
 const states = {insufficient: "— 자료 부족", unavailable: "조회 실패", updating: "갱신 중"};
 function Grade({result, main}) {
@@ -37,6 +39,75 @@ function Risk({type, report}) {
   </section>;
 }
 
+const noRows = [];
+const dropText = drop => drop ? "-" + drop + "%" : "0%";
+
+function remainderText(value) {
+  if (value === 0) return "남는 금액 없음 (보증금과 같음)";
+  return koreanAmount(Math.abs(value)) + (value > 0 ? " 남음" : " 부족");
+}
+
+// 2년 위험 점검: 내 보증금과 직접 고른 하락 가정을 비교한다. 입력값은 저장하거나 서버로 보내지 않는다.
+function DepositCheck({type, report, sale = {}, scenario = {}, setScenario}) {
+  const {rows, forecast, areaGroup, groupLabel} = sale;
+  const {drop = 20} = scenario;
+  const ready = depositRisk(type, null, drop);
+  if (!ready) return <div className="jr-check" data-testid="risk24">
+    <h3>2년 위험 점검</h3>
+    <strong>자료 부족</strong>
+    <p>최근 {report.months}개월 매매와 신규 전세를 비교할 거래가 부족해 계산하지 않습니다.</p>
+  </div>;
+
+  const {median} = type.jeonse;
+  const text = scenario.text ?? String(Math.round(median));
+  const deposit = parseDeposit(text);
+  const result = depositRisk(type, deposit, drop);
+  const renewal = deposit == null ? null : renewalConclusion(Math.round(deposit * 105 / 100), median);
+  const shared = sharesForecast(type, areaGroup);
+  const range = shared && forecast?.range_24;
+  const area = (type.exclusive_m2 ?? type.area) + "㎡";
+  const change = patch => setScenario?.({area: areaKey(type), text: scenario.text, drop, ...patch});
+
+  return <div className="jr-check" data-testid="risk24">
+    <h3>2년 위험 점검</h3>
+    <p>2년 뒤 집값이 내려가면 내 보증금을 집값으로 채울 수 있는지 계산해 봅니다.</p>
+    <div className="jr-check-inputs">
+      <label>내 보증금 (만원)
+        <input type="text" inputMode="numeric" autoComplete="off" value={text} aria-invalid={deposit == null}
+          onChange={event => change({text: event.target.value})}/>
+        <output>{koreanAmount(deposit) || "\u00a0"}</output>
+      </label>
+      <div role="group" aria-label="하락 가정">
+        <span>하락 가정 (2년 뒤)</span>
+        <Toggle items={riskDrops.map(value => [value, dropText(value)])} value={drop} change={value => change({drop: value})}/>
+      </div>
+    </div>
+    {result.smallSample && <em>{smallSampleLabel}</em>}
+    {deposit == null
+      ? <p className="jr-check-error" role="alert">보증금은 0보다 크고 1,000억원 이하인 숫자(만원)로 입력해 주세요. 올바르게 입력하면 다시 계산합니다.</p>
+      : <div aria-live="polite">
+        <dl>
+          <div><dt>{dropText(drop)} 가정 시 집값</dt><dd>{koreanAmount(result.price)}</dd></div>
+          <div data-tone={result.remainder < 0 ? "short" : undefined}><dt>보증금을 빼면</dt><dd>{remainderText(result.remainder)}</dd></div>
+          <div><dt>보증금과 같아지는 하락률</dt>
+            <dd>{result.breakEven == null ? "이미 보증금 이하" : rentalValue(-Math.round(result.breakEven * 10) / 10 || 0, "%")}</dd></div>
+        </dl>
+        {renewal && <p>재계약 비교 · {renewal.text}</p>}
+      </div>}
+    {shared ? <ForecastTimeline rows={rows || noRows} forecast={forecast} months={24}
+        saleBase={result.sale} dropPrice={result.price} deposit={deposit} startMonth={report.end_date.slice(0, 7)}/>
+      : <p className="jr-check-other">위에서 해당 평형을 선택하면 예측과 함께 볼 수 있습니다.</p>}
+    <ul className="jr-check-notes">
+      {shared && !range && <li>{forecast === undefined ? "예측값을 아직 불러오지 못해" : forecast ? "24개월 참고 범위가 없어" : "이 평형의 예측 자료가 없어"}
+        {" "}{forecast ? "예측은 1년까지만" : "보증금과 하락 가정만"} 표시합니다.</li>}
+      <li>하락 가정은 AI 예측이 아니라 직접 고른 계산입니다. 전용 {area}의 최근 {report.months}개월 매매 중앙값 {koreanAmount(result.sale)}({type.sale.n}건)에서 시작합니다.</li>
+      {shared && <li>그래프의 실거래와 예측은 {groupLabel || "같은 평형"} 묶음 기준이라 전용 {area}만의 매매 중앙값과 다를 수 있습니다.</li>}
+      {range && <li>24개월 범위는 참고용이며 과거 실측 포함률은 약 {Math.round(range.coverage_pct)}%입니다.</li>}
+      <li>등기부에 먼저 잡힌 대출과 경매 비용은 빠져 있어 실제 위험은 더 클 수 있습니다.</li>
+    </ul>
+  </div>;
+}
+
 function History({type}) {
   const [rental, setRental] = useState("jeonse");
   const [kind, setKind] = useState("new");
@@ -66,7 +137,7 @@ function forecast(type, results) {
   return type.exclusive_m2 == null ? {status: "insufficient"} : results[type.exclusive_m2];
 }
 
-export function Dashboard({report, type, select, results, retry}) {
+export function Dashboard({report, type, select, results, retry, sale, scenario, setScenario}) {
   const area = areaKey(type);
   const result = forecast(type, results);
   return <>
@@ -89,6 +160,8 @@ export function Dashboard({report, type, select, results, retry}) {
       <strong>{rentalRange(type.jeonse)}</strong> <small>최소 / 중앙 / 최대</small>
     </section>
     <Risk type={type} report={report}/>
+    <DepositCheck {...{type, report, sale, setScenario}}
+      scenario={scenario?.area === area ? scenario : {drop: scenario?.drop}}/>
     <section>
       <h3>단지 전체 면적 비교</h3>
       <p>최근 {report.months}개월 신규 순수전세 중앙값 기준 · 면적을 선택하면 상세 내역이 바뀝니다.</p>
@@ -105,7 +178,7 @@ export function Dashboard({report, type, select, results, retry}) {
   </>;
 }
 
-function Results({url, area, select, retry}) {
+function Results({url, area, select, retry, sale, scenario, setScenario}) {
   const [report, setReport] = useState(null);
   const [results, setResults] = useState({});
   const [attempt, setAttempt] = useState(0);
@@ -143,16 +216,22 @@ function Results({url, area, select, retry}) {
       {report.types.map(t => <option key={areaKey(t)} value={areaKey(t)}>{t.exclusive_m2 ?? t.area}㎡</option>)}
     </select>
   </section>;
-  return <Dashboard {...{report, type, select, results}} retry={() => {
+  return <Dashboard {...{report, type, select, results, sale, scenario, setScenario}} retry={() => {
     loaded.current.clear();
     setResults({});
     setAttempt(n => n + 1);
   }}/>;
 }
 
-function Panel({complexId, areaGroup, initialArea}) {
+function Panel({complexId, areaGroup, initialArea, rows, forecast, groupLabel}) {
   const [months, setMonths] = useState(12);
-  const [area, select] = useState(initialArea);
+  const [area, setArea] = useState(initialArea);
+  // 보증금 입력은 조회 기간을 바꾸거나 다시 조회해도 남고, 전용면적을 바꾸면 그 면적의 첫 값으로 돌아간다.
+  const [scenario, setScenario] = useState(null);
+  const select = next => {
+    setArea(next);
+    setScenario(prev => prev && prev.area !== next ? {drop: prev.drop} : prev);
+  };
   const [version, setVersion] = useState(0);
   const retry = () => setVersion(n => n + 1);
   const url = rentalUrl(complexId, areaGroup, months);
@@ -170,7 +249,8 @@ function Panel({complexId, areaGroup, initialArea}) {
     <div className="jr-row"><h2>전월세 현황</h2>
       <Toggle items={rentalPeriods.map(n => [n,n+"개월"])} value={months} change={setMonths}/>
     </div>
-    {url ? <Results key={url + ":" + version} {...{url, area, select, retry}}/> : <p>전월세 자료 부족</p>}
+    {url ? <Results key={url + ":" + version} {...{url, area, select, retry, scenario, setScenario}}
+      sale={{rows, forecast, areaGroup, groupLabel}}/> : <p>전월세 자료 부족</p>}
   </div>;
 }
 
