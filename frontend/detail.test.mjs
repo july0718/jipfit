@@ -207,7 +207,7 @@ test("B-2/B-3/B-5/B-6: detail header is compact, data sits outside and the first
   assert.match(header, /관심 ☆/);
   assert.match(header, /비교 담기/);
   assert.match(header, />메모</);
-  assert.equal(count(header, /role="tab"/g), 4);
+  assert.equal(count(header, /role="tab"/g), 5);
   assert.doesNotMatch(header, /detail-address|detail-meta/);
   const headerEnd = html.indexOf("</header>");
   assert.ok(html.indexOf("서울특별시 송파구 올림픽로 300") > headerEnd);
