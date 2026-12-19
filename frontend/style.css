@@ -642,7 +642,7 @@ thead th { color:var(--muted); font-size:12px; }
 .jr button, .jr select { background: white; width: auto; border-radius: 8px; border: 1px solid var(--line); padding: 8px 12px; max-width: 100%; }
 .jr .jr-toggle { display: flex; background: var(--fill); border-radius: 8px; padding: 3px; }
 .jr .jr-toggle button { border: none; background: transparent; color: var(--muted); }
-.jr .jr-toggle button[aria-pressed=true] { color: white; background: var(--ink); }
+.jr .jr-toggle button[aria-pressed=true] { color: white; background: var(--accent); }
 .jr .jr-hero { margin: 16px 0; background: var(--accent-soft); padding: 20px; border-radius: 12px; }
 .jr .jr-hero p { margin: 8px 0 0; color: var(--ink); }
 .jr .jr-grade { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; color: var(--muted); }
@@ -1283,6 +1283,9 @@ thead th { color:var(--muted); font-size:12px; }
 .radar-block { display:grid; gap:16px; grid-template-columns:minmax(0,340px) minmax(0,1fr); align-items:start; }
 .radar-figure { display:grid; gap:6px; justify-items:center; }
 .radar-figure > svg { width:100%; max-width:340px; height:auto; }
+.radar-ring { stroke:var(--line-strong); }
+.radar-axis-label, .position-change { fill:var(--ink); }
+.position-tick { fill:var(--muted); }
 .radar-legend { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:0; padding:0; list-style:none; }
 .radar-legend button { display:inline-flex; align-items:center; gap:4px; min-height:36px; padding:0 10px; font-size:12px; }
 .radar-legend button[aria-pressed=true] { border-color:var(--accent); background:var(--accent-soft); font-weight:700; }
@@ -1303,8 +1306,7 @@ thead th { color:var(--muted); font-size:12px; }
 .position-row { display:grid; grid-template-columns:minmax(7em,11em) minmax(0,1fr); align-items:center; gap:8px; min-height:34px; }
 .position-row.dim { opacity:.35; }
 .position-name { overflow-wrap:anywhere; font-size:13px; font-weight:700; }
-.position-row > svg { width:100%; max-width:420px; height:auto; }
-.position-axis > svg { max-width:420px; }
+.position-row > svg { display:block; width:100%; }
 .position-none { grid-column:2; margin-top:-6px; }
 .price-distribution { margin-top:22px; }
 .price-distribution h3 { margin:0 0 4px; font-size:16px; }
@@ -1316,6 +1318,7 @@ thead th { color:var(--muted); font-size:12px; }
 .dist-bar { height:12px; background:var(--soft); border-radius:3px; overflow:hidden; }
 .dist-bar i { display:block; height:100%; min-width:0; }
 .dist-count { text-align:right; }
+.dist-count.none { color:var(--muted); opacity:.6; }
 .dist-peak { color:var(--accent); font-size:11px; }
 .distribution-few { margin:0 0 6px; font-size:12px; color:var(--warn); }
 @media (max-width:959px) {

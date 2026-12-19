@@ -405,3 +405,12 @@ test("the price distribution uses the same bins, marks the busiest bin and warns
   assert.match(render(PriceDistribution, {columns: [{item: home("다단지", 84), data: null}], today}), /조회 중/);
   assert.match(render(PriceDistribution, {columns: [richColumn("다단지", {}, [])], today}), /최근 3년 실거래가 있는 단지가 없어요/);
 });
+
+test("the comparison drawings have the CSS they rely on and the positions fill the width", () => {
+  const css = readFileSync(new URL("./style.css", import.meta.url), "utf8");
+  assert.match(css, /\.radar-ring \{[^}]*stroke:/, "the pentagon grid is drawn only by this rule");
+  for (const name of ["radar-axis-label", "position-change", "position-tick"])
+    assert.match(css, new RegExp("\\." + name + "[^{]*\\{[^}]*fill:"), name);
+  assert.match(css, /\.dist-count\.none \{/);
+  assert.doesNotMatch(css.match(/\.position-row > svg \{[^}]*\}/)[0], /max-width/);
+});
