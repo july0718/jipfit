@@ -9,6 +9,7 @@ corrections and withdrawals. Both replace complete district-months only.
 """
 import argparse
 from datetime import datetime
+from decimal import Decimal
 from hashlib import sha256
 import json
 import os
@@ -17,6 +18,7 @@ import re
 
 import pandas as pd
 import psycopg
+from psycopg.types.json import Jsonb
 
 import rent_trades as source
 from molit import area_group
@@ -31,6 +33,7 @@ def ensure_schema(db):
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(%s)", (source.LOCK,))
         db.execute(SCHEMA.read_text(encoding="utf-8"))
+        db.execute(SCHEMA.with_name("zz_rental_activity.sql").read_text(encoding="utf-8"))
 
 
 def contract_kind(raw):
@@ -43,11 +46,11 @@ def contract_kind(raw):
     return "unknown"
 
 
-def clean_month(records, district, month, today, link):
+def clean_month(records, district, month, today, link, *, keys=None):
     """Keep exact source areas. The KST cut-off is today (observation, lag 0)."""
     result = {}
     cancelled = set()
-    for raw in records:
+    for index, raw in enumerate(records):
         raw = {k: str(v).strip() if v is not None else "" for k, v in raw.items()}
         if not all(AMOUNT.fullmatch(raw.get(k, "")) for k in ("deposit", "monthlyRent")):
             continue
@@ -76,6 +79,8 @@ def clean_month(records, district, month, today, link):
             continue
         if fingerprint in cancelled:
             continue
+        if keys is not None:
+            keys[index] = fingerprint
         result[fingerprint] = (district, cid, area_group(area), area, day, floor, deposit, rent,
                                "monthly" if rent else "jeonse", kind, fingerprint)
     return list(result.values())
@@ -97,7 +102,7 @@ def fetch_month(client, district, month):
         for item in items:
             raw = {node.tag: (node.text or "").strip() for node in item}
             required = {"sggCd", "dealYear", "dealMonth", "dealDay", "umdNm", "aptNm", "jibun",
-                        "deposit", "monthlyRent"}
+                        "deposit"}
             if len(raw) != len(item) or not required <= raw.keys() or not ("excluUseAr" in raw or "exclUseAr" in raw):
                 raise source.RentResponseError("Unexpected rent fields")
             if raw["sggCd"] != district or raw["dealYear"] + raw["dealMonth"].zfill(2) != month:
@@ -115,7 +120,29 @@ def fetch_month(client, district, month):
         page += 1
 
 
-def publish_month(db, district, month, today, records=None):
+def prepare_month(records, district, month, today, link):
+    keys = {}
+    published = clean_month(records, district, month, today, link, keys=keys)
+    surviving = {row[-1] for row in published}
+    rows, metadata = [], {}
+    for index, raw in enumerate(records):
+        if (str(raw.get("sggCd")) != district or
+                str(raw.get("dealYear")) + str(raw.get("dealMonth")).zfill(2) != month):
+            raise ValueError("Unexpected source district or month")
+        area = str(raw.get("excluUseAr") or raw.get("exclUseAr") or "").strip()
+        exact = Decimal(area) if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", area) else None
+        fields = tuple(str(raw[k]) if raw.get(k) is not None else None for k in ("aptSeq", "useRRRight"))
+        key = keys.get(index)
+        if key not in surviving:
+            key = None
+        rows.append((index + 1, Jsonb(raw), *fields, exact, key))
+        if key:
+            # Multiple original contracts may share the public fingerprint.
+            metadata[key] = tuple(a if a == b else None for a, b in zip(metadata.get(key, fields), fields))
+    return rows, [(*row, *metadata[row[-1]]) for row in published]
+
+
+def publish_month(db, district, month, today, records=None, *, collected_at=None):
     """With records=None, reconcile the stored collection under its writer lock."""
     if district not in source.DISTRICTS or not source.FIRST_MONTH <= month <= pd.Period(today, freq="M"):
         raise ValueError("Invalid district or month")
@@ -123,21 +150,56 @@ def publish_month(db, district, month, today, records=None):
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(%s)", (source.LOCK,))
         if records is None:
-            count = db.execute("SELECT rows FROM rent_collections WHERE district=%s AND month=%s",
+            count = db.execute("SELECT rows, collected_at FROM rent_collections WHERE district=%s AND month=%s",
                                bounds[:2]).fetchone()
             records = [raw for raw, in db.execute(
-                "SELECT raw FROM rent_trades WHERE district=%s AND contract_date >= %s AND contract_date < %s",
+                """SELECT raw FROM rent_trades WHERE district=%s AND contract_date >= %s AND contract_date < %s
+                   ORDER BY raw::text COLLATE "C" """,
                 bounds).fetchall()]
             if not count or count[0] != len(records):
                 raise ValueError("Missing or incomplete rent collection")
-        rows = clean_month(records, district, month.strftime("%Y%m"), today, source.linker(db, district))
+            collected_at = count[1]
+        if not records:
+            # Empty responses cannot prove that every contract was withdrawn.
+            return 0
+        collected_at = collected_at or datetime.now(source.KST)
+        if collected_at.utcoffset() is None:
+            raise ValueError("Collection timestamp needs a timezone")
+        cutoff = min(today, collected_at.astimezone(source.KST).date())
+        if month.start_time.date() > cutoff:
+            raise ValueError("Future collection month")
+        digest = sha256(json.dumps(records, ensure_ascii=False, sort_keys=True,
+                                   separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        event = (district, str(month), collected_at)
+        raw, rows = prepare_month(records, district, month.strftime("%Y%m"), cutoff, source.linker(db, district))
+        with db.cursor() as cursor:
+            cursor.execute("""SELECT collected_at, sha256 FROM rental_activity_collections
+                              WHERE district=%s AND month=%s ORDER BY collected_at DESC LIMIT 1""", event[:2])
+            previous = next(iter(cursor.fetchall()), None)
+            if previous and previous[0] == collected_at:
+                if previous[1] != digest:
+                    raise ValueError("Changed source for the same collection event")
+                return len(rows)
+            if previous and previous[0] > collected_at:
+                raise ValueError("Refusing to replace a newer collection")
+            cursor.execute("""INSERT INTO rental_activity_collections
+                              (district, month, collected_at, raw_count, sha256)
+                              VALUES (%s,%s,%s,%s,%s) RETURNING collection_id""",
+                           (*event, len(records), digest))
+            collection_id = cursor.fetchone()[0]
+            with cursor.copy("""COPY rental_activity_rows
+                                (collection_id, source_order, raw, apt_seq, use_rr_right, exact_area, fingerprint)
+                                FROM STDIN""") as stream:
+                for row in raw:
+                    stream.write_row((collection_id, *row))
         db.execute("DELETE FROM rental_trades WHERE district=%s AND contract_date >= %s AND contract_date < %s",
                    bounds)
         with db.cursor() as cursor:
             cursor.executemany("""INSERT INTO rental_trades
                 (district, complex_id, area_group, area, contract_date, floor, deposit_manwon,
-                 monthly_rent_manwon, rental_type, contract_kind, fingerprint)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", rows)
+                 monthly_rent_manwon, rental_type, contract_kind, fingerprint, apt_seq, use_rr_right, collection_id)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                               [(*row, collection_id) for row in rows])
         return len(rows)
 
 
@@ -170,8 +232,12 @@ def main(argv=None):
                 return
             for month in pd.period_range(args.start, args.end, freq="M"):
                 records = fetch_month(client, args.district, month.strftime("%Y%m")) if client else None
+                if records == []:
+                    raise ValueError("Empty snapshot, previous publication preserved")
                 n = publish_month(db, args.district, month, today, records)
                 print(f"{args.district} {month}: {n} published", flush=True)
+    except source.QuotaExceeded as exc:
+        parser.exit(2, f"Rental ingestion stopped ({exc})\n")
     except Exception as exc:
         parser.exit(1, f"Rental ingestion stopped ({type(exc).__name__})\n")
 

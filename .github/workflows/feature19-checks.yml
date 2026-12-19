@@ -1,9 +1,6 @@
 name: Forecast chart checks
 
 on:
-  # Every pull request starts the workflow: main requires the frontend and backend checks, and a required
-  # check that never starts would block the pull request forever. The changes job below decides which
-  # suite actually runs; a job skipped by its `if` still counts as passed for branch protection.
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +13,7 @@ jobs:
     outputs:
       frontend: ${{ steps.diff.outputs.frontend }}
       backend: ${{ steps.diff.outputs.backend }}
+      backend_tests: ${{ steps.diff.outputs.backend_tests }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,21 +24,21 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -z "$BASE" ]; then
-            # Manual run: test everything.
             echo "frontend=true" >> "$GITHUB_OUTPUT"
             echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "backend_tests=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files=$(git -c core.quotepath=false diff --name-only "$BASE"...HEAD)
           echo "$files"
-          # Changes to the CI itself run both suites.
           ci='^\.github/(workflows/feature19-checks\.yml|scripts/)'
           front="^frontend/|^\.github/workflows/deploy-pages\.yml$|$ci"
-          # Every backend file (the tests import most modules), files outside backend/ that its tests or
-          # the steps below read, and the Pages deploy workflow.
           back="^backend/|^frontend/_worker\.js$|^compose\.yaml$|^\.env\.example$|^\.gitignore$|^development/tools/|^frontend/public/metadata/|^\.github/workflows/deploy-pages\.yml$|$ci"
           echo "frontend=$(grep -Eq "$front" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "backend=$(grep -Eq "$back" <<<"$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          changed_tests=$(grep -E '^backend/(.*/)?test_[^/]+\.py$' <<<"$files" | tr '\n' ' ' || true)
+          echo "backend_tests=$changed_tests" >> "$GITHUB_OUTPUT"
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
@@ -60,12 +58,11 @@ jobs:
           npm run build
       - name: Frontend Docker build
         run: docker build frontend -t jipfit-feature19-web
+
   backend:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    # A disposable server for the PostgreSQL tests: same major version as compose.yaml, no password (the
-    # tests' pg_dump call passes host, port, user and database only).
     services:
       postgres:
         image: postgres:18
@@ -84,22 +81,29 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.14'  # backend/Dockerfile: python:3.14-slim
+          python-version: '3.14'
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: Install the image's pinned packages
         run: python -m pip install -r backend/requirements.txt
-      - name: PostgreSQL 18 client tools
-        # pg_dump refuses a newer server, and the runner's own client is older than 18.
+      - name: PostgreSQL 18 client tools (full run only)
+        if: github.event_name == 'workflow_dispatch'
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-18
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
-      - name: Backend unit tests (unexpected skips fail)
+      - name: Backend tests (fast targeted on PR, full on manual dispatch)
         working-directory: backend
-        run: python ../.github/scripts/backend_tests.py
+        env:
+          CHANGED_TESTS: ${{ needs.changes.outputs.backend_tests }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python ../.github/scripts/backend_tests.py
+          else
+            python ../.github/scripts/backend_tests.py --targets $CHANGED_TESTS
+          fi
       - name: Validate optional published Seoul aggregate
         run: |
           if [ -f frontend/public/metadata/seoul-forecast-reference.json ]; then

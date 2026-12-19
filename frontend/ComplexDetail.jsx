@@ -328,10 +328,12 @@ function TradeSummary({ rows }) {
 
 export default function ComplexDetail(props) {
   const { complex_id, area_group } = props.home;
-  return <DetailContent key={JSON.stringify([complex_id, area_group])} {...props}/>;
+  const [tab, setTab] = useState(props.initialArea ? 1 : 0);
+  return <DetailContent tab={tab} setTab={setTab} key={JSON.stringify([complex_id, area_group])} {...props}/>;
 }
 
 function DetailContent({
+  tab, setTab, initialArea,
   complex,
   home,
   onChangeGroup,
@@ -352,7 +354,7 @@ function DetailContent({
   const { detail } = useComplexInfo(complex.complex_id);
   const { data, error: forecastError, retry: retryForecast } = forecastState;
   const forecast = useMemo(() => sanitizeForecast(data), [data]);
-  const [longTerm, setLongTerm] = useState(false);
+  const [rentalsOpened, setRentalsOpened] = useState(tab === 1);
   const explanation = forecast?.explanation;
   const { rows: trades, error: tradesError, retry: retryTrades } = useTrades(home.complex_id, home.area_group);
 
@@ -426,15 +428,19 @@ function DetailContent({
       {partialNotice && <p className="partial-notice">일부 주택형 공급면적 미확인</p>}
     </div>
 
-    <OutlookTabs longTerm={longTerm} onChange={setLongTerm}>
+    <OutlookTabs tab={tab} onChange={next => {
+      if (next === 1) setRentalsOpened(true);
+      setTab(next);
+    }} rentals={rentalsOpened && <Rentals complexId={home.complex_id} areaGroup={home.area_group} initialArea={initialArea}/>}>
       <ForecastCard home={home} data={forecast} error={forecastError} retry={retryForecast}
         lastSyncAt={detail?.last_sync_at} report={report} onOpenPerformance={onOpenPerformance}
         months={forecastMonths} setMonths={setForecastMonths}/>
     </OutlookTabs>
 
-    {trades && <TradeSummary rows={trades}/>}
+    {tab === 0 && trades && <TradeSummary rows={trades}/>}
+    {tab === 2 && <HoldingConditions complex={complex}/>}
 
-    <details className="detail-facilities" open>
+    <details className="detail-facilities">
       <summary>주변 시설 · 단지 규모</summary>
       <FacilityList fields={scaleFields} facilities={complex.facilities}/>
       <p className="distance-note">참고 정보 · 예측 모델은 이 값을 쓰지 않습니다</p>
@@ -448,16 +454,14 @@ function DetailContent({
         {complex.facility_sources?.length > 0 && <><br/>자료 기준: {complex.facility_sources.join(" / ")}</>}</small>
     </details>
 
-    {!longTerm && <><h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p></>}
+    {tab === 0 && <>
+    <h3>과거 거래와 미래 전망</h3><p className="chart-context">과거 거래 표시 기간과 미래 예측 기간은 서로 달라요.</p>
     <div className="range-bar" role="group" aria-label="과거 거래 표시 기간"><span>과거 거래</span>
       {TRADE_RANGES.map(r => <button key={r.years} type="button" className="chip"
         aria-pressed={years === r.years} onClick={() => setYears(r.years)}>{r.label}</button>)}
     </div>
 
-    {!longTerm && <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>}
-
-    <HoldingConditions complex={complex}/>
-    <Rentals complexId={home.complex_id} areaGroup={home.area_group}/>
+    <ForecastTimeline rows={visibleRows || []} forecast={visibleForecast}/>
 
     <section className="trade-history" aria-label="실거래 이력">
       <h3>실거래 이력{visibleRows && <small> · {visibleRows.length.toLocaleString("ko-KR")}건</small>}</h3>
@@ -496,5 +500,6 @@ function DetailContent({
     </section>
 
     <p className="detail-footnote">가까운 전용면적의 거래를 묶어 예측합니다.</p>
+    </>}
   </section>;
 }

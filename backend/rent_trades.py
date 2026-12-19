@@ -102,8 +102,8 @@ def parse_page(content, *, expected_page=None):
     root = ET.fromstring(content)
     # The portal answers key and quota problems in its own envelope.
     code = root.findtext("header/resultCode") or root.findtext("cmmMsgHeader/returnReasonCode")
-    if code == QUOTA_CODE:
-        raise QuotaExceeded("Daily call quota reached")
+    if (code or "").strip() == QUOTA_CODE:
+        raise QuotaExceeded("Daily call quota reached (portal 22)")
     if code not in {"000", "00", "0000"}:
         raise RentResponseError(f"MOLIT rent response error (code {code})")
     if expected_page is not None:
@@ -133,9 +133,9 @@ class Client:
                 return parse_page(response.read(), expected_page=number if verify_page else None)
 
         try:
-            # HTTP 429 halves the rate and is tried again; only a 429 that persists stops the run.
+            # Public refresh (verified pages) stops immediately. Keep research pacing unchanged.
             return sources.paced_call("RTMSDataSvcAptRent", send,
-                                      lambda exc: isinstance(exc, HTTPError) and exc.code == 429)
+                                      lambda exc: not verify_page and isinstance(exc, HTTPError) and exc.code == 429)
         except HTTPError as exc:
             if exc.code == 429:
                 raise QuotaExceeded("Daily call quota reached (HTTP 429)") from None

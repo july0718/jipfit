@@ -1926,7 +1926,9 @@ def run_once(districts=None, *, metadata_dir=None, now=None, lifecycle_provider=
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--once", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true")
+    mode.add_argument("--rentals-only", action="store_true")
     parser.add_argument("--district", choices=DISTRICTS)
     parser.add_argument("--metadata-dir", type=Path)
     args = parser.parse_args()
@@ -1936,6 +1938,10 @@ def main():
         if args.district
         else list(DISTRICTS)
     )
+
+    if args.rentals_only:
+        import rental_update
+        raise SystemExit(rental_update.run(districts))
 
     if args.once:
         run_once(districts, metadata_dir=args.metadata_dir)
@@ -1968,6 +1974,10 @@ def main():
             failed.extend(sync_facilities())
             failed.extend(snapshot_forecasts())
             failed.extend(evaluate_forecast_outcomes())
+            # Rental quota must never trigger a retry of the sales job.
+            import rental_update
+            rental_status = rental_update.run(districts)
+            print(f"Rental refresh exit={rental_status}", flush=True)
             return failed
 
         while True:

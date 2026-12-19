@@ -10,6 +10,7 @@ import Account, { NoteEditor, useAccount } from "./Account";
 import DistrictMap from "./DistrictMap";
 import ComplexList, { DistrictSummary, sortComplexes } from "./ComplexList";
 import { isPublicMonth, publicComparisonProfile } from "./publicForecast.mjs";
+import Personal from "./Personal";
 import ComplexDetail, { useForecast } from "./ComplexDetail";
 import Comparison from "./Comparison";
 import Performance from "./Performance";
@@ -21,6 +22,7 @@ import { EMPTY_FILTERS, matchingComplex } from "./housingAnalysis.mjs";
 import { dongOf, groupPyeongLabel, markerGroup } from "./display.mjs";
 import { readReportOnce } from "./performance.mjs";
 
+const entry = new URLSearchParams(window.location.search);
 const MAX_COMPARED = 4;
 const LIST_STEP = 100;
 const REFRESH_MS = 5 * 60 * 1000;
@@ -275,10 +277,10 @@ function App() {
 
   const forecastState = useForecast(home?.complex_id, home?.area_group);
 
-  const select = useCallback((complexId, areaGroup) => {
+  const select = useCallback((complexId, areaGroup, initialArea) => {
     request.current += 1;
-    if (!navState.current?.selection) pushNav("detail");
-    setSelection({complexId, areaGroup});
+    if (!initialArea && !navState.current?.selection) pushNav("detail");
+    setSelection({complexId, areaGroup, initialArea});
     setNoteOpen(false);
     setPanel(p => ({...p, view: "detail", open: true}));
   }, [pushNav]);
@@ -294,22 +296,38 @@ function App() {
     return complex;
   }, [load]);
   // Opens a complex that may be outside the loaded districts and moves the map to it.
-  const goTo = useCallback(async (complexId, areaGroup) => {
+  const goTo = useCallback(async (complexId, areaGroup, initialArea) => {
     const turn = ++request.current;
     try {
       const complex = await findComplex(complexId);
       if (turn !== request.current) return;
       const passing = matchingComplex(complex, filters);
       select(complexId, areaGroup ?? (markerGroup(passing?.groups) || markerGroup(complex.groups) ||
-        complex.groups[0]).area_group);
+        complex.groups[0]).area_group, initialArea);
       if (positionedComplexes([complex]).length) map.current?.focus(complex.latitude, complex.longitude, 16);
     } catch (err) {
       if (turn === request.current) setNotice(err.message);
     }
   }, [findComplex, filters, select]);
 
+  const openedEntry = useRef(false);
+  useEffect(() => {
+    const id = entry.get("complex_id");
+    const area = entry.get("exclusive_m2");
+    if (openedEntry.current || !id || !districts.some(d => d.name === districtOf(id)) ||
+        !/^\d{1,6}(?:\.\d{1,18})?$/.test(area) || Number(area) <= 0) return;
+    openedEntry.current = true;
+    setRegion({district:districtOf(id), dong:""});
+    setPinned(districtOf(id));
+    // Match the sale model's nearest 5㎡ group, keeping the original decimal string for rentals.
+    const units = Number(area) / 5;
+    const nearest = units % 1 === .5 ? 2 * Math.round(units / 2) : Math.round(units);
+    goTo(id, nearest * 5, area);
+  }, [goTo, districts]);
+
   const closeDetail = () => closeLayer("detail", () => {
     request.current += 1;
+    if (openedEntry.current) window.history.replaceState(null, "", window.location.pathname);
     setSelection(null);
     setPanel(p => ({...p, view: "list", open: true}));
   });
@@ -439,6 +457,7 @@ function App() {
           onPickComplex={complex => goTo(complex.complex_id)}/>
       </div>
       <div className="top-bar-actions">
+        <a className="personal-link top-bar-button" href="?personal=1">맞춤 전세</a>
         <button type="button" className="top-bar-button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
         <button type="button" className="top-bar-button" onClick={openPerformance}>예측 성능</button>
         <div className="top-account"><AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
@@ -462,6 +481,7 @@ function App() {
           <span className="panel-title">{PANEL_TITLES[panel.view]}</span>
           {panel.view === "account" && <button type="button" onClick={backFromAccount}>닫기</button>}
           <div className="panel-menu" role="group" aria-label="메뉴">
+            <a className="personal-link" href="?personal=1">맞춤 전세</a>
             <button type="button" onClick={() => setConditionsOpen(true)}>조건으로 찾기</button>
             <button type="button" onClick={openPerformance}>예측 성능</button>
           </div>
@@ -485,7 +505,7 @@ function App() {
               favoriteOf={favoriteOf} onToggleFavorite={toggleFavorite}/>
           </div>
           {selection && <div key={selection.complexId} className={paneClass("detail")}>
-            {home ? <ComplexDetail complex={selectedComplex} home={home} onBack={closeDetail}
+            {home ? <ComplexDetail initialArea={selection.initialArea} complex={selectedComplex} home={home} onBack={closeDetail}
                 onChangeGroup={areaGroup => setSelection({complexId: selection.complexId, areaGroup})}
                 comparedGroup={saved?.area_group} onToggleCompare={toggleCompared}
                 forecastState={forecastState}
@@ -531,4 +551,4 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("root")).render(<App/>);
+createRoot(document.getElementById("root")).render(entry.get("personal") === "1" ? <Personal/> : <App/>);

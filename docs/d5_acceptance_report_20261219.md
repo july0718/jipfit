@@ -1,0 +1,60 @@
+# 전세 AI 2차 PR · D5 인수 시험
+
+2026-12-19 · 로컬 `feat/jeonse-ai-pr2` · 최종 검토용
+
+## 검증 결과
+
+| 항목 | 확인 내용 | 판정 |
+|---|---|---|
+| 백엔드 | 전수 실행 중 | 대기 |
+| 최종 보완분 재검증 | 신규 PG18에 SQL 2회 적용. 수집·기존 전월세 43건과 전세 서비스 40건 모두 통과. 전체 건수와 중복 합산하지 않음 | PASS |
+| 프론트 | 기존 121건과 신규 16건 전부 통과. esbuild 0.25.12로 제품 진입점 번들·압축 성공 | PASS |
+| 지도 | 마커 병합·선택·확대, 구 중심, 로드 범위, 단지 그룹 6개 검사 | PASS |
+| 상세 | 3탭, 전망·부담·내역 3블록, 활발·보통·희소, 0건 주의, 자료 부족, N=1, 4필터, 정확 면적 4개 대조 | PASS |
+| 매매·장기 | 잠실엘스 59.96㎡ 매매 3·6·12개월, 1만에 연 10% 가정 시 5년 후 16,105.1. 매매 표본이 부족한 별도 조회 5회는 예상한 404 | PASS |
+| 개인화 | A·B 기본 OFF에서 개인화 추론 요청 0회. 격리 ON에서 기본 목록 순서 유지, 양쪽 503 주입 시 비AI 결과 유지, OFF 복귀 320 ms | PASS |
+| 고객 노출 | 전세 응답·DOM의 JP8 및 AI 확률·점수·순위·컷오프 검출 0건. 공개 앱 차단 경로 4개 404, 별도 내부 앱 외부 요청 403 | PASS |
+| 내부 발행 | 2026-12 모의 발행 5,790행, 재발행 추가 0행, 기준월 지정 422. 다섯 분위수 확인. 보정 근거가 없어 raw_only 유지 | PASS |
+
+Windows Python 3.14.11, 격리 PG18 복제본(서울 25구 × 19개월), 통합 FastAPI와 제품 번들, Chrome 159.0.8154.59로 시험했다. 1280px·375px에서 문서 가로 넘침과 페이지 오류는 0건이다. 개인화 12건씩 30회 로컬 HTTP 응답 시간은 p50 245.51 ms, p95 274.12 ms였다. 전수 시험을 병행한 단일 PC 측정이며 운영 성능 기준으로 사용하지 않는다.
+
+Chrome은 로컬 테스트 서버에서 번들을 제공받았다. 외부 지도 SDK와 키 로딩을 차단해 실제 타일은 확인하지 않았다. Worker는 모의 원본으로 검사했고 nginx와 Dockerfile은 설정 검토만 했다. 플래그 전환은 시험 프로세스에서만 수행했다. Shadow 발행분은 전향 검증 실적에서 제외한다.
+
+## 갱신과 고정 모델
+
+일간 작업 말미와 `refresh.py --rentals-only`가 같은 함수를 사용한다. 한국 시각 매월 1일은 건너뛰고 t~t−2는 매일, t−13~t−3과 t−25~t−21은 누락분만 수집한다. 구월 단위로 원문과 정제본을 함께 반영한다. 빈 응답은 기존 게시를 유지하며 월세 누락은 원문에만 보존한다. 취소·정정 의심 판본은 추론에서 차단한다.
+
+| 모의 입력과 실제 PG18 적재 | 결과 |
+|---|---|
+| 정상·중복 재처리 | 원문 2행 → 정제 1행, 재처리 중복 0행. 59.960123㎡, apt_seq, 원문 use_rr_right, collection_id 보존 |
+| HTTP 429 | 요청 1회, 재시도 0회, 종료 2 |
+| 포털 코드 22 | 요청 1회, 재시도 0회, 종료 2 |
+| 갱신 전후 | 매매·전세 모델 3개 해시 동일. 갱신 모듈의 학습·모델 저장 호출 금지 검사 및 동결 파일 9개 SHA-256 검증 통과 |
+
+단독 명령은 성공 0, 오류·보류 1, 한도 소진 2로 종료한다. 상시 스케줄러는 전월세 결과 코드를 기록하고 해당 일자 한도 소진을 DB에서 확인해 추가 요청을 막는다. 매매 갱신 재시도와 분리했다.
+
+## 제품 경로와 변경 파일
+
+- `GET /api/rentals?exact=true`와 `GET /api/rentals/activity`, `/batch`를 사용한다. 단지 한 곳에 정확 면적 1개 또는 1~64개를 받고 허용 명부 밖은 자료 부족으로 처리한다. 서울 경계값을 판본별로 계산하고 요청 시 고정 모델로 추론한다.
+- `/api/personal/` 아래 GET config·districts·homes, POST search·renewal·activity를 둔다. A는 신규 중앙값이 예산의 90% 이하면 여유, 예산 이하면 적정, 초과 시 도전이다. B는 보증금 × 1.05 가정과 3km 이내 대안을 제공한다. 검색 기본 정렬은 변경하지 않았다.
+- 별도 `jeonse.internal:app`만 `/internal/jeonse/` 아래 raw·range·publish를 제공한다. 루프백과 프록시 헤더 차단이 필요하다. 원천 재수집 후에도 확정된 실적 판본을 재사용한다.
+
+### 파일 목록
+
+제품 저장소 55개 경로(보고서 포함). 루트 계획·아키텍처 문서와 D5-PR2 시험 자료는 저장소 밖에 둔다.
+
+- `./` · `.gitattributes`, `compose.yaml`
+- `backend/` · `Dockerfile`, `main.py`, `refresh.py`, `rent_trades.py`, `rental_api.py`, `rental_ingest.py`, `rental_update.py`, `test_rental_update.py`
+- `backend/db/` · `jeonse_shadow.sql`, `zz_rental_activity.sql`
+- `backend/jeonse/` · `__init__.py`, `activity.py`, `activity_api.py`, `activity_features.py`, `dashboard.py`, `internal.py`, `personal.py`, `personal_api.py`, `range_features.py`, `shadow.py`, `test_activity.py`, `test_activity_api.py`, `test_dashboard.py`, `test_features.py`, `test_internal.py`, `test_personal.py`, `test_personal_api.py`, `test_range_features.py`, `test_shadow.py`, `verify.py`
+- `backend/jeonse/artifacts/` · `jp1_activity_model.joblib`, `jp6b4_area_allowlist.csv`, `jp6b4_final_complex_map.csv`, `jp6b4_manifest.json`, `jp6b_spec.json`, `jp8r4_manifest.json`, `jp8r4_quantile_model.joblib`, `jp8r4_runtime.py`, `model_manifest.json`
+- `docs/` · `d5_acceptance_report_20261219.md`
+- `frontend/` · `ComplexDetail.jsx`, `Dockerfile`, `LongTerm.jsx`, `Personal.jsx`, `Rentals.jsx`, `_worker.js`, `app.jsx`, `nginx.conf`, `personal.test.mjs`, `rentalActivity.test.mjs`, `rentals.mjs`, `style.css`, `worker.test.mjs`
+
+## 운영 전 수동 승인
+
+- [ ] 기존 로컬 선행 커밋과 PR 차이를 구분해 검토하고 커밋·푸시 승인을 받는다.
+- [ ] 운영 DB 백업과 복구 절차를 확인하고 별도 승인 후 기본 테이블, zz_rental_activity.sql, jeonse_shadow.sql을 적용한다. 원문 판본 완전성·정밀 면적·중복과 첫 수집 한도를 점검한다.
+- [ ] Docker 빌드·재시작과 배포를 별도 승인받고 Linux의 libgomp1·LightGBM 4.6.0, 동결 해시, 단건·배치 응답, 실제 프록시 차단과 지도 표시를 재확인한다.
+- [ ] 두 공개 확장 플래그는 false로 유지한다. 개인화 활동 배지는 별도 승인, JP8은 공시 시차를 반영한 연속 12개월 전향 검증 및 수동 승인 이후에만 공개를 검토한다. 내부 발행은 별도 권한과 실행 일정을 확인한다.
+- [ ] 문제 발생 시 갱신 중단·기존 이미지 복귀·DB 복구 여부를 승인받는다. 모델 자동 재학습·교체·승격과 J2 자동화는 도입하지 않았다.

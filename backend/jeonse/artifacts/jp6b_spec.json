@@ -1,0 +1,161 @@
+{
+  "id": "JP6-B-2025-09-v1",
+  "status": "frozen_research_only",
+  "operational": false,
+  "model": {
+    "file": "jp1_activity_model.joblib",
+    "sha256": "2fbd70ba4b75ed786d9f841c4faeda2cfdbbcb4e5c1c0d5f2004e4c916f7f64d",
+    "manifest": "model_manifest.json",
+    "manifest_sha256": "e9c1e775dee7a6187487ad6329cd893c1b71e271e9a1f4f222137cd1cd03998f",
+    "feature_schema": "model_manifest.json#features,dtypes",
+    "n_features": 59,
+    "estimator_origin": "2025-09",
+    "train_origins": [
+      "2022-07",
+      "2025-04"
+    ],
+    "last_training_contract_month": "2025-07",
+    "score": "unrounded predict_proba[:,1] float64",
+    "calibration": false,
+    "retrain": false,
+    "promote": false,
+    "replace": false,
+    "change_control": "별도 승인 후 새 경로·버전으로만 수동 교체. 이전 버전을 보존한다."
+  },
+  "time": {
+    "zone": "Asia/Seoul",
+    "t": "year*12 + month - 1",
+    "frequency": "monthly",
+    "lag": 2,
+    "history_offsets_inclusive": [
+      -13,
+      -2
+    ],
+    "label_offsets_inclusive": [
+      1,
+      3
+    ],
+    "label_matures": 5,
+    "inputs": "t−2까지 해당 시점에 수집 완료된 판본만, 25구×12개월 누락·모델 지문 불일치 시 전체 전망 중단"
+  },
+  "cohort": {
+    "scope": "Seoul",
+    "unit": [
+      "district",
+      "aptSeq",
+      "exact_exclusive_m2"
+    ],
+    "eligible": "sum(all_n in history) >= 1",
+    "outcome": "신규 명시, 월세 0, 보증금 양수, 갱신요구권 사용 표시 없는 순수전세 계약이 실현 구간 내 1건 이상",
+    "zero_history_eligible": true
+  },
+  "transform": {
+    "feature_builder": "JP01 panel_jp.py _features, exact source hash in model_manifest",
+    "base": [
+      "area",
+      "sin(2π(t mod 12)/12)",
+      "cos(2π(t mod 12)/12)"
+    ],
+    "keys": [
+      "district+aptSeq+area",
+      "district+aptSeq"
+    ],
+    "series": [
+      "new",
+      "all",
+      "paid",
+      "renew"
+    ],
+    "definitions": [
+      "신규 순수전세",
+      "식별 가능 전월세 전체",
+      "월세 양수",
+      "갱신 순수전세"
+    ],
+    "windows": [
+      3,
+      6,
+      12
+    ],
+    "end_offset": -2,
+    "features_each": "창별 거래 수와 거래 발생 월 수 6열, 12개월 내 최근 발생 시차 1열. 미관측 시차 14, 월 빈칸은 0. 집계 단위별 4×7열",
+    "scale": "none",
+    "missing_values": "reject incomplete keys and non-finite scores"
+  },
+  "grade": {
+    "scheme": "B",
+    "population": "all eligible Seoul rows for t, before any filters or service crosswalk",
+    "rank": "(2*L+E)/(2*N)",
+    "L": "H strictly lower",
+    "E": "H equal including self",
+    "tie": "no split",
+    "sparse": "r < 0.2",
+    "typical": "0.2 <= r < 0.8",
+    "active": "0.8 <= r",
+    "smoothing": false
+  },
+  "mapping": {
+    "identity": "동일 자치구에서 검증된 aptSeq ↔ complex_id 양방향 유일, 기간별 식별 결정 반영. 명칭 유사성 또는 근접면적 연결 금지",
+    "exclude": "멸실 확정은 모집단 제외, 불명·충돌·누락은 자료 부족",
+    "research_tolerance_m2": 0,
+    "group": "5 * round_half_even(Decimal(area)/5)",
+    "display": "(complex_id, area_group, round_half_up(Decimal(area),2))",
+    "duplicate_display": "두 원면적 이상이 같은 표시 키로 수렴하면 해당 키 전부 차단",
+    "coverage": "멸실 제외 서비스 단지×면적군 중 하나 이상의 구분 가능한 표시 키가 연결된 군 비율",
+    "min_rate": 0.95,
+    "max_wrong": 0,
+    "grade_transfer_across_areas": false
+  },
+  "search": {
+    "enabled": false,
+    "allowed_after_approval": "one_district_and_one_exclusive_band_only",
+    "default_sort_change": false,
+    "seoul_global": false,
+    "service_bands": {
+      "e60": "(0,60]",
+      "e85": "(60,85]",
+      "e135": "(85,135]",
+      "e136": "(135,+inf)"
+    },
+    "area_filter": "당시 명부 representative_area",
+    "marker": "각 군 미취소 매매 계약일 내림차순, trade_id 내림차순 첫 행",
+    "select_group": "모든 필터를 같은 군에 적용, 유한한 양수 마커 중 최근 매매일 내림차순, 동률 area_group 오름차순",
+    "select_area": "기준 시점 t−2 봉인한 서비스 상세 6개월 기본 표시 목록의 가장 작은 0.01㎡ 키. 없거나 미연결 시 임의 변경 금지",
+    "display_order": "H 내림차순, 동점은 complex_id 한국어 오름차순, 자료 부족은 뒤에 두고 정렬 평가 제외",
+    "metric_tie": "경계보다 높은 행은 1, 경계 동점은 남은 자리/동점 수",
+    "min_candidates_for_test": 30,
+    "top": 10
+  },
+  "ui": {
+    "title": "향후 3개월 신규 전세 거래 전망",
+    "scope": "서울 내 상대평가",
+    "labels": {
+      "active": "활발",
+      "typical": "보통",
+      "sparse": "희소",
+      "insufficient": "자료 부족"
+    },
+    "show": [
+      "정확한 전용면적",
+      "등급",
+      "서울 내 상대평가",
+      "기준월",
+      "실현 기간",
+      "자료 기준월"
+    ],
+    "hide": [
+      "probability",
+      "raw_score",
+      "0_to_100",
+      "numeric_rank",
+      "percentile"
+    ],
+    "notice": "신규 전세 계약이 한 건 이상 관측될 가능성을 서울 내 다른 단지·면적과 비교했습니다. 매물 수나 원하는 가격의 계약을 보장하지 않습니다.",
+    "zero_active_condition": "k==0 and grade=='active'",
+    "zero_active_notice": "최근 12개월 이 면적의 신규 전세 계약은 0건입니다. ‘활발’은 서울 내 상대 전망이며, 이와 비슷한 사례가 적어 해석에 주의해 주세요.",
+    "no_history_or_match": "자료 부족",
+    "stale": "전망 갱신 대기",
+    "on_error": "전망을 불러오지 못했습니다. 기존 현황을 유지합니다."
+  },
+  "protocol": "jp6c_protocol.md"
+}
