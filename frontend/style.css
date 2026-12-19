@@ -15,6 +15,9 @@
 [hidden] { display:none !important; }
 html, body, #root { height:100%; }
 body { margin:0; background:var(--soft); color:var(--ink); font:14px/1.55 var(--font); }
+/* Dragging the map, panels or buttons never selects the screen's text; inputs and the reading areas stay copyable. */
+.app-shell, .app-shell button, .app-shell svg { user-select:none; -webkit-user-select:none; }
+.app-shell :is(input, textarea, .complex-detail, .compare-body, .performance-dialog, .jr, .account) { user-select:text; -webkit-user-select:text; }
 h2, caption { margin:0; font-size:18px; font-weight:700; }
 h3 { font-size:15px; margin:16px 0 6px; }
 p, small { color:var(--muted); }
@@ -250,10 +253,10 @@ thead th { color:var(--muted); font-size:12px; }
 .cluster-pin, .cluster-pin *, .district-pin, .district-pin *, .facility-marker { user-select:none; -webkit-user-select:none; }
 .district-pin { display:grid; place-items:center; width:76px; height:34px; padding:0; border:1.2px solid var(--accent); border-radius:12px; background:var(--paper); color:var(--accent); box-shadow:var(--shadow); white-space:nowrap; cursor:pointer; }
 .district-pin:hover { border-width:2px; background:var(--accent-soft); }
-/* I: a cluster is a translucent green circle with only its number; the pressable box is at least 44px */
+/* I: a cluster is a pale green circle, opaque enough to hide the map's own labels behind its number; the pressable box is at least 44px */
 .cluster-circle { position:relative; display:grid; place-items:center; padding:0; border:0; border-radius:50%; background:transparent; box-shadow:none; color:var(--ink); font-size:14px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-.cluster-circle::before { content:""; position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); border-radius:50%; background:rgb(4 120 87 / .35); transform:translate(-50%,-50%); pointer-events:none; }
-.cluster-circle.hovered::before, .cluster-circle:hover::before { background:rgb(4 120 87 / .55); }
+.cluster-circle::before { content:""; position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); border-radius:50%; background:rgb(161 203 188 / .92); transform:translate(-50%,-50%); pointer-events:none; }
+.cluster-circle.hovered::before, .cluster-circle:hover::before { background:rgb(112 176 155 / .96); }
 .cluster-circle b { position:relative; font-size:inherit; font-weight:700; }
 .cluster-circle.big { font-size:16px; }
 .district-pin b { color:var(--accent); }
