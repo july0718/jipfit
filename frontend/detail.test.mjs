@@ -255,3 +255,22 @@ test("B-5: holding conditions omit missing age rows and mark only complex.built 
   const absent = render(HoldingConditions, {complex: {complex_id: "c", built: 0, holding: {}}});
   assert.doesNotMatch(absent, /준공연도|현재 연식|5년 후|10년 후|holding-built/);
 });
+
+test("the reference forecast shows where it starts, and each factor the inputs behind it", () => {
+  const {default: ComplexDetail} = load("ComplexDetail.jsx");
+  const explained = {...forecast, explanation: {...forecast.explanation, origin_help: "출발점 설명", reference_help: "기준 설명",
+    usual: [{label: "연식", value: "16년"}],
+    horizons: [{months: 6, reference_percent: 6.62, return_percent: 5.36, sentences: ["요약 문장"],
+      origin: {percent: 5.89, condition_points: 0.73, rows: 743735},
+      factors: [{key: "macro", label: "금리·거시", percent_points: -1.26,
+        evidence: [{label: "물가 상승률", value: "2.8%", usual: "1.7%"}]},
+        {key: "correction", label: "모델 보정", percent_points: 0}]}]}};
+  const html = render(ComplexDetail, {complex, home, forecastState: {data: explained, error: "", retry: noop},
+    initialMonths: 6, onChangeGroup: noop, onBack: noop, comparedGroup: null, onToggleCompare: noop, report: null,
+    onToggleFavorite: noop, onToggleNote: noop, noteSlot: null});
+  assert.match(html, /과거 평균에서 출발<small>서울 실거래 6개월 변화율 평균 · 학습 74만 건<\/small>/);
+  assert.match(html, /\+5\.89%.*평범한 조건 반영.*\+0\.73%p.*평상시 예측.*\+6\.62%/);
+  assert.match(html, /물가 상승률 <b>2\.8%<\/b> · 평상시 1\.7%/);
+  assert.match(html, /평상시 예측은 어떻게 정하나요\?.*출발점 설명.*16년.*요약 문장/);
+  assert.doesNotMatch(html, /모델 보정/);
+});

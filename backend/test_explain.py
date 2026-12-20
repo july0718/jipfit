@@ -200,7 +200,7 @@ class ServedForecasts(unittest.TestCase):
     # X4: the /api/predict field.
     def test_the_api_field_has_parts_sentences_regime_and_a_note(self):
         found = explain.api_explanation(self.model, self.rows[0], self.baseline)
-        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "school_reference", "future_info", "nearby", "note"})
+        self.assertEqual(set(found), {"baseline", "regime", "regime_sentence", "horizons", "reference_help", "origin_help", "usual", "school_reference", "future_info", "nearby", "note"})
         self.assertEqual(found["note"], explain.NOTE)
         self.assertIn(found["regime"], explain.REGIME_SENTENCES)
         self.assertIn(self.rows[0]["complex_id"].split(" ")[1], found["regime_sentence"])
@@ -209,11 +209,49 @@ class ServedForecasts(unittest.TestCase):
             self.assertAlmostEqual(item["reference_percent"] + points, item["return_percent"], places=9)
             self.assertEqual(item["sentences"][0],
                              f"{explain.period(item['months'])} 뒤 예상 변화율은 {item['return_percent']:+.1f}%입니다.")
-            self.assertTrue(item["sentences"][1].startswith("모델의 기준 예측은"))
+            self.assertTrue(item["sentences"][1].startswith("평범한 조건의 단지라면"))
             self.assertLessEqual(len(item["sentences"]), 4 + explain.SENTENCE_MAX)  # + the school line
-            self.assertEqual(set(item["factors"][0]), {"key", "label", "percent_points"})
+            self.assertEqual(set(item["factors"][0]), {"key", "label", "percent_points", "evidence"})
             # Factors of other models (전세·공급·심리) stay in the table only.
             self.assertFalse({f["key"] for f in item["factors"]} & {"jeonse", "supply", "sentiment"})
+
+    def test_the_reference_splits_into_the_training_mean_and_usual_conditions(self):
+        found = explain.api_explanation(self.model, self.rows[0], self.baseline)
+        for item in found["horizons"]:
+            origin = item["origin"]
+            self.assertAlmostEqual(origin["percent"] + origin["condition_points"], item["reference_percent"], places=9)
+            self.assertEqual(origin["rows"], self.model.training_tasks_[str(item["months"])])
+        # Without trees the curve predicts exactly its starting growth.
+        months = [item["months"] for item in found["horizons"]]
+        heads = (self.model.velocity_, self.model.curvature_)
+        start = np.array([float(np.ravel(head._baseline_prediction)[0]) for head in heads])
+        from joint_model import basis
+        np.testing.assert_allclose([explain.training_origin(self.model, months)[m][0] for m in months],
+                                   basis(months) @ start, atol=1e-12)
+        self.assertEqual(explain.training_origin(object(), [3]), {})
+        self.assertIn(explain.ORIGIN_LIMIT, found["origin_help"])
+
+    def test_the_evidence_is_the_rows_own_input_next_to_the_usual_one(self):
+        found = explain.api_explanation(self.model, self.rows[0], self.baseline)
+        shown = [fact for item in found["horizons"] for factor in item["factors"] for fact in factor["evidence"]]
+        self.assertTrue(shown)
+        self.assertTrue(all(set(fact) == {"label", "value", "usual"} for fact in shown))
+        self.assertTrue(all(len(f["evidence"]) <= explain.EVIDENCE_MAX for i in found["horizons"] for f in i["factors"]))
+        self.assertIn("전용 ㎡당 가격", [fact["label"] for fact in found["usual"]])
+        self.assertIn("구 매매지수 1년", [fact["label"] for fact in found["usual"]])    # Legacy column name.
+
+    def test_a_change_that_rounds_to_zero_has_no_sign(self):
+        self.assertEqual([explain._percent(v) for v in (.0002, -.0002, .05)], ["0.0%", "0.0%", "+5.1%"])
+
+    def test_a_reference_price_gap_is_not_called_a_model_correction(self):
+        with patch.object(self.model, "bias_", np.zeros(2)), patch.dict(os.environ, {"JIPFIT_INDEXED_REFERENCE": "1"}):
+            gangnam, other = explain.explain_rows(self.model, [self.rows[-1], self.rows[0]], self.baseline)
+        self.assertEqual([item["factors"][-1]["label"] for item in gangnam["horizons"]],
+                         ["모델 보정", "모델 보정", "기준가 차이"])
+        self.assertEqual(other["horizons"][2]["factors"][-1]["label"], "모델 보정")
+        factor = {"key": "correction", "label": "기준가 차이", "percent_points": 4.1}
+        line = explain.sentences({"months": 12, "reference_percent": 1., "return_percent": 5.1, "factors": [factor]})[2]
+        self.assertTrue(line.startswith("화면의 예측 기준가는") and line.endswith("올렸습니다(+4.1%p)."))
 
     def test_school_context_is_optional_and_does_not_change_the_forecast(self):
         row = {**self.rows[0], "complex_id": "서울특별시 강남구 대치동|1014-3|대치삼성"}
@@ -291,7 +329,7 @@ class Sentences(unittest.TestCase):
         lines = explain.sentences(self.horizon(regional=-1.25, macro=0.8, price=0.1, activity=0.5,
                                                calendar=-0.4))
         self.assertEqual(lines, ["1년 뒤 예상 변화율은 +1.8%입니다.",
-                                 "모델의 기준 예측은 +2.0%입니다.",
+                                 "평범한 조건의 단지라면 +2.0%로 예상합니다.",
                                  "지역 아파트 매매지수의 흐름이 예상치를 낮췄습니다(-1.2%p).",
                                  "금리와 경제 지표가 예상치를 올렸습니다(+0.8%p).",
                                  "거래량과 주변 단지의 거래 흐름이 예상치를 올렸습니다(+0.5%p).",
