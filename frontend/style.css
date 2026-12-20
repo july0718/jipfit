@@ -424,8 +424,7 @@ thead th { color:var(--muted); font-size:12px; }
 .jipfit-brand img {border-radius:50%;object-fit:contain;flex:none;}
 .jipfit-brand small {font-size:12px;font-weight:400;}
 .entry-page {min-height:100dvh;background:var(--paper);overflow:auto;}
-.entry-page > header,.entry-page > footer {padding:22px max(24px,calc((100% - 1040px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);}
-.entry-page > footer {border-top:1px solid var(--line);border-bottom:0;color:var(--muted);font-size:12px;}
+.entry-page > header {padding:22px max(24px,calc((100% - 1040px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);}
 .entry-content {max-width:1000px;margin:0 auto;padding:48px 32px 60px;}
 .entry-content h1 {font-size:38px;line-height:1.4;letter-spacing:-1.3px;margin:0;}
 .entry-kicker {color:var(--accent);font-size:13px;font-weight:700;margin:0 0 12px;}

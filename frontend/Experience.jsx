@@ -86,7 +86,7 @@ export function Entry({districts, onExplore, onAccount, account, onLogout}) {
           <div className="entry-actions"><span>현재 제공 범위: 서울 아파트 매매</span><button className="primary-button">이 조건으로 집 찾기 →</button></div>
         </form>
       </>}
-    </section><footer>서울 아파트 매매 · 베타 서비스</footer>
+    </section>
   </main>;
 }
 
