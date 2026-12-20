@@ -107,7 +107,8 @@ test("filters live in the side panel: the search bar keeps only region and compl
   assert.match(app, /<FilterBar filters=\{filters\} setFilters=\{setFilters\} onOpen=\{openFilters\} compact=\{narrow\}\/>/);
   assert.match(app, /<AppliedFilters filters=\{filters\} setFilters=\{setFilters\}\/>/);
   assert.equal((app.match(/<FilterBar /g) || []).length, 1);
-  assert.ok(app.indexOf("<FilterBar ") > app.indexOf('<main className="map-area">'));
+  const mapStart = app.indexOf('<main className="map-area"');
+  assert.ok(mapStart >= 0 && app.indexOf("<FilterBar ") > mapStart);
   assert.doesNotMatch(app, /conditionsOpen|ConditionsDialog|filtersToPreferences/);
   assert.match(panel, /export function FilterBar\(/);
   assert.match(panel, /export default function FilterPanel\(/);

@@ -539,7 +539,14 @@ function App() {
   const logout = async () => {
     if (await account.submit("/logout", {})) account.setOnboarding(false);
   };
-  const toggleAccount = () => panel.view === "account" && panel.open ? backFromAccount() : showView("account");
+  const accountOpen = panel.view === "account" && panel.open;
+  // Keep the renewal form mounted while the account panel is in front.
+  const renewalVisible = mode === "renewal" && !accountOpen;
+  const toggleAccount = () => {
+    if (narrow) setSearchOpen(false);
+    if (accountOpen) backFromAccount();
+    else showView("account");
+  };
   const openCompare = useCallback(() => {
     if (navState.current.entryScreen) return;
     pushNav("compare");
@@ -561,11 +568,19 @@ function App() {
     if (narrow || !roomy) setRailOpen(false);
     if (key === "performance") { if (!performanceOpen) openPerformance(); return; }
     setMode(key === "renewal" ? "renewal" : "sale");
-    if (key === "filters") openFilters();
+    if (key === "renewal") {
+      if (panel.view === "account" || panel.view === "filter") backFromAccount();
+      if (narrow) setSearchOpen(false);
+    } else if (key === "filters") openFilters();
     else if (key === "home") {
       if (selection) closeDetail();
       else showView("list");
     }
+  };
+  const showMapForRegion = () => {
+    if (mode !== "renewal") return;
+    setMode("sale");
+    setPanel({view: "list", open: !narrow});
   };
   const focusSearch = useCallback(() => {
     setSearchOpen(true);
@@ -652,7 +667,9 @@ function App() {
     return item;
   }, [load]);
   const selectSaved = useCallback(item => {
-    if (revision === homeRevision.current && !navState.current.entryScreen) goTo(item.complex_id, item.area_group);
+    if (revision !== homeRevision.current || navState.current.entryScreen) return;
+    setMode("sale");
+    goTo(item.complex_id, item.area_group);
   }, [goTo, revision]);
   const openSavedComparison = useCallback((items, months) => {
     if (revision !== homeRevision.current || navState.current.entryScreen || !isPublicMonth(months)) return;
@@ -715,6 +732,7 @@ function App() {
   }
   function explore(preferences) {
     const entering = entryScreen;
+    setMode("sale");
     if (entering) leaveEntry();
     setDongLock(null);
     setFilters(preferences ? preferenceFilters(preferences) : EMPTY_FILTERS);
@@ -747,24 +765,25 @@ function App() {
       <div className="top-bar-start">
         <button type="button" className="menu-button" aria-label={railOpen ? "메뉴 접기" : "메뉴 펼치기"}
           aria-expanded={railOpen} aria-controls="side-rail"
-          onClick={() => setRailOpen(open => !open)}>☰</button>
+          onClick={() => setRailOpen(open => !open)}>{narrow && railOpen ? "×" : "☰"}</button>
         <Brand onClick={returnToEntry}/>
       </div>
       <div id="top-search" className={"top-bar-search" + (searchOpen ? " open" : "")}>
         {!entryScreen && <SearchBar ref={searchRef} districts={districts} region={region} complexesOf={complexesOf} load={load}
-          onPickDistrict={pickDistrict} onPickDong={pickDong}
+          onPickDistrict={district => { showMapForRegion(); pickDistrict(district); }}
+          onPickDong={(district, dong) => { showMapForRegion(); pickDong(district, dong); }}
           onPickComplex={complex => { setMode("sale"); goTo(complex.complex_id); }}/>}
       </div>
       <div className="top-bar-actions">
         <div className="top-account"><AccountActions account={account} onAccount={toggleAccount} onLogout={logout}
-          active={panel.open && panel.view === "account"}/></div>
+          active={accountOpen}/></div>
         <button type="button" className="top-icon search-toggle" aria-label={searchOpen ? "검색 접기" : "검색 펼치기"}
           aria-expanded={searchOpen} aria-controls="top-search" onClick={() => setSearchOpen(open => !open)}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/>
             <path d="M15.5 15.5 21 21"/></svg>
         </button>
         <button type="button" className="top-icon account-toggle" aria-label={account.profile.username ? "내 집핏" : "로그인"}
-          aria-pressed={panel.open && panel.view === "account"} onClick={toggleAccount}>
+          aria-pressed={accountOpen} onClick={toggleAccount}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/>
             <path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/></svg>
         </button>
@@ -773,8 +792,8 @@ function App() {
     <div className="app" hidden={entryScreen} data-sheet={narrow && !panel.open ? "summary" : "full"} data-tray={trayOpen ? "true" : "false"} data-rail={railOpen ? "open" : "closed"} data-dong={dongShown ? "on" : "off"}>
     <SideRail expanded={railOpen} overlay={narrow || !roomy} current={railCurrent({mode, performanceOpen, view: panel.view})}
       onSelect={railSelect} onClose={closeRail}/>
-    {mode === "renewal" && <div className="mode-overlay"><Personal embedded/></div>}
-    <aside id="side-panel" className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.view === "filter" ? " filter-view" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
+    {mode === "renewal" && <div className="mode-overlay" hidden={!renewalVisible}><Personal embedded/></div>}
+    <aside id="side-panel" inert={renewalVisible ? "" : undefined} className={"side-panel" + (panel.view === "detail" ? " detail" : "") + (panel.view === "filter" ? " filter-view" : "") + (panel.open ? "" : " closed")} aria-label="단지 패널">
       <button type="button" className="sheet-handle" aria-label={panel.open ? "하단 시트 요약으로 접기" : "하단 시트 전체 펼치기"}
         aria-expanded={panel.open} aria-controls="side-panel-content"
         onClick={() => setPanel(previous => ({...previous, open: !previous.open}))}>
@@ -840,7 +859,7 @@ function App() {
         </div>
       </div>
     </aside>
-    <main className="map-area">
+    <main className="map-area" inert={renewalVisible ? "" : undefined}>
       <DistrictMap complexes={visibleMap} districts={districts} districtCounts={jeonseEnabled ? undefined : districtCounts}
         selectedId={selection?.complexId} hoveredId={hovered} showBadges={showBadges} horizon={horizon}
         highlights={highlights} onCompare={(row, remove) => remove ? removeCompared(row) : toggleCompared(row)}

@@ -52,7 +52,7 @@ export function AccountActions({account, onAccount, onLogout, active = false}) {
       <span className="session-welcome"><strong {...hint(profile.username, {cut: true})}>{profile.username}</strong>님, 반가워요</span>
       <button type="button" aria-pressed={active} onClick={onAccount}>내 집핏</button>
       <button type="button" disabled={busy} onClick={onLogout}>로그아웃</button>
-    </> : <button type="button" disabled={busy} onClick={onAccount}>{busy ? "계정 확인 중…" : "로그인 · 회원가입"}</button>}
+    </> : <button type="button" disabled={busy} aria-pressed={active} onClick={onAccount}>{busy ? "계정 확인 중…" : "로그인 · 회원가입"}</button>}
   </div>;
 }
 

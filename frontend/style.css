@@ -42,7 +42,10 @@ thead th { color:var(--muted); font-size:12px; }
 .top-account .session-actions { flex-wrap:nowrap; }
 .top-icon { display:none; place-items:center; width:40px; height:40px; padding:0; border:0; border-radius:50%; background:transparent; }
 .top-icon svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
-.top-icon[aria-expanded=true], .top-icon[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
+.top-bar button:is([aria-expanded=true], [aria-pressed=true], :active):not(:disabled),
+.rail-item:active { background:var(--accent-soft); color:var(--accent); }
+.top-bar .menu-button[aria-expanded=true],
+.top-account button[aria-pressed=true] { border-color:var(--accent); }
 .app { display:flex; flex:1; min-height:0; overflow:hidden; position:relative; }
 .side-panel { --panel-current-width:var(--panel-width); flex:0 0 var(--panel-current-width); width:var(--panel-current-width); min-height:0; display:flex; flex-direction:column; background:var(--paper); border-right:1px solid var(--line); z-index:20; transition:flex-basis .2s ease, width .2s ease; }
 .side-panel.detail { --panel-current-width:var(--panel-detail-width); }
@@ -913,7 +916,8 @@ thead th { color:var(--muted); font-size:12px; }
 }
 
 /* 2단계: 모드 토글 · 전세 만기 화면 */
-.mode-overlay { position:absolute; inset:0 0 0 var(--rail-w,0px); z-index:2000; overflow:auto; background:var(--paper); }
+/* Above the mobile sheet (1050), below the header and its search results (1100). */
+.mode-overlay { position:absolute; inset:0 0 0 var(--rail-w,0px); z-index:1060; overflow:auto; background:var(--paper); }
 .jp-personal.embedded { padding-top:clamp(12px,3vw,28px); }
 /* 좁은 데스크톱(960~1279px): 검색줄을 둘째 줄로 내려 검색창과 칩이 한 줄에 놓이게 한다 */
 @media (min-width:960px) and (max-width:1279px) {
@@ -1292,11 +1296,12 @@ thead th { color:var(--muted); font-size:12px; }
 }
 @media (max-width:959px) {
   .panel-close { display:none; }
-  .side-rail { position:fixed; top:0; bottom:0; left:0; width:min(280px,82vw); flex:none; z-index:2200; transform:translateX(-101%); visibility:hidden; transition:transform .2s ease, visibility 0s .2s; background:var(--paper); box-shadow:6px 0 24px rgb(25 31 40 / 16%); }
+  /* The drawer starts below the header so the same toggle stays available. */
+  .side-rail { position:absolute; top:0; bottom:0; left:0; overflow-y:auto; width:min(280px,82vw); flex:none; z-index:2200; transform:translateX(-101%); visibility:hidden; transition:transform .2s ease, visibility 0s .2s; background:var(--paper); box-shadow:6px 0 24px rgb(25 31 40 / 16%); }
   .side-rail.expanded { transform:none; visibility:visible; transition-delay:0s; }
   .side-rail-list { padding-top:16px; }
   .rail-item { min-height:48px; font-size:15px; }
-  .rail-backdrop { display:block; position:fixed; inset:0; z-index:2150; background:rgb(25 31 40 / 40%); }
+  .rail-backdrop { display:block; position:absolute; inset:0; z-index:2150; background:rgb(25 31 40 / 40%); }
 }
 
 /* F-4: the condition row sits on top of the map; its empty parts still pass drags to the map */

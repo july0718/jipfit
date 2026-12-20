@@ -59,3 +59,29 @@ test("the top bar menu button folds the rail and the panel has its own × button
   assert.doesNotMatch(app, /panel-collapse|목록 패널 접기/);
   assert.match(read("Dockerfile"), /SideRail\.jsx/);
 });
+
+test("the mobile drawer leaves the header toggle in place to close it", () => {
+  assert.match(read("app.jsx"), /narrow && railOpen \? "×" : "☰"/);
+  const mobile = read("style.css").split("@media (max-width:959px)").find(block => block.includes(".rail-backdrop { display:block"));
+  assert.match(mobile, /\.side-rail \{ position:absolute;/);
+  assert.match(mobile, /\.rail-backdrop \{ display:block; position:absolute;/);
+});
+
+test("login and signed-in account buttons both reflect the panel state", () => {
+  const {AccountActions} = load("Experience.jsx");
+  for (const username of ["", "tester"]) {
+    for (const active of [false, true]) {
+      const html = renderToStaticMarkup(React.createElement(AccountActions, {
+        account: {profile: {username}, busy: false}, active, onAccount: noop, onLogout: noop
+      }));
+      assert.match(html, new RegExp('aria-pressed="' + active + '"[^>]*>' + (username ? "내 집핏" : "로그인")));
+    }
+  }
+});
+
+test("the renewal form stays mounted but steps aside for the account panel", () => {
+  const app = read("app.jsx");
+  assert.match(app, /const accountOpen = panel\.view === "account" && panel\.open/);
+  assert.match(app, /const renewalVisible = mode === "renewal" && !accountOpen/);
+  assert.match(app, /mode === "renewal" && <div className="mode-overlay" hidden=\{!renewalVisible\}><Personal embedded/);
+});
