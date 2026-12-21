@@ -11,11 +11,15 @@ class GeocodingServiceError(OSError):
 class _KaptApplyConflict(Exception):
     pass
 
-from collections import defaultdict
+from collections import defaultdict, deque
+from contextvars import ContextVar
 from datetime import date, datetime, time as dt_time, timedelta, timezone
 from hashlib import sha256
+from http.client import RemoteDisconnected
 import json
 import os
+import re
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -26,7 +30,7 @@ from psycopg.types.json import Jsonb
 from districts import DISTRICTS, KAPT_LOCK_BASE, lock_district_writes
 from lifecycle_check import sources
 from lifecycle_results import apply_lifecycle_results, empty_lifecycle_provider
-from refresh_metadata import ROOT, update_complex
+from refresh_metadata import ROOT
 
 NAVER_URL = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode"
 MOLIT_URL = "https://apis.data.go.kr/1613000"
@@ -63,6 +67,21 @@ def address_key(value):
 def canonical_seoul_address(value):
     norm = address_key(value)
     return f"서울특별시 {norm}" if norm else ""
+
+
+def kapt_parcel(value):
+    """Parcel part of a K-apt address, which ends with the complex name; "" when it has no lot number."""
+    match = re.match(r"(\S+구) (\S+) (산)? ?(\d+)(?:-(\d*))?(?= |$)", address_key(value))
+    if not match:
+        return ""
+    district, dong, mountain, main, sub = match.groups()
+    lot = f"{mountain or ''}{int(main)}" + (f"-{int(sub)}" if sub and int(sub) else "")
+    return f"{district} {dong} {lot}"
+
+
+def name_key(value):
+    """Complex name without spacing, letter case and the word 아파트, which differ only in notation."""
+    return "".join(str(value or "").split()).replace("아파트", "").casefold()
 
 
 def candidate_key(district, kapt_code, complex_id, field, expected_value, proposed_value, reason):
@@ -114,7 +133,7 @@ def record_metadata_candidate(
             last_observed_on = GREATEST(complex_metadata_candidates.last_observed_on, EXCLUDED.last_observed_on),
             candidate_ids = EXCLUDED.candidate_ids,
             status = CASE
-                WHEN complex_metadata_candidates.status = 'superseded' THEN 'pending'
+                WHEN complex_metadata_candidates.status = 'superseded' THEN EXCLUDED.status
                 ELSE complex_metadata_candidates.status
             END
     """, (
@@ -299,18 +318,43 @@ class KaptPortalError(ValueError):
         self.code = code
 
 
-# Refusals that mean "too fast": slowing down is worth it. 22 (daily quota) is not one of them.
-KAPT_THROTTLE_CODES = {"04"}
-
-
 def kapt_throttled(error):
-    if isinstance(error, HTTPError):
-        return error.code == 429
-    return isinstance(error, KaptPortalError) and error.code in KAPT_THROTTLE_CODES
+    return isinstance(error, HTTPError) and error.code == 429
+
+
+class _KaptPortalWindow:
+    def __init__(self):
+        self.recent = deque(maxlen=20)
+        self.consecutive = 0
+        self.resume_at = None
+
+    def record(self, is_04):
+        self.recent.append(is_04)
+        self.consecutive = self.consecutive + 1 if is_04 else 0
+        if self.consecutive == 10 or (len(self.recent) == 20 and sum(self.recent) >= 10):
+            print(f"K-apt portal 04: {sum(self.recent)}/{len(self.recent)}", flush=True)
+            self.recent.clear()
+            self.consecutive = 0
+            self.resume_at = time.monotonic() + 300
+
+    def wait_if_due(self):
+        if self.resume_at is None:
+            return
+        remaining = self.resume_at - time.monotonic()
+        if remaining > 0:
+            print(f"K-apt portal 04: waiting {remaining:.1f}s", flush=True)
+            time.sleep(remaining)
+        self.resume_at = None
+        print("K-apt portal 04: resuming", flush=True)
+
+
+_kapt_window = ContextVar("kapt_window", default=None)
 
 
 def kapt_body(endpoint, key, **params):
-    def send():
+    window = _kapt_window.get()
+
+    def fetch():
         payload = read_json(MOLIT_URL + "/" + endpoint, {"serviceKey": key, **params})
         if "OpenAPI_ServiceResponse" in payload:
             header = payload["OpenAPI_ServiceResponse"].get("cmmMsgHeader", {})
@@ -321,8 +365,23 @@ def kapt_body(endpoint, key, **params):
             raise KaptPortalError(reason)
         return payload
 
+    def send():
+        # A 429 can be retried inside paced_call before kapt_body returns.
+        try:
+            result = fetch()
+        except Exception as error:
+            if window is not None:
+                window.record(isinstance(error, KaptPortalError) and error.code == "04")
+            raise
+        if window is not None:
+            window.record(False)
+        return result
+
     try:
-        payload = sources.paced_call(endpoint.split("/")[0], send, kapt_throttled)
+        payload = sources.paced_call(
+            endpoint.split("/")[0], send, kapt_throttled,
+            before_wait=window.wait_if_due if window is not None else None,
+        )
     except HTTPError as error:
         if error.code in (401, 403):
             raise KaptAuthenticationError(
@@ -335,14 +394,29 @@ def kapt_body(endpoint, key, **params):
     return response["body"]
 
 
+def _kapt_request(endpoint, key, **params):
+    """Retry only the disconnected page or complex, through the normal API pacing."""
+    try:
+        return kapt_body(endpoint, key, **params)
+    except (RemoteDisconnected, URLError) as error:
+        if isinstance(error, URLError) and not isinstance(error.reason, RemoteDisconnected):
+            raise
+    time.sleep(3)
+    return kapt_body(endpoint, key, **params)
+
+
+def kapt_detail(key, code):
+    return _kapt_request("AptBasisInfoServiceV5/getAphusBassInfoV5", key, kaptCode=code)
+
+
 def kapt_listing(district, key):
     codes = set()
     code_dongs = {}
     page = 1
     expected = None
     while True:
-        body = kapt_body("AptListService4/getSigunguAptList4", key,
-                         sigunguCode=district, pageNo=page, numOfRows=100)
+        body = _kapt_request("AptListService4/getSigunguAptList4", key,
+                             sigunguCode=district, pageNo=page, numOfRows=100)
         total = int(body["totalCount"])
         if total <= 0:
             raise ValueError("Empty K-apt district listing")
@@ -396,7 +470,7 @@ def kapt_matches(existing, source):
         current[address_key(address), str(built)].append((cid, name, address))
     for code, record in source:
         raw_date = str(record.get("kaptUsedate") or "").replace("-", "")
-        address = address_key(record.get("kaptAddr"))
+        address = kapt_parcel(record.get("kaptAddr"))
         name = " ".join(str(record.get("kaptName") or "").split())
         if address and name and len(raw_date) == 8 and raw_date.isdigit():
             candidates[address, raw_date[:4]].append((code, name))
@@ -547,17 +621,13 @@ def refresh_kapt_district(month, key, district):
 
             else:
                 try:
-                    body = kapt_body(
-                        "AptBasisInfoServiceV5/getAphusBassInfoV5",
-                        key,
-                        kaptCode=code,
-                    )
+                    body = kapt_detail(key, code)
                     if not isinstance(body, dict):
                         raise TypeError("Unexpected K-apt detail body")
                     item = body.get("item")
 
                 except (
-                    HTTPError, URLError, TimeoutError,
+                    HTTPError, URLError, TimeoutError, RemoteDisconnected,
                     ValueError, KeyError, TypeError
                 ) as exc:
                     status = getattr(exc, "code", None)
@@ -734,7 +804,7 @@ def refresh_kapt_district(month, key, district):
         existing_built = {cid: built for cid, _, _, built in existing}
         existing_by_cid = {cid: (name, address, built) for cid, name, address, built in existing}
 
-        applied = 0
+        linked = 0
         verified = dict(db.execute(
             "SELECT kapt_code,complex_id FROM kapt_verified_links WHERE district=%s", (district,)
         ).fetchall())
@@ -758,10 +828,13 @@ def refresh_kapt_district(month, key, district):
         matched_cids = set()
         conflicted_codes = set()
         conflicted_cids = set()
+        held_codes = set()  # Matches left for a later run: neither linked nor reported as a mismatch.
+        recorded = []
 
         for cid, address, old_name, code, name in kapt_matches(existing, source):
             if total_deferred:
                 if cid in protected and verified.get(code) != cid:
+                    held_codes.add(code)
                     held_names += int(name != old_name)
                     continue
                 dong = dong_of_address(address)
@@ -770,6 +843,7 @@ def refresh_kapt_district(month, key, district):
                     or (not unknown_dong_deferred and bool(dong) and dong not in blocked_dongs)
                 )
                 if not safe:
+                    held_codes.add(code)
                     held_names += int(name != old_name)
                     continue
 
@@ -786,7 +860,7 @@ def refresh_kapt_district(month, key, district):
                 if prior_code_for_cid:
                     conflicted_codes.add(prior_code_for_cid)
                 held_names += int(name != old_name)
-                record_metadata_candidate(
+                recorded.append(record_metadata_candidate(
                     db, month=month, batch=batch, district=district,
                     kapt_code=code, complex_id=cid, field="identity",
                     expected_value=prior_code_for_cid or prior_cid_for_code,
@@ -794,56 +868,46 @@ def refresh_kapt_district(month, key, district):
                     reason="LINK_CONFLICT",
                     candidate_ids=sorted({c for c in (cid, prior_cid_for_code) if c}),
                     payload={"kapt_name": name, "address": address},
-                )
+                ))
                 continue
 
             expected_built = existing_built[cid]
-            changes = {"name": name}
             try:
                 with db.transaction():
-                    updated_name = False
-                    if old_name != name:
-                        updated_name = update_complex(
-                            db, cid, address, changes,
-                            expected_name=old_name, expected_built=expected_built,
-                        )
                     # Lock the target complex row and verify address, name, and build year right before
                     # recording the verified link so concurrent edits cannot slip in.
                     verified_row = db.execute("""
                         SELECT 1 FROM complexes
                         WHERE complex_id=%s AND address=%s AND name=%s AND built=%s
                         FOR UPDATE
-                    """, (cid, address, name, expected_built)).fetchone()
+                    """, (cid, address, old_name, expected_built)).fetchone()
                     if not verified_row:
                         raise _KaptApplyConflict()
                     if verified.get(code) != cid:
                         db.execute("INSERT INTO kapt_verified_links VALUES (%s,%s,%s)", (district, code, cid))
                         verified[code] = cid
                         verified_by_cid[cid] = code
-                    if updated_name:
-                        db.execute("""
-                            INSERT INTO complex_metadata_evidence
-                                (batch, complex_id, evidence, changes)
-                            VALUES (%s, %s, %s, %s)
-                            ON CONFLICT (batch, complex_id) DO UPDATE
-                            SET evidence = EXCLUDED.evidence, changes = EXCLUDED.changes
-                        """, (batch, cid, "K-apt: " + code, Jsonb(changes)))
-                        db.execute("""
-                            UPDATE complex_metadata_evidence
-                            SET before_values = %s
-                            WHERE batch = %s AND complex_id = %s
-                        """, (Jsonb({"name": old_name}), batch, cid))
-                        applied += 1
+                        linked += 1
                     db.execute("""
                         UPDATE complex_metadata_candidates SET status = 'superseded'
                         WHERE district=%s AND kapt_code=%s AND complex_id=%s AND last_month<=%s
                           AND field IN ('name', 'address', 'built', 'address+built')
                           AND status IN ('pending', 'held')
                     """, (district, code, cid, month))
+                    # The link is certain, but K-apt names can be older or drop the block: a person decides.
+                    if name_key(name) != name_key(old_name):
+                        record_metadata_candidate(
+                            db, month=month, batch=batch, district=district,
+                            kapt_code=code, complex_id=cid, field="name",
+                            expected_value=old_name, proposed_value=name,
+                            reason="VERIFIED_LINK_NAME_DIFF",
+                            payload={"kapt_name": name, "address": address},
+                        )
                     matched_codes.add(code)
                     matched_cids.add(cid)
             except _KaptApplyConflict:
                 concurrent_deferred += 1
+                held_codes.add(code)
                 defer_kapt_detail(db, batch, district, code, "APPLY_CONFLICT")
                 print(
                     f"K-apt {district} {month}: skipped concurrently modified complex {cid}",
@@ -859,27 +923,27 @@ def refresh_kapt_district(month, key, district):
             norm_addr = address_key(address)
             current_by_parcel_year[norm_addr, str(built)].append(cid)
             current_by_parcel[norm_addr].append(cid)
-            current_by_name[name].append(cid)
+            current_by_name[name_key(name)].append(cid)
 
         source_by_parcel_year = defaultdict(list)
         for code, record in source:
             raw_date = str(record.get("kaptUsedate") or "").replace("-", "")
-            norm_addr = address_key(record.get("kaptAddr"))
+            norm_addr = kapt_parcel(record.get("kaptAddr"))
             if norm_addr and len(raw_date) == 8 and raw_date.isdigit():
                 source_by_parcel_year[norm_addr, raw_date[:4]].append(code)
 
         for code, record in source:
-            if code in matched_codes or code in conflicted_codes:
+            if code in matched_codes or code in conflicted_codes or code in held_codes:
                 continue
             raw_date = str(record.get("kaptUsedate") or "").replace("-", "")
             if len(raw_date) != 8 or not raw_date.isdigit():
                 continue
             kapt_built = int(raw_date[:4])
             kapt_addr_raw = " ".join(str(record.get("kaptAddr") or "").split())
-            kapt_addr_norm = address_key(kapt_addr_raw)
-            kapt_addr_canon = canonical_seoul_address(kapt_addr_raw)
+            kapt_addr_norm = kapt_parcel(kapt_addr_raw)
+            kapt_addr_canon = canonical_seoul_address(kapt_addr_norm or kapt_addr_raw)
             kapt_name = " ".join(str(record.get("kaptName") or "").split())
-            addr_parts = kapt_addr_norm.split()
+            addr_parts = address_key(kapt_addr_raw).split()
             cross_district = not addr_parts or addr_parts[0] != district_name
 
             linked_cid = verified.get(code)
@@ -887,9 +951,9 @@ def refresh_kapt_district(month, key, district):
                 matched_cids.add(linked_cid)
                 old_name, old_address, old_built = existing_by_cid[linked_cid]
                 old_addr_norm = address_key(old_address)
-                addr_changed = kapt_addr_norm != old_addr_norm
+                addr_changed = bool(kapt_addr_norm) and kapt_addr_norm != old_addr_norm
                 built_changed = kapt_built != old_built
-                name_changed = kapt_name != old_name
+                name_changed = name_key(kapt_name) != name_key(old_name)
 
                 if cross_district:
                     record_metadata_candidate(
@@ -955,7 +1019,7 @@ def refresh_kapt_district(month, key, district):
             if len(same_py_cids) > 1 or (len(same_py_codes) > 1 and same_py_cids):
                 for c in same_py_cids:
                     matched_cids.add(c)
-                record_metadata_candidate(
+                recorded.append(record_metadata_candidate(
                     db, month=month, batch=batch, district=district,
                     kapt_code=code,
                     complex_id=same_py_cids[0] if len(same_py_cids) == 1 else None,
@@ -965,14 +1029,14 @@ def refresh_kapt_district(month, key, district):
                     reason="MULTIPLE_CANDIDATES",
                     candidate_ids=same_py_cids,
                     payload=record,
-                )
+                ))
                 continue
 
             same_parcel_cids = current_by_parcel.get(kapt_addr_norm, [])
             if same_parcel_cids:
                 for c in same_parcel_cids:
                     matched_cids.add(c)
-                record_metadata_candidate(
+                recorded.append(record_metadata_candidate(
                     db, month=month, batch=batch, district=district,
                     kapt_code=code,
                     complex_id=same_parcel_cids[0] if len(same_parcel_cids) == 1 else None,
@@ -982,11 +1046,11 @@ def refresh_kapt_district(month, key, district):
                     reason="REBUILD_OR_SPLIT_SUSPECTED",
                     candidate_ids=same_parcel_cids,
                     payload=record,
-                )
+                ))
                 continue
 
-            same_name_cids = current_by_name.get(kapt_name, [])
-            record_metadata_candidate(
+            same_name_cids = current_by_name.get(name_key(kapt_name), [])
+            recorded.append(record_metadata_candidate(
                 db, month=month, batch=batch, district=district,
                 kapt_code=code,
                 complex_id=same_name_cids[0] if len(same_name_cids) == 1 else None,
@@ -994,14 +1058,15 @@ def refresh_kapt_district(month, key, district):
                 expected_value=None,
                 proposed_value=f"{kapt_addr_canon}|{kapt_built}|{kapt_name}",
                 reason="UNLINKED_CODE",
+                # Nothing to decide when no complex shares the parcel or the name: keep it only as a record.
+                status="pending" if same_name_cids or not kapt_addr_norm else "resolved",
                 candidate_ids=same_name_cids,
                 payload=record,
-            )
+            ))
 
         # Record uncompared existing complexes in the district.
         codes_set = set(codes)
         empty_set = set(empty_detail_deferred)
-        retry_set = set(retryable_deferred)
         for cid, old_name, old_address, old_built in existing:
             if cid in matched_cids or cid in conflicted_cids:
                 continue
@@ -1023,14 +1088,15 @@ def refresh_kapt_district(month, key, district):
                         proposed_value=None,
                         reason="CODE_MISSING",
                     )
-            elif not total_deferred and not retry_set:
-                record_metadata_candidate(
-                    db, month=month, batch=batch, district=district,
-                    kapt_code="", complex_id=cid, field="identity",
-                    expected_value=f"{old_address}|{old_built}|{old_name}",
-                    proposed_value=None,
-                    reason="UNMATCHED_COMPLEX",
-                )
+
+        # Most small complexes are not in K-apt, so absence alone is not a candidate. Also retire the
+        # identity candidates of the codes judged in this run that it did not raise again.
+        db.execute("""
+            UPDATE complex_metadata_candidates SET status = 'superseded'
+            WHERE district = %s AND field = 'identity' AND status = 'pending' AND last_month <= %s
+              AND (reason = 'UNMATCHED_COMPLEX' OR kapt_code = ANY(%s::text[]))
+              AND candidate_id <> ALL(%s::text[])
+        """, (district, month, [code for code, _ in source if code not in held_codes], recorded))
 
         # 현재 달 최신 목록에서 사라진 보류 코드 정리
         db.execute("""
@@ -1068,7 +1134,7 @@ def refresh_kapt_district(month, key, district):
 
     print(
         f"K-apt {district} {month}: status={status} "
-        f"collected={len(source)}/{len(codes)} applied={applied} "
+        f"collected={len(source)}/{len(codes)} linked={linked} "
         f"retryable={len(retryable_deferred) + concurrent_deferred} "
         f"empty_detail={len(empty_detail_deferred)} held_names={held_names}",
         flush=True,
@@ -1077,6 +1143,14 @@ def refresh_kapt_district(month, key, district):
 
 
 def refresh_kapt(today, key, districts):
+    token = _kapt_window.set(_KaptPortalWindow())
+    try:
+        return _refresh_kapt(today, key, districts)
+    finally:
+        _kapt_window.reset(token)
+
+
+def _refresh_kapt(today, key, districts):
     month = today.strftime("%Y-%m")
     failed = []
 

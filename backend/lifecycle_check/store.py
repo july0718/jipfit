@@ -10,7 +10,7 @@ import json
 import psycopg
 from psycopg.types.json import Jsonb
 
-LOCK_KEY = 2011280100  # Session advisory lock held while one monthly check runs.
+LOCK_KEY = 2011280100  # Shared by daily and monthly checks.
 FINGERPRINT_PARTS = ("closed", "demolition", "current")
 READS = {
     "complexes": (
@@ -50,6 +50,27 @@ def load_inputs(db):
         return tables, load_fingerprints(db)
 
 
+def new_complex_ids(db) -> set[str]:
+    """Unjudged registrations, including earlier days missed during collection or lock contention."""
+    rows = db.execute("""
+        WITH held AS (
+            SELECT district, source_id, candidates FROM refresh_identity_pending
+            WHERE status IN ('pending', 'invalid_decision')
+        ), blocked AS (
+            SELECT district, source_id AS complex_id FROM held
+            UNION ALL SELECT district, unnest(candidates) FROM held
+            UNION ALL SELECT district, source_id FROM refresh_identity_decisions WHERE source_id <> target_id
+        )
+        SELECT r.complex_id FROM complex_registrations r JOIN complexes USING (complex_id)
+        WHERE NOT EXISTS (SELECT 1 FROM blocked b WHERE b.district=r.district AND b.complex_id=r.complex_id)
+          AND NOT EXISTS (SELECT 1 FROM complex_exclusions e WHERE e.complex_id=r.complex_id)
+          AND NOT EXISTS (SELECT 1 FROM complex_lifecycle_state s WHERE s.complex_id=r.complex_id)
+          AND NOT EXISTS (SELECT 1 FROM complex_lifecycle_results l WHERE l.complex_id=r.complex_id)
+          AND NOT EXISTS (SELECT 1 FROM complex_lifecycle_quarantine q WHERE q.complex_id=r.complex_id)
+    """)
+    return {cid for cid, in rows}
+
+
 # Runs: one row per month (plan-lifecycle-auto.md 5-2).
 
 def try_lock(db):
@@ -64,12 +85,21 @@ def read_run(db, month):
 
 
 def start_attempt(db, month):
+    """Count attempts across the month for diagnostics. The scheduler enforces the daily limit."""
     return db.execute("""
         INSERT INTO complex_lifecycle_runs(month, status, attempts) VALUES (%s, 'collecting', 1)
         ON CONFLICT (month) DO UPDATE
         SET attempts = complex_lifecycle_runs.attempts + 1, last_error = NULL, updated_at = clock_timestamp()
         RETURNING attempts
     """, (month,)).fetchone()[0]
+
+
+def close_collecting(db, month):
+    db.execute("""
+        UPDATE complex_lifecycle_runs
+        SET status = 'disabled', last_error = 'lifecycle:month-changed', updated_at = clock_timestamp()
+        WHERE month = %s AND status = 'collecting'
+    """, (month,))
 
 
 def note_run(db, month, remaining, error):

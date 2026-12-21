@@ -753,18 +753,25 @@ class RefreshPipelineTests(unittest.TestCase):
              patch.object(am, "kapt_body", side_effect=lambda ep, key, kaptCode: details[kaptCode]):
             status = am.refresh_kapt_district("2026-11", "key", "11530")
         self.assertEqual(status, "empty_detail_only")
-        # 신도림동 is unaffected by 구로동 EMPTY_DETAIL -> immediately updated and verified.
-        self.assertEqual(state["complexes"]["서울특별시 구로구 신도림동|643|옛신도림"][0], "새신도림")
+        # 신도림동 is unaffected by 구로동 EMPTY_DETAIL -> linked at once; the K-apt name is only proposed.
+        self.assertEqual(state["complexes"]["서울특별시 구로구 신도림동|643|옛신도림"][0], "옛신도림")
         self.assertEqual(state["verified"].get("A1"), "서울특별시 구로구 신도림동|643|옛신도림")
         # 구로동 unverified complex is held while A3 in 구로동 has EMPTY_DETAIL.
         self.assertEqual(state["complexes"]["서울특별시 구로구 구로동|100|옛구로"][0], "옛구로")
 
         # Simulate a concurrent metadata edit after a full collection.
+        class EditedKaptDB(FakeKaptDB):
+            def execute(self, sql, params=None):
+                result = super().execute(sql, params)
+                if " ".join(sql.split()).startswith("SELECT complex_id, name, address, built FROM complexes"):
+                    cid = "서울특별시 구로구 구로동|100|옛구로"
+                    state["complexes"][cid] = ("다른이름", *state["complexes"][cid][1:])
+                return result
+
         complete_listing = (["A2"], {"A2": listing[1]["A2"]})
-        with patch.object(am.psycopg, "connect", side_effect=lambda *a, **kw: FakeKaptDB()), \
+        with patch.object(am.psycopg, "connect", side_effect=lambda *a, **kw: EditedKaptDB()), \
              patch.object(am, "kapt_listing", return_value=complete_listing), \
-             patch.object(am, "kapt_body", return_value=details["A2"]), \
-             patch.object(am, "update_complex", return_value=False):
+             patch.object(am, "kapt_body", return_value=details["A2"]):
             self.assertEqual(am.refresh_kapt_district("2026-12", "key", "11530"), "partial")
         self.assertEqual(state["runs"]["kapt-2026-12-11530"], "automatic:kapt:partial")
         self.assertEqual(state["pending"].pop("A2"), "APPLY_CONFLICT")
@@ -971,7 +978,8 @@ class RefreshPipelineTests(unittest.TestCase):
              patch.object(am, "kapt_body", side_effect=AssertionError("should use cache")):
             status = am.refresh_kapt_district("2026-11", "key", "11530")
         self.assertEqual(status, "completed")
-        self.assertEqual(state["complexes"][cid][0], "새신도림")
+        self.assertEqual(state["complexes"][cid][0], "옛신도림")
+        self.assertEqual(state["verified"], {"A1": cid})
         self.assertEqual(state["runs"][batch], "automatic:kapt")
 
     def test_kapt_concurrent_built_year_change_defers_without_name_or_verified_link(self):
@@ -1085,6 +1093,7 @@ class RefreshPipelineTests(unittest.TestCase):
             "runs": {},
             "pending": {("kapt-2026-11-11530", "K1"): "pending"},
             "locks": [],
+            "proposed": [],
         }
 
         class FakeKaptDB:
@@ -1105,6 +1114,9 @@ class RefreshPipelineTests(unittest.TestCase):
                     k, a, nm, b = params
                     cur_name, cur_addr, cur_built = state["complexes"][k]
                     return FakeRes([(1,)] if (cur_addr, cur_name, cur_built) == (a, nm, b) else [])
+                if q.startswith("INSERT INTO complex_metadata_candidates("):
+                    state["proposed"].append(params[6])
+                    return FakeRes()
                 if q.startswith("SELECT pg_advisory_xact_lock"):
                     state["locks"].append(params[0])
                     return FakeRes()
@@ -1156,7 +1168,8 @@ class RefreshPipelineTests(unittest.TestCase):
              patch.object(am, "kapt_body", side_effect=nov_fetch):
             status_nov = am.refresh_kapt_district("2026-11", "key", "11530")
         self.assertEqual(status_nov, "completed")
-        self.assertEqual(state["complexes"][cid][0], "12월단지명")
+        self.assertEqual(state["complexes"][cid][0], "초기명")
+        self.assertEqual(state["proposed"], ["12월단지명"])
         self.assertEqual(state["pending"][("kapt-2026-11-11530", "K1")], "superseded")
         self.assertIn(am.KAPT_LOCK_BASE + 11530, state["locks"])
 
@@ -3071,6 +3084,101 @@ class RefreshDesignAcceptanceTests(unittest.TestCase):
         self.assertEqual(a_de, 0)
         self.assertIn(old_cid, cur_dem_eff.identity_pending)
 
+    def test_kapt_real_addresses_link_by_parcel_and_leave_names_for_review(self):
+        # K-apt addresses end with the complex name; stored addresses stop at the lot number.
+        for raw, parcel in (
+            ("서울특별시 도봉구 방학동 718-7 방학명품ESA1단지", "도봉구 방학동 718-7"),
+            ("서울특별시 중구 남대문로5가 548- 남대문(양동) 단지", "중구 남대문로5가 548"),
+            ("서울시  구로구 고척동 400", "구로구 고척동 400"),
+            ("서울특별시 관악구 신림동 산 1-2 산마을", "관악구 신림동 산1-2"),
+            ("서울특별시 구로구 항동  항동하버라인2단지", ""),
+            ("", ""),
+        ):
+            self.assertEqual(am.kapt_parcel(raw), parcel)
+
+        def cid(dong, lot, name):
+            return f"서울특별시 구로구 {dong}|{lot}|{name}"
+
+        names = [("구로동", "1", "신동아", 2000), ("구로동", "2", "푸른 마을", 2001), ("구로동", "3", "분양", 2002),
+                 ("구로동", "4", "새동네", 2003), ("구로동", "5", "작은빌라", 2004), ("고척동", "6", "보류", 2005)]
+        complexes = [(cid(d, lot, n), n, f"서울특별시 구로구 {d} {lot}", y) for d, lot, n, y in names]
+        source = {
+            "K1": ("구로동 1", "구로신동아", 2000), "K2": ("구로동 2", "푸른마을아파트", 2001),
+            "K3": ("구로동 3", "분양", 2002), "K3R": ("구로동 3", "임대", 2002),
+            "K4": ("구로동 44", "새동네아파트", 2003), "K9": ("구로동 99", "모르는단지", 2009),
+            "K6": ("고척동 6", "보류", 2005), "KX": None,
+        }
+
+        def detail(ep, key, kaptCode):
+            if source[kaptCode] is None:
+                return {"item": {"kaptCode": kaptCode, "kaptName": "", "kaptAddr": "", "kaptUsedate": ""}}
+            parcel, name, built = source[kaptCode]
+            return {"item": {"kaptCode": kaptCode, "kaptName": name, "kaptUsedate": f"{built}0501",
+                             "kaptAddr": f"서울특별시 구로구 {parcel} {name}"}}
+
+        links, candidates, updates, retired = {}, {}, [], []
+
+        class Result:
+            rowcount = 1
+
+            def __init__(self, rows=()):
+                self.rows = list(rows)
+
+            def fetchall(self):
+                return self.rows
+
+            def fetchone(self):
+                return self.rows[0] if self.rows else None
+
+        class DB:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            @contextmanager
+            def transaction(self):
+                yield
+
+            def execute(self, sql, params=None):
+                check_placeholders(sql, params)
+                q = " ".join(sql.split())
+                if q.startswith("INSERT INTO complex_metadata_runs"):
+                    return Result([(params[0],)])
+                if q.startswith("SELECT complex_id, name, address, built FROM complexes"):
+                    return Result(complexes)
+                if q.startswith("SELECT 1 FROM complexes"):
+                    k, address, name, built = params
+                    return Result([(1,)] if (k, name, address, built) in complexes else [])
+                if q.startswith("INSERT INTO kapt_verified_links"):
+                    links[params[1]] = params[2]
+                elif q.startswith("INSERT INTO complex_metadata_candidates("):
+                    candidates[params[2]] = (params[4], params[13], params[12], params[3])
+                elif q.startswith("UPDATE complexes"):
+                    updates.append(params)
+                elif "candidate_id <> ALL" in q:
+                    retired.append(sorted(params[2]))
+                return Result()
+
+        dongs = {code: "고척동" if code in ("K6", "KX") else "구로동" for code in source}
+        with patch.object(am.psycopg, "connect", side_effect=lambda *a, **kw: DB()), \
+             patch.object(am, "kapt_listing", return_value=(sorted(source), dongs)), \
+             patch.object(am, "kapt_body", side_effect=detail):
+            self.assertEqual(am.refresh_kapt_district("2027-01", "key", "11530"), "empty_detail_only")
+
+        self.assertEqual(links, {"K1": cid("구로동", "1", "신동아"), "K2": cid("구로동", "2", "푸른 마을")})
+        self.assertEqual(updates, [])
+        # K2 differs only in notation; K6 waits for KX in its dong; 작은빌라 is simply absent from K-apt.
+        self.assertEqual(candidates, {
+            "K1": ("name", "VERIFIED_LINK_NAME_DIFF", "pending", cid("구로동", "1", "신동아")),
+            "K3": ("identity", "MULTIPLE_CANDIDATES", "pending", cid("구로동", "3", "분양")),
+            "K3R": ("identity", "MULTIPLE_CANDIDATES", "pending", cid("구로동", "3", "분양")),
+            "K4": ("identity", "UNLINKED_CODE", "pending", cid("구로동", "4", "새동네")),
+            "K9": ("identity", "UNLINKED_CODE", "resolved", None),
+        })
+        self.assertEqual(retired, [["K1", "K2", "K3", "K3R", "K4", "K9"]])
+
     def test_acceptance_3_kapt_candidates_dedup_conflicts_stale_approval_and_missing_complex(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -3156,6 +3264,14 @@ class RefreshDesignAcceptanceTests(unittest.TestCase):
                         for cand in state['candidates'].values():
                             if (cand['district'], cand['kapt_code'], cand['complex_id']) == (dist, kcode, cid_val) and cand['last_month'] <= month and cand['field'] in ('name', 'address', 'built', 'address+built') and cand['status'] in ('pending', 'held'):
                                 cand['status'] = 'superseded'
+                        return FakeRes()
+                    if "candidate_id <> ALL" in q:
+                        dist, month, judged, kept = params
+                        for k, cand in state["candidates"].items():
+                            if (cand["district"] == dist and cand["field"] == "identity" and cand["status"] == "pending"
+                                    and cand["last_month"] <= month and k not in kept
+                                    and (cand["reason"] == "UNMATCHED_COMPLEX" or cand["kapt_code"] in judged)):
+                                cand["status"] = "superseded"
                         return FakeRes()
                     dist, kcode, cid_val, fld, new_key = params
                     for k, cand in state["candidates"].items():
@@ -3753,7 +3869,7 @@ class RefreshDesignAcceptanceTests(unittest.TestCase):
         self.assertEqual(rows_full[0]["returns"], {})
         self.assertIn("LEFT JOIN complex_lifecycle_state ls USING (complex_id)", home_db.calls[0][0])
 
-    def test_acceptance_7_partial_503_resume_31day_month_boundary_and_retry_limits(self):
+    def test_acceptance_7_partial_503_resume(self):
         # 1) Daily 4-month window: first 3 months succeed, 4th month fails with 503.
         #    On retry 10 minutes later, first 3 months are loaded from daily_trade_month_checkpoints and not re-fetched!
         now = datetime(2026, 11, 26, 6, 0, tzinfo=KST)
@@ -3855,62 +3971,138 @@ class RefreshDesignAcceptanceTests(unittest.TestCase):
         self.assertEqual(fetched_months, ["202611"])
         self.assertEqual(district_cps[("11530", now.date())], (5, 0))
 
-        # 2) Monthly worker across a 31-day month (October) and boundary 2026-11-01 05:59 vs 06:00 KST:
+
+class MetadataScheduleTests(unittest.TestCase):
+    @patch.object(refresh, "metadata_wait", return_value=None)
+    def test_monthly_cutoff_blocks_restart_and_late_retries(self, _wait):
+        slot = datetime(2027, 1, 1, 2, tzinfo=KST)
+        tomorrow = slot + timedelta(days=1)
+        cutoff = slot.replace(hour=5, minute=30)
+        calls = []
+
+        def fail(progress):
+            calls.append(progress.day)
+            return ["facilities:stations"]
+
+        for now in (cutoff, cutoff + timedelta(hours=1), tomorrow - timedelta(minutes=1)):
+            store = refresh.MemoryAttemptStore()
+            wait = refresh.run_slot("metadata", fail, now, store, monthly=True, retry_delay=1800)
+            self.assertEqual(wait, (tomorrow - now).total_seconds())
+            self.assertIsNone(store.peek("metadata", slot, now))
+        self.assertEqual(calls, [])
+        for minutes in (30, 1):
+            store = refresh.MemoryAttemptStore()
+            now = cutoff - timedelta(minutes=minutes)
+            wait = refresh.run_slot("metadata", fail, now, store, monthly=True, retry_delay=1800)
+            self.assertEqual(wait, (tomorrow - now).total_seconds())
+            self.assertEqual(store.peek("metadata", slot, now)[:2], (1, "exhausted"))
+        self.assertEqual(calls, [slot.date()] * 2)
+
+    def test_monthly_cutoff_reaps_running_process(self):
+        import multiprocessing
+        import time
+
+        process = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(60,))
+        process.start()
+        pid = process.pid
+        self.assertTrue(process.is_alive())
+        deadline = datetime.now(KST) + timedelta(milliseconds=100)
+        self.assertEqual(refresh._wait_metadata_child(process, deadline), ["metadata:cutoff"])
+        self.assertNotIn(pid, [child.pid for child in multiprocessing.active_children()])
+
+    def test_pinned_cutover_and_completed_month_do_not_consume_leases(self):
+        slot = datetime(2027, 1, 1, 2, tzinfo=KST)
+        with patch.object(refresh.psycopg, "connect") as connect:
+            db = connect.return_value.__enter__.return_value
+            db.execute.return_value.fetchone.side_effect = [(slot.date(),), (slot.date(),), (5,)]
+            self.assertEqual(refresh.metadata_wait("metadata", slot - timedelta(days=1)), slot)
+            self.assertEqual(refresh.metadata_wait("metadata", slot), slot.replace(month=2))
+
+    def test_december_legacy_slot_does_not_start_a_new_budget_before_cutover(self):
+        old = datetime(2026, 12, 1, 6, tzinfo=KST)
         store = refresh.MemoryAttemptStore()
-        monthly_calls = []
+        store.sync("metadata", old, 4, "exhausted", None, None)
+        now = old.replace(day=21, hour=2)
+        first = datetime(2027, 1, 1, 2, tzinfo=KST)
+        with patch.object(refresh.psycopg, "connect") as connect:
+            db = connect.return_value.__enter__.return_value
+            db.execute.return_value.fetchone.return_value = (first.date(),)
+            wait = refresh.run_slot("metadata", lambda p: self.fail("before cutover"),
+                                    now, store, monthly=True, slot_start=now)
+        self.assertEqual(wait, (first - now).total_seconds())
+        self.assertIsNone(store.peek("metadata", now, now))
+        self.assertEqual(store.peek("metadata", old, now)[:2], (4, "exhausted"))
 
-        def failing_monthly_job():
-            monthly_calls.append(1)
-            return ["K-apt"]
+    def test_month_and_day_boundaries_are_independent(self):
+        start = datetime(2027, 1, 1, 2, tzinfo=KST)
+        self.assertEqual(refresh.monthly_slot_start(start - timedelta(minutes=1)), start - timedelta(days=1))
+        self.assertEqual(refresh.monthly_slot_start(start), start)
+        self.assertEqual(refresh.next_monthly_slot_start(start - timedelta(days=1)), start)
+        store = refresh.MemoryAttemptStore()
+        store.claim_attempt("metadata", start, start, max_attempts=3, lease_seconds=18000)
+        calls = []
+        for minute in (239, 240):
+            now = start + timedelta(minutes=minute)
+            refresh.run_slot("daily", lambda: calls.append(refresh.refresh_slot_start(now)), now, store)
+        self.assertEqual(calls, [datetime(2026, 12, 31, 6, tzinfo=KST), start.replace(hour=6)])
 
-        oct1_0600 = datetime(2026, 10, 1, 6, 0, tzinfo=KST)
-        m_slot_oct = refresh.monthly_slot_start(oct1_0600)
-        m_next_oct = refresh.next_monthly_slot_start(m_slot_oct)
-        self.assertEqual(m_slot_oct, oct1_0600)
-        self.assertEqual(m_next_oct, datetime(2026, 11, 1, 6, 0, tzinfo=KST))
+    def test_cross_day_lease_blocks_until_released(self):
+        store = refresh.MemoryAttemptStore()
+        new = datetime(2027, 2, 1, 2, tzinfo=KST)
+        old = new - timedelta(days=1)
+        _, (_, token) = store.claim_attempt("metadata", old, new - timedelta(minutes=1), max_attempts=3)
+        self.assertEqual(store.claim_attempt("metadata", new, new, max_attempts=3)[0], "skip")
+        store.finish("metadata", old, "done", None, claim_token=token)
+        self.assertEqual(store.claim_attempt("metadata", new, new, max_attempts=3)[0], "claimed")
 
-        # Initial + 3 retries at 30-min (1800s) intervals = 4 attempts total.
-        for idx, offset_min in enumerate((0, 30, 60, 90), start=1):
-            t_cur = oct1_0600 + timedelta(minutes=offset_min)
-            wait = refresh.run_slot(
-                "metadata", failing_monthly_job, t_cur, store,
-                max_retries=3, retry_delay=1800,
-                slot_start=refresh.monthly_slot_start(t_cur),
-                next_slot=refresh.next_monthly_slot_start(refresh.monthly_slot_start(t_cur)),
-            )
-            if idx < 4:
-                self.assertEqual(wait, 1800)
-            else:
-                self.assertGreater(wait, 25 * 24 * 3600)
-        self.assertEqual(len(monthly_calls), 4)
+    def test_restart_and_next_day_only_retry_unfinished_steps(self):
+        start = datetime(2027, 1, 1, 2, tzinfo=KST)
+        store = refresh.MemoryAttemptStore()
+        rows = {}
 
-        # Day 31 of October (2026-10-31 12:00 KST) and 2026-11-01 05:59 KST (30d 23h 59m after Oct 1 06:00):
-        # Must NOT expire or reset the October attempt count!
-        for boundary_ts in (
-            datetime(2026, 10, 31, 12, 0, tzinfo=KST),
-            datetime(2026, 11, 1, 5, 59, tzinfo=KST),
-        ):
-            m_s = refresh.monthly_slot_start(boundary_ts)
-            self.assertEqual(m_s, oct1_0600)
-            refresh.run_slot(
-                "metadata", failing_monthly_job, boundary_ts, store,
-                max_retries=3, retry_delay=1800,
-                slot_start=m_s,
-                next_slot=refresh.next_monthly_slot_start(m_s),
-            )
-        self.assertEqual(len(monthly_calls), 4)
+        def save(progress, step, status, attempts, first, error=None):
+            rows[step] = (status, progress.day, attempts, first, error)
 
-        # At 2026-11-01 06:00 KST, the November monthly slot opens and runs attempt 1 of November!
-        nov1_0600 = datetime(2026, 11, 1, 6, 0, tzinfo=KST)
-        m_s_nov = refresh.monthly_slot_start(nov1_0600)
-        self.assertEqual(m_s_nov, nov1_0600)
-        refresh.run_slot(
-            "metadata", lambda: (monthly_calls.append("nov") or []), nov1_0600, store,
-            max_retries=3, retry_delay=1800,
-            slot_start=m_s_nov,
-            next_slot=refresh.next_monthly_slot_start(m_s_nov),
-        )
-        self.assertEqual(monthly_calls[-1], "nov")
+        def tick(now, duration=0):
+            slot = refresh.monthly_slot_start(now)
+            return refresh.run_slot("metadata", lambda p: refresh.run_metadata_steps(p.day, [], None, p),
+                                    now, store, monthly=True, retry_delay=1800, slot_start=slot,
+                                    now_fn=lambda: now + timedelta(minutes=duration))
+
+        with patch.object(refresh, "metadata_wait", return_value=None), \
+             patch.object(refresh.MetadataProgress, "load", return_value=rows), \
+             patch.object(refresh.MetadataProgress, "save", save), \
+             patch.object(refresh, "refresh_automatic_metadata", return_value=[]), \
+             patch.object(refresh, "refresh_redevelopment_snapshot", return_value=[]), \
+             patch.object(refresh, "refresh_facility_sources", return_value=["facilities:stations"]) as facilities, \
+             patch.object(refresh, "run_lifecycle_month", return_value=[]) as check, \
+             patch.dict(os.environ, JIPFIT_LIFECYCLE_AUTO="1"):
+            self.assertEqual(tick(start, duration=15), 1800)
+            self.assertEqual(tick(start + timedelta(minutes=30)), 900)
+            self.assertEqual(tick(start + timedelta(minutes=45)), 1800)
+            tick(start + timedelta(minutes=75))
+            self.assertEqual(rows["facilities"][:3], ("exhausted", start.date(), 3))
+            self.assertEqual(store.peek("metadata", start, start)[:2], (3, "exhausted"))
+            self.assertEqual(tick(start + timedelta(minutes=105)), (1440 - 105) * 60)
+            self.assertEqual(facilities.call_count, 3)
+            facilities.return_value = []
+            self.assertEqual(tick(start + timedelta(days=1)), 30 * 86400)
+            self.assertEqual(rows["facilities"][:3], ("done", date(2027, 1, 2), 1))
+            check.assert_called_once_with(start.date())
+
+    def test_daily_lifecycle_failure_does_not_retry_sales(self):
+        start = datetime(2027, 1, 1, 6, tzinfo=KST)
+        with patch.dict(os.environ, JIPFIT_LIFECYCLE_AUTO="0"), \
+             patch("lifecycle_check.daily.run_daily", side_effect=RuntimeError("secret")) as daily, \
+             patch("builtins.print") as output:
+            refresh.run_daily_lifecycle(start.date())
+            daily.assert_not_called()
+            os.environ["JIPFIT_LIFECYCLE_AUTO"] = "1"
+            store = refresh.MemoryAttemptStore()
+            refresh.run_slot("daily", lambda: refresh.run_daily_lifecycle(start.date()), start, store)
+            daily.assert_called_once_with(start.date())
+            self.assertEqual(store.peek("daily", start, start)[1], "done")
+            self.assertNotIn("secret", str(output.call_args_list))
 
 
 if __name__ == "__main__":

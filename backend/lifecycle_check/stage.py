@@ -10,6 +10,7 @@ the bundle that lifecycle_inbox applies.
   JIPFIT_LIFECYCLE_MAX_AUTO          confirmations a month may apply without the operator (20)
 """
 from collections import Counter
+from datetime import timedelta
 import os
 import re
 import shutil
@@ -21,12 +22,11 @@ from lifecycle_check.facts import register_calls
 from lifecycle_check.monthly import (
     CACHE_MARKER, INCOMPLETE_HOLD, MASS_HOLD, candidate_rows, collect_basic, collect_extra, encode_results,
     extra_calls, first_pass, hold_mass_confirmations, judge_month, linked_ids, prepare_cache, write_batch,
-    write_reports,
+    selected, write_reports,
 )
 from lifecycle_check.targets import dong_codes, identify, needed_months
 from lifecycle_inbox import apply_inbox
 
-MAX_ATTEMPTS = 4  # The first attempt and the three retries of the monthly slot.
 WORKERS = 8
 
 
@@ -35,6 +35,7 @@ class Paths:
         data = data_dir()
         self.reference, self.monthly, self.reports = data / "reference", data / "monthly", data / "reports"
         self.batches = batches_dir()
+        self.daily = data / "daily"
 
 
 def setting(name, default):
@@ -57,13 +58,17 @@ def input_problem(paths, cache, offline):
     return None
 
 
+class InputError(ValueError):
+    """Local setup errors safe to include in the run record."""
+
+
 def read_inputs(today):
     with store.connect() as db:
         tables, fingerprints = store.load_inputs(db)
     if not fingerprints["parcels"]:
-        raise ValueError("기준선 지문이 없습니다. 먼저 lifecycle_admin.py seed-fingerprints를 실행하세요")
+        raise InputError("기준선 지문이 없습니다. 먼저 lifecycle_admin.py seed-fingerprints를 실행하세요")
     if fingerprints["as_of"] > today.isoformat():
-        raise ValueError(f"지문 기준일({fingerprints['as_of']})이 실행 기준일({today})보다 뒤입니다")
+        raise InputError(f"지문 기준일({fingerprints['as_of']})이 실행 기준일({today})보다 뒤입니다")
     return tables, fingerprints
 
 
@@ -76,40 +81,65 @@ def identified(tables, cache, reference, as_of):
     return identify(tables["complexes"], tables["trades"], codes, as_of, conflicts)
 
 
-def gather(tables, fingerprints, cache, reference, workers=WORKERS):
+def gather(tables, fingerprints, cache, reference, workers=WORKERS, *, target_ids=None, minutes=None):
     """Collect what this month's judgement needs into its cache and return how many calls are still missing."""
-    deadline = time.monotonic() + setting("JIPFIT_LIFECYCLE_COLLECT_MINUTES", 90) * 60
+    started = time.monotonic()
+    deadline = started + (setting("JIPFIT_LIFECYCLE_COLLECT_MINUTES", 90) if minutes is None else minutes) * 60
     keys = sources.credentials()
 
+    def subjects():
+        targets, failed = identified(tables, cache, reference, sources.today())
+        return selected(targets, target_ids), selected(failed, target_ids)
+
     def month_calls(failed):
+        if not any(row["reason"] == "법정동코드 미확보" for row in failed):
+            return []
+        day = sources.today().isoformat()
+        trades = (row for row in tables["trades"] if row["contract_date"] <= day)
         return [("trade_detail", {"LAWD_CD": district, "DEAL_YMD": month})
-                for district, month in needed_months(failed, tables["trades"])]
+                for district, month in needed_months(failed, trades)]
 
     # Dongs the baseline cache does not know are revealed by the trade months of their complexes.
-    targets, failed = identified(tables, cache, reference, sources.today())
+    targets, failed = subjects()
     if calls := month_calls(failed):
         print(f"법정동코드를 확인할 실거래 월 {len(calls)}", flush=True)
         for name, count in sorted(fetch_all(calls, cache, keys, 1, deadline=deadline, refresh=False).items()):
             print(name, count, flush=True)
-        targets, failed = identified(tables, cache, reference, sources.today())
+        targets, failed = subjects()
     collect_basic(targets, cache, keys, sources.today(), workers, deadline)
     day = sources.today()
-    plan = first_pass(tables["complexes"], targets, failed, states_of(tables), cache, reference, fingerprints, day)
+    plan = first_pass(selected(tables["complexes"], target_ids), targets, failed, states_of(tables),
+                      cache, reference, fingerprints, day)
     rows = candidate_rows(plan, cache, day)
     collect_extra(rows, cache, keys, day, workers, deadline)
     day = sources.today()
     unfetched = [call for call in month_calls(failed) if not sources.cache_file(cache, *call).exists()]
-    return len(unfetched) + len(register_calls(targets, cache, day)) + len(extra_calls(rows, cache, day))
+    remaining = len(unfetched) + len(register_calls(targets, cache, day)) + len(extra_calls(rows, cache, day))
+    print(f"Lifecycle {cache.name}: 수집 {time.monotonic() - started:.1f}초, 남은 조회 {remaining:,}", flush=True)
+    return remaining
 
 
-def evaluate(tables, fingerprints, cache, reference, as_of, version):
+def evaluate(tables, fingerprints, cache, reference, as_of, version, *, target_ids=None):
     """The judgement of one month from the database rows and the cached records."""
     existence._MANAGED.clear()
     states = states_of(tables)
     targets, failed = identified(tables, cache, reference, as_of)
-    plan = first_pass(tables["complexes"], targets, failed, states, cache, reference, fingerprints, as_of)
+    plan = first_pass(selected(tables["complexes"], target_ids), targets, failed, states,
+                      cache, reference, fingerprints, as_of)
+    if target_ids is not None:
+        # No pending row for a failed request: it would remove the ID from the next daily backlog.
+        deferred = {cid for cid, item in plan.items() if item["step"] == "incomplete" or
+                    (item["step"] == "cancel" and extra_calls(candidate_rows({cid: item}, cache, as_of),
+                                                             cache, as_of))}
+        for row in selected(failed, target_ids):
+            if row["reason"] == "법정동코드 미확보" and row["trade_months"] and not any(
+                    sources.cache_file(cache, "trade_detail", {"LAWD_CD": row["sigunguCd"],
+                                                               "DEAL_YMD": month}).is_file()
+                    for month in row["trade_months"].split()):
+                deferred.add(row["complex_id"])
+        target_ids = target_ids - deferred
     return judge_month(tables["complexes"], targets, failed, states, linked_ids(tables["complex_lifecycle_results"]),
-                       plan, cache, reference, fingerprints, as_of, version)
+                       plan, cache, reference, fingerprints, as_of, version, target_ids=target_ids)
 
 
 def judge(tables, fingerprints, cache, reference, as_of):
@@ -148,8 +178,8 @@ def run_month(today=None, *, dry_run=False, offline=False, workers=WORKERS):
     dry_run judges and writes reports without changing the database or the fingerprints. offline judges
     what is already cached (a rehearsal: the reference cache alone).
     """
-    # A single run before 06:00 passes the previous slot day; the month is that of the actual judging day.
-    today = judging_day(today or sources.today())
+    # The scheduler owns the slot month, including 00:00–01:59 on the first.
+    today = today or sources.today()
     paths = Paths()
     with store.connect() as lock:
         if not store.try_lock(lock):
@@ -158,8 +188,16 @@ def run_month(today=None, *, dry_run=False, offline=False, workers=WORKERS):
         print(sources.rate_line(), flush=True)
         with sources.read_once():
             if dry_run:
-                return rehearse(paths, today, offline, workers)
+                return rehearse(paths, judging_day(today), offline, workers)
             return advance(paths, today, offline, workers)
+
+
+def close_month(month, remaining=None):
+    with store.connect() as db, db.transaction():
+        if remaining is not None:
+            store.note_run(db, month, remaining, "lifecycle:month-changed")
+        store.close_collecting(db, month)
+    print(f"Lifecycle {month}: 달이 바뀌어 미발행 수집을 종료했습니다.", flush=True)
 
 
 def advance(paths, today, offline, workers):
@@ -178,6 +216,23 @@ def advance(paths, today, offline, workers):
             store.mark_judged(db, month)
         return apply(paths, month, run["batch"], today)
 
+    if judging_day(today).strftime("%Y-%m") != month:
+        if run:
+            close_month(month)
+        return ["lifecycle:month-changed"]
+    previous = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    with store.connect() as db:
+        prior = store.read_run(db, previous)
+    if prior and prior["status"] in ("judged", "collecting"):
+        if prior["status"] == "judged" or (prior["batch"] and (paths.batches / prior["batch"]).is_dir()):
+            if failed := apply(paths, previous, prior["batch"], today):
+                return failed
+        else:
+            close_month(previous)
+    # A daily bundle may have been published just before an updater restart.
+    if any(paths.batches.glob("daily-new-*")) and (failed := apply_inbox(paths.batches, judging_day(today))):
+        return [f"lifecycle:{failed[0]}"]
+    today = judging_day(today)
     cache = paths.monthly / month
     if problem := input_problem(paths, cache, offline):
         print(f"Lifecycle {month}: {problem[1]}", flush=True)
@@ -191,20 +246,17 @@ def advance(paths, today, offline, workers):
             existence._MANAGED.clear()
             prepare_cache(cache, paths.reference, sources.today())
             remaining = gather(tables, fingerprints, cache, paths.reference, workers)
-            if remaining and attempt < MAX_ATTEMPTS:
-                with store.connect() as db:
-                    store.note_run(db, month, remaining, "lifecycle:collecting")
-                print(f"Lifecycle {month}: 남은 조회 {remaining:,} (시도 {attempt}/{MAX_ATTEMPTS}). 다음 시도에서 "
-                      "이어받습니다.", flush=True)
-                return ["lifecycle:collecting"]
         as_of = judging_day(today)
         if f"{as_of:%Y-%m}" != month:
             # A bundle dated in the next month would take the name that month's own check needs.
-            with store.connect() as db:
-                store.note_run(db, month, remaining, "lifecycle:month-changed")
-            print(f"Lifecycle {month}: 수집 중에 달이 바뀌어 판정하지 않았습니다. 이번 달 실행이 새로 판정합니다.",
-                  flush=True)
+            close_month(month, remaining)
             return ["lifecycle:month-changed"]
+        if remaining:
+            with store.connect() as db:
+                store.note_run(db, month, remaining, "lifecycle:collecting")
+            print(f"Lifecycle {month}: 남은 조회 {remaining:,} (누적 시도 {attempt}). 다음 시도에서 이어받습니다.",
+                  flush=True)
+            return ["lifecycle:collecting"]
         outcome = judge(tables, fingerprints, cache, paths.reference, as_of)
 
         def record_name(batch):
@@ -216,7 +268,7 @@ def advance(paths, today, offline, workers):
             store.mark_judged(db, month, remaining, {**counted(outcome), "judgement": outcome["summary"]})
         print(log_line(folder.name, outcome, remaining), flush=True)
     except Exception as exc:
-        message = f"{type(exc).__name__}: {exc}" if isinstance(exc, ValueError) else type(exc).__name__
+        message = f"{type(exc).__name__}: {exc}" if isinstance(exc, InputError) else type(exc).__name__
         print(f"Lifecycle {month}: {message}", flush=True)
         try:
             with store.connect() as db:
