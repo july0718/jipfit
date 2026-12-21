@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import subprocess
@@ -1010,17 +1011,195 @@ def refresh_slot_start(now):
 
 
 def monthly_slot_start(now):
-    """Return the 06:00 KST on the 1st of the active daily slot's month."""
-    daily_slot = refresh_slot_start(now)
-    slot_day = daily_slot.date()
-    return datetime(slot_day.year, slot_day.month, 1, 6, 0, tzinfo=KST)
+    """Each metadata retry budget belongs to the KST day starting at 02:00."""
+    two = datetime.combine(now.astimezone(KST).date(), time(2), KST)
+    return two if now >= two else two - timedelta(days=1)
 
 
 def next_monthly_slot_start(slot_start):
-    """Return the 06:00 KST on the 1st of the month following slot_start."""
-    if slot_start.month == 12:
-        return datetime(slot_start.year + 1, 1, 1, 6, 0, tzinfo=KST)
-    return datetime(slot_start.year, slot_start.month + 1, 1, 6, 0, tzinfo=KST)
+    last = slot_start.replace(day=28) + timedelta(days=4)
+    return last.replace(day=1)
+
+
+def run_daily_lifecycle(slot_day):
+    """Unjudged candidates carry themselves forward, independently of sales retries."""
+    if os.environ.get("JIPFIT_LIFECYCLE_AUTO") != "1":
+        return
+    started = clock.monotonic()
+    try:
+        from lifecycle_check.daily import run_daily
+        failed = run_daily(slot_day)
+    except Exception as exc:
+        failed = [f"lifecycle-new:{type(exc).__name__}"]
+    print(f"Daily lifecycle {slot_day} elapsed={clock.monotonic() - started:.1f}s "
+          f"deferred={failed or []}", flush=True)
+
+
+MONTHLY_MAX_RETRIES = 2
+MONTHLY_CUTOFF = time(5, 30)
+METADATA_STEPS = ("kapt", "verified", "facilities", "redevelopment", "lifecycle")
+CONFIG_ERRORS = {"lifecycle:key", "lifecycle:reference"}
+METADATA_CONFIG_EXIT = 10
+METADATA_RETRY_EXIT = 11
+
+
+def metadata_wait(worker, slot):
+    """Read the pinned cutover and completed month before consuming a daily lease."""
+    suffix = worker.removeprefix("metadata")
+    with psycopg.connect(connect_timeout=8) as db:
+        first, = db.execute("SELECT first_month FROM metadata_schedule").fetchone()
+        if slot.date() < first:
+            return datetime.combine(first, time(2), KST)
+        count, = db.execute("""
+            SELECT count(*) FROM metadata_step_progress
+            WHERE target_month=%s AND step=ANY(%s) AND status IN ('done', 'disabled')
+        """, (slot.date().replace(day=1), [s + suffix for s in METADATA_STEPS])).fetchone()
+        if count == len(METADATA_STEPS):
+            return next_monthly_slot_start(slot)
+
+
+class MetadataProgress:
+    """Commit each step separately. Never hold a transaction across network calls."""
+
+    def __init__(self, worker, slot, token, attempt):
+        self.worker, self.slot, self.token, self.attempt = worker, slot, token, attempt
+        self.day = slot.date()
+        self.month = self.day.replace(day=1)
+        self.suffix = worker.removeprefix("metadata")
+
+    def load(self):
+        with psycopg.connect(connect_timeout=8) as db:
+            db.execute("""
+                UPDATE metadata_step_progress SET status='expired', next_attempt_at=NULL,
+                    updated_at=clock_timestamp()
+                WHERE target_month < %s AND step=ANY(%s) AND status IN ('running','deferred','exhausted')
+            """, (self.month, [s + self.suffix for s in METADATA_STEPS]))
+            rows = db.execute("""
+                SELECT step, status, last_attempt_on, attempts, first_failure_on, error_code
+                FROM metadata_step_progress WHERE target_month=%s AND step=ANY(%s)
+            """, (self.month, [s + self.suffix for s in METADATA_STEPS])).fetchall()
+        return {step.removesuffix(self.suffix): rest for step, *rest in rows}
+
+    def save(self, step, status, attempts, first, error=None):
+        with psycopg.connect(connect_timeout=8) as db:
+            if not db.execute("""
+                SELECT 1 FROM refresh_worker_attempts WHERE worker=%s AND slot_start=%s
+                    AND claim_token=%s AND status='running' FOR UPDATE
+            """, (self.worker, self.slot, self.token)).fetchone():
+                raise RuntimeError("metadata lease lost")
+            db.execute("""
+                INSERT INTO metadata_step_progress
+                    (target_month,step,status,last_attempt_on,attempts,next_attempt_at,first_failure_on,error_code)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (target_month,step) DO UPDATE SET
+                    status=excluded.status,last_attempt_on=excluded.last_attempt_on,
+                    attempts=excluded.attempts,next_attempt_at=excluded.next_attempt_at,
+                    first_failure_on=excluded.first_failure_on,error_code=excluded.error_code,
+                    updated_at=clock_timestamp()
+            """, (self.month, step + self.suffix, status, self.day, attempts,
+                  datetime.now(KST) + timedelta(minutes=30) if status == "deferred" else
+                  self.slot + timedelta(days=1) if status == "exhausted" else None, first, error))
+
+
+def _metadata_child(districts, metadata_dir, progress):
+    # Step details are committed separately. Return only the retry decision to the parent.
+    try:
+        failures = run_metadata_steps(progress.day, districts, metadata_dir, progress)
+    except Exception as exc:
+        print(f"Metadata process failed ({type(exc).__name__})", flush=True)
+        raise SystemExit(1) from None
+    if failures:
+        raise SystemExit(METADATA_CONFIG_EXIT if set(failures) <= CONFIG_ERRORS else METADATA_RETRY_EXIT)
+
+
+def _wait_metadata_child(process, deadline):
+    try:
+        while process.is_alive():
+            remaining = (deadline - datetime.now(KST)).total_seconds()
+            if remaining <= 0:
+                return ["metadata:cutoff"]
+            process.join(timeout=min(remaining, 30))
+        if process.exitcode == METADATA_CONFIG_EXIT:
+            return ["metadata:configuration"]
+        if process.exitcode == METADATA_RETRY_EXIT:
+            return ["metadata:pending"]
+        return [] if process.exitcode == 0 else ["metadata:interrupted"]
+    finally:
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+            if process.is_alive():
+                process.kill()
+        process.join()
+        process.close()
+
+
+def run_scheduled_metadata(day, districts, metadata_dir, progress=None):
+    if progress is None:
+        return run_metadata_steps(day, districts, metadata_dir)
+    deadline = datetime.combine(day, MONTHLY_CUTOFF, KST)
+    if datetime.now(KST) >= deadline:
+        return ["metadata:cutoff"]
+    # A fresh interpreter owns all DB sessions and file locks for this pass.
+    process = multiprocessing.get_context("spawn").Process(
+        target=_metadata_child, args=(districts, metadata_dir, progress),
+    )
+    process.start()
+    return _wait_metadata_child(process, deadline)
+
+
+def run_metadata_steps(day, districts, metadata_dir, progress=None):
+    def verified():
+        if metadata_dir:
+            apply_metadata(metadata_dir, day)
+        return []
+
+    steps = (
+        ("kapt", os.getenv("KAPT_SERVICE_KEY", "").strip(), lambda: refresh_automatic_metadata(
+            day, districts, include_geocode=False, lifecycle_provider=empty_lifecycle_provider)),
+        ("verified", metadata_dir, verified),
+        ("facilities", True, lambda: refresh_facility_sources(day)),
+        ("redevelopment", os.getenv("SEOUL_DATA_API_KEY", "").strip(), lambda: refresh_redevelopment_snapshot(day)),
+        ("lifecycle", os.getenv("JIPFIT_LIFECYCLE_AUTO") == "1", lambda: run_lifecycle_month(day)),
+    )
+    rows = progress.load() if progress else {}
+    failed, pending = [], []
+    for step, enabled, job in steps:
+        status, last, attempts, first, error = rows.get(step, (None, None, 0, None, None))
+        if status in ("done", "disabled"):
+            continue
+        label = f"Metadata {day:%Y-%m} step={step}"
+        if last != day:
+            attempts = 0
+            if last:
+                days = (day - (first or last)).days + 1
+                alert = "OPERATOR CHECK" if days >= 7 else "WARNING"
+                print(f"{label} {alert} failure_days={days} error={error or 'interrupted'}", flush=True)
+        elif status == "exhausted":
+            failed.append(error)
+            pending.append(step)
+            continue
+        attempts += 1
+        if progress:
+            progress.save(step, "running", attempts, first)
+        start = clock.monotonic()
+        print(f"{label} start={datetime.now(KST).isoformat()} attempt={attempts}", flush=True)
+        try:
+            errors = list(job() or []) if enabled or not progress else []
+        except Exception as exc:
+            errors = [type(exc).__name__]
+        failed.extend(errors)
+        status = "done" if enabled else "disabled"
+        if errors:
+            pending.append(step)
+            first = first or day
+            status = "exhausted" if progress and (progress.attempt >= 1 + MONTHLY_MAX_RETRIES or errors[0] in CONFIG_ERRORS) else "deferred"
+        if progress:
+            progress.save(step, status, attempts, first if errors else None, ",".join(errors) or None)
+        print(f"{label} end={datetime.now(KST).isoformat()} elapsed={clock.monotonic() - start:.1f}s "
+              f"status={status} errors={errors}", flush=True)
+    print(f"Metadata {day} pending_steps={len(pending)} {pending}", flush=True)
+    return failed
 
 
 def _apply_seongdong_verified_coordinate(db, today):
@@ -1511,6 +1690,10 @@ class MemoryAttemptStore:
         with self._lock:
             self._prune(now, retention_days=retention_days)
             key = (worker, slot_start)
+            if worker.startswith("metadata"):
+                for (name, slot), (_, state, _, lease, _) in self._rows.items():
+                    if name == worker and slot != slot_start and state == "running" and lease and lease > now:
+                        return ("skip", min(60, remaining, (lease - now).total_seconds()))
             prev = self._rows.get(key)
             if prev:
                 attempts, status, next_attempt_at, lease_until, *rest = prev
@@ -1608,8 +1791,24 @@ class DbAttemptStore:
         mem = self._fallback.peek(worker, slot_start, now)
         try:
             with psycopg.connect(connect_timeout=8) as db:
+                if worker.startswith("metadata"):
+                    # Serialize claims even when two updaters straddle the 02:00 boundary.
+                    db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (worker,))
+                    if db.execute("""
+                        SELECT 1 FROM refresh_worker_attempts WHERE worker=%s AND slot_start<>%s
+                            AND status='running' AND lease_until>%s FOR UPDATE
+                    """, (worker, slot_start, now)).fetchone():
+                        return ("skip", min(60, remaining))
+                    # Revoke a crashed previous day's token before a new claim can publish progress.
+                    db.execute("""
+                        UPDATE refresh_worker_attempts
+                        SET status='exhausted', claim_token=NULL, lease_until=NULL
+                        WHERE worker=%s AND slot_start<%s AND status='running' AND lease_until<=%s
+                    """, (worker, slot_start, now))
                 db.execute(
-                    "DELETE FROM refresh_worker_attempts WHERE slot_start < %s",
+                    """DELETE FROM refresh_worker_attempts WHERE slot_start < %s
+                       AND NOT (starts_with(worker, 'metadata') AND
+                           (slot_start AT TIME ZONE 'Asia/Seoul')::time = time '06:00')""",
                     (now - timedelta(days=keep_days),),
                 )
                 db.execute("""
@@ -1740,6 +1939,16 @@ class DbAttemptStore:
                            AND refresh_worker_attempts.status NOT IN ('done', 'exhausted'))
                     RETURNING attempts
                 """, (worker, slot_start, recorded, status, next_attempt_at, claim_token)).fetchone()
+                if row and worker.startswith("metadata") and status in ("deferred", "exhausted"):
+                    # The retry clock starts after the entire pass, including slower later steps.
+                    db.execute("""
+                        UPDATE metadata_step_progress
+                        SET status=%s, next_attempt_at=%s, updated_at=clock_timestamp(),
+                            first_failure_on=COALESCE(first_failure_on,last_attempt_on),
+                            error_code=CASE WHEN status='running' THEN 'metadata:interrupted' ELSE error_code END
+                        WHERE last_attempt_on=%s AND step=ANY(%s) AND status IN ('deferred','running')
+                    """, (status, next_attempt_at or slot_start + timedelta(days=1), slot_start.date(),
+                          [s + worker.removeprefix("metadata") for s in METADATA_STEPS]))
             if not row:
                 return False
             self._fallback.finish(
@@ -1773,19 +1982,35 @@ def sleep_until_due(wait, *, now=lambda: datetime.now(KST), sleep=None):
         sleep(min(60, left))
 
 
+_active_jobs = {}
+_job_lock = Lock()
+
+
 def run_slot(
     worker, job, now=None, store=None, *,
     max_retries=3, retry_delay=600, now_fn=None, lease_seconds=7200, heartbeat_interval=None,
-    slot_start=None, next_slot=None, retention_days=None,
+    slot_start=None, next_slot=None, retention_days=None, monthly=False,
 ):
     """Execute at most one attempt for the current slot and return seconds to sleep."""
     if now_fn is None:
         now_fn = (lambda: datetime.now(KST)) if now is None else (lambda: now)
     started_at = now if now is not None else now_fn()
-    slot_start = slot_start or refresh_slot_start(started_at)
+    slot_start = slot_start or (monthly_slot_start(started_at) if monthly else refresh_slot_start(started_at))
     next_slot = next_slot or (slot_start + timedelta(days=1))
-    max_attempts = 1 + max_retries
+    deadline = datetime.combine(slot_start.date(), MONTHLY_CUTOFF, KST) if monthly else next_slot
+    if monthly:
+        if started_at >= deadline or started_at < slot_start:
+            return max(1, ((next_slot if started_at >= deadline else slot_start) - started_at).total_seconds())
+        max_retries = MONTHLY_MAX_RETRIES
+        try:
+            wake = metadata_wait(worker, slot_start)
+        except Exception as exc:
+            print(f"Metadata schedule unavailable ({type(exc).__name__})", flush=True)
+            return min(60, max(1, (next_slot - started_at).total_seconds()))
+        if wake:
+            return max(1, (wake - started_at).total_seconds())
 
+    max_attempts = 1 + max_retries
     claim_kwargs = dict(
         max_attempts=max_attempts,
         retry_delay=retry_delay,
@@ -1826,10 +2051,16 @@ def run_slot(
     hb_thread.start()
 
     settled = False
+    with _job_lock:
+        _active_jobs[worker] = started_at
+    print(f"{worker} start={started_at.isoformat()} delay={(started_at-slot_start).total_seconds():.0f}s", flush=True)
     try:
         failed = []
         try:
-            failed = list(job() or [])
+            if monthly:
+                failed = job(MetadataProgress(worker, slot_start, claim_token, attempts))
+            else:
+                failed = list(job() or [])
         except Exception as exc:
             failed.append(type(exc).__name__)
             print(f"{worker} worker error: {type(exc).__name__}", flush=True)
@@ -1844,11 +2075,14 @@ def run_slot(
         if not failed:
             store.finish(worker, slot_start, "done", None, attempts=attempts, claim_token=claim_token)
             settled = True
-            print(f"{worker} refresh completed; next run at 06:00 KST", flush=True)
+            if monthly:
+                remaining = max(1, (next_monthly_slot_start(slot_start) - finished_at).total_seconds())
+            print(f"{worker} refresh completed; next run in {remaining:.0f}s", flush=True)
             return remaining
 
         pending = ", ".join(failed)
-        if attempts < max_attempts and raw_remaining > retry_delay:
+        if (attempts < max_attempts and (deadline - finished_at).total_seconds() > retry_delay
+                and not (monthly and set(failed) <= CONFIG_ERRORS | {"metadata:configuration"})):
             next_at = finished_at + timedelta(seconds=retry_delay)
             store.finish(worker, slot_start, "deferred", next_at, attempts=attempts, claim_token=claim_token)
             settled = True
@@ -1862,16 +2096,22 @@ def run_slot(
         store.finish(worker, slot_start, "exhausted", None, attempts=attempts, claim_token=claim_token)
         settled = True
         print(
-            f"{worker} refresh deferred: {pending}; retry limit ({max_retries}) reached; next run at 06:00 KST",
+            f"{worker} refresh deferred: {pending}; next slot {next_slot.isoformat()}",
             flush=True,
         )
         return remaining
     finally:
+        with _job_lock:
+            _active_jobs.pop(worker, None)
+            for name, other_start in _active_jobs.items():
+                if name.startswith("metadata") != worker.startswith("metadata"):
+                    overlap = (datetime.now(KST) - max(started_at, other_start)).total_seconds()
+                    print(f"{worker} overlap with {name}={overlap:.1f}s", flush=True)
         stop_hb.set()
         hb_thread.join(timeout=1.0)
         if not settled:
             aborted_at = now_fn()
-            if attempts >= max_attempts or (next_slot - aborted_at).total_seconds() <= retry_delay:
+            if attempts >= max_attempts or (deadline - aborted_at).total_seconds() <= retry_delay:
                 store.finish(worker, slot_start, "exhausted", None, attempts=attempts, claim_token=claim_token)
             else:
                 store.finish(
@@ -1908,7 +2148,8 @@ def run_once(districts=None, *, metadata_dir=None, now=None, lifecycle_provider=
     # After K-apt and the verified files, so both steps read the corrected names and addresses.
     metadata_failed.extend(refresh_facility_sources(slot_day))
     metadata_failed.extend(refresh_redevelopment_snapshot(slot_day))
-    metadata_failed.extend(run_lifecycle_month(slot_day))
+    # An immediate check uses today's registers, even before the 06:00 trade slot.
+    metadata_failed.extend(run_lifecycle_month(now.astimezone(KST).date()))
     metadata_failed.extend(apply_lifecycle_inbox(slot_day))
     metadata_failed.extend(supply_areas.daily_run(supply_areas.connect_autocommit, slot_day))
     metadata_failed.extend(sync_facilities())
@@ -1968,7 +2209,12 @@ def main():
                     apply_metadata(args.metadata_dir, slot_day, daily_only=True)
                 except Exception as exc:
                     failed.append(f"verified-metadata:{type(exc).__name__}")
-            failed.extend(apply_lifecycle_inbox(slot_day))
+            inbox_errors = apply_lifecycle_inbox(slot_day)
+            if inbox_errors:
+                print(f"Daily lifecycle waiting for inbox: {inbox_errors}", flush=True)
+                failed.extend(error for error in inbox_errors if not error.startswith("lifecycle:daily-new-"))
+            else:
+                run_daily_lifecycle(slot_day)
             # New trades in: fetch the 평형 of the complexes they belong to before the forecast snapshot.
             failed.extend(supply_areas.daily_run(supply_areas.connect_autocommit, slot_day))
             failed.extend(sync_facilities())
@@ -1988,43 +2234,18 @@ def main():
     def metadata_worker():
         print("Metadata refresh worker started", flush=True)
 
-        def job(slot_day):
-            failed = []
-            try:
-                failed.extend(
-                    refresh_automatic_metadata(
-                        slot_day,
-                        districts,
-                        include_geocode=False,
-                        lifecycle_provider=empty_lifecycle_provider,
-                    ) or []
-                )
-                if args.metadata_dir:
-                    apply_metadata(args.metadata_dir, slot_day)
-            except Exception as exc:
-                # The existence check below counts its own attempts, so it runs in every attempt of the slot.
-                failed.append(type(exc).__name__)
-                print(f"{metadata_worker_name} metadata step error: {type(exc).__name__}", flush=True)
-            failed.extend(refresh_facility_sources(slot_day))
-            failed.extend(refresh_redevelopment_snapshot(slot_day))
-            failed.extend(run_lifecycle_month(slot_day))
-            return failed
-
         while True:
             now_kst = datetime.now(KST)
-            m_slot = monthly_slot_start(now_kst)
-            m_next = next_monthly_slot_start(m_slot)
+            slot = monthly_slot_start(now_kst)
             wait = run_slot(
                 metadata_worker_name,
-                lambda: job(refresh_slot_start(now_kst).date()),
+                lambda progress=None: run_scheduled_metadata(slot.date(), districts, args.metadata_dir, progress),
                 now=now_kst,
                 now_fn=lambda: datetime.now(KST),
                 store=store,
-                max_retries=3,
                 retry_delay=1800,
-                slot_start=m_slot,
-                next_slot=m_next,
-                retention_days=65,
+                slot_start=slot,
+                monthly=True,
             )
             sleep_until_due(wait)
 

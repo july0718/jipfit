@@ -90,6 +90,29 @@ CREATE TABLE IF NOT EXISTS refresh_worker_attempts (
     claim_token text,
     PRIMARY KEY (worker, slot_start)
 );
+-- Pin the cutover once, even when both API and updater apply this schema.
+CREATE TABLE IF NOT EXISTS metadata_schedule (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    first_month date NOT NULL CHECK (extract(day FROM first_month) = 1)
+);
+INSERT INTO metadata_schedule(first_month)
+VALUES ((date_trunc('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul') + interval '1 month')::date)
+ON CONFLICT (singleton) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS metadata_step_progress (
+    target_month date NOT NULL CHECK (extract(day FROM target_month) = 1),
+    step text NOT NULL CHECK (split_part(step, ':', 1) IN
+        ('kapt', 'verified', 'facilities', 'redevelopment', 'lifecycle')),
+    status text NOT NULL CHECK (status IN
+        ('running', 'deferred', 'exhausted', 'done', 'disabled', 'expired')),
+    last_attempt_on date NOT NULL,
+    attempts integer NOT NULL CHECK (attempts BETWEEN 1 AND 3),
+    next_attempt_at timestamptz,
+    error_code text,
+    first_failure_on date,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (target_month, step)
+);
 CREATE TABLE IF NOT EXISTS refresh_publish_pending (
     district text NOT NULL, day date NOT NULL, added integer NOT NULL, removed integer NOT NULL,
     PRIMARY KEY (district, day)

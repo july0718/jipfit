@@ -4,7 +4,7 @@ JIPFIT_TEST_DSN points at a disposable test server, e.g. "host=127.0.0.1 port=55
 dbname=postgres". The test creates its own database, works only inside it and drops it afterwards.
 """
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 import importlib.util
@@ -45,6 +45,20 @@ def backup_rows(dump, table):
     columns = lines[start].split("(", 1)[1].split(") FROM stdin;", 1)[0].split(", ")
     rows = lines[start + 1:lines.index("\\.", start)]
     return [dict(zip(columns, map(value, row.split("\t")), strict=True)) for row in rows]
+
+
+def _metadata_child_with_open_transaction(conninfo, ready):
+    import time
+    from lifecycle_check import store
+
+    with store.psycopg.connect(conninfo) as db:
+        db.execute("INSERT INTO metadata_step_progress(target_month,step,status,last_attempt_on,attempts) "
+                   "VALUES ('2027-01-01','kapt','done','2027-01-01',1)")
+        db.commit()
+        db.execute("SELECT pg_advisory_lock(%s)", (store.LOCK_KEY,))
+        store.start_attempt(db, "2027-01")
+        ready.set()
+        time.sleep(60)
 
 
 def real_psycopg():
@@ -228,6 +242,148 @@ class LifecycleDatabaseTests(unittest.TestCase):
             "SELECT complex_id, existence, result_key, as_of FROM complex_lifecycle_state WHERE existence IS NOT NULL "
             "ORDER BY complex_id").fetchall(), self.db.execute(
             "SELECT complex_id, existence_status FROM complexes ORDER BY complex_id").fetchall())
+
+    def test_new_complex_ids_skip_exclusions_aliases_quarantine_and_holds(self):
+        from lifecycle_check import store
+
+        self.assertEqual(store.new_complex_ids(self.db), set())
+        self.db.execute("INSERT INTO complex_registrations SELECT complex_id, DATE '2026-01-01', '11530' FROM complexes")
+        self.db.execute("INSERT INTO complex_exclusions VALUES (%s,'excluded',%s)", (VILLA, TODAY))
+        self.db.execute("INSERT INTO refresh_identity_decisions VALUES ('11530',%s,%s),('11530',%s,%s)",
+                        (GONE, STAYS, STAYS, STAYS))
+        self.db.execute("INSERT INTO complex_lifecycle_quarantine(complex_id,reason,raw_payload,payload_digest) "
+                        "VALUES (%s,'invalid','{}','digest')", (DATED,))
+        self.assertEqual(store.new_complex_ids(self.db), {STAYS})
+        self.db.execute("INSERT INTO refresh_identity_pending(district,month,source_id,candidates,source_rows) "
+                        "VALUES ('11530','2026-01-01',%s,ARRAY[%s],'[]')", (GONE, STAYS))
+        self.assertEqual(store.new_complex_ids(self.db), set())
+        self.db.execute("UPDATE refresh_identity_pending SET status='resolved'")
+        self.assertEqual(store.new_complex_ids(self.db), {STAYS})
+        self.db.execute("INSERT INTO complex_lifecycle_state(complex_id,pending_hold_code) VALUES (%s,'기록없음')",
+                        (STAYS,))
+        self.assertEqual(store.new_complex_ids(self.db), set())
+        self.db.execute("DELETE FROM complex_lifecycle_state WHERE complex_id=%s", (STAYS,))
+        self.db.execute("INSERT INTO complex_lifecycle_results(result_key,complex_id,existence,as_of,"
+                        "verifier_version,evidence,payload_digest) VALUES ('prior',%s,'present',%s,'v','x','d')",
+                        (STAYS, TODAY))
+        self.assertEqual(store.new_complex_ids(self.db), set())
+
+    def test_month_change_closes_only_unpublished_collection(self):
+        from lifecycle_check import store
+
+        for attempt in range(1, 6):
+            self.assertEqual(store.start_attempt(self.db, "2026-12"), attempt)
+        store.close_collecting(self.db, "2026-12")
+        self.assertEqual(self.db.execute("SELECT status,last_error FROM complex_lifecycle_runs").fetchone(),
+                         ("disabled", "lifecycle:month-changed"))
+        store.start_attempt(self.db, "2027-01")
+        store.mark_judged(self.db, "2027-01")
+        store.close_collecting(self.db, "2027-01")
+        self.assertEqual(store.read_run(self.db, "2027-01")["status"], "judged")
+
+    def test_metadata_lease_expiry_and_progress_survive_restart(self):
+        import refresh
+
+        slot = datetime(2027, 1, 1, 2, tzinfo=refresh.KST)
+        connect = refresh.psycopg.connect
+
+        def claim(now):
+            return refresh.DbAttemptStore().claim_attempt(
+                "metadata", slot, now, max_attempts=1 + refresh.MONTHLY_MAX_RETRIES, retry_delay=1800, lease_seconds=60)
+
+        with patch.object(refresh.psycopg, "connect", lambda **kw: connect(self.conninfo, **kw)):
+            status, (attempt, token) = claim(slot)
+            self.assertEqual((status, attempt), ("claimed", 1))
+            self.assertEqual(claim(slot + timedelta(seconds=59))[0], "skip")
+            status, (attempt, replacement) = claim(slot + timedelta(seconds=60))
+            self.assertEqual((status, attempt), ("claimed", 2))
+            self.assertNotEqual(token, replacement)
+            self.assertFalse(refresh.DbAttemptStore().renew_lease(
+                "metadata", slot, slot + timedelta(seconds=61), claim_token=token))
+
+            stale = refresh.MetadataProgress("metadata", slot, token, 1)
+            with self.assertRaises(RuntimeError):
+                stale.save("lifecycle", "done", 1, None)
+            current = refresh.MetadataProgress("metadata", slot, replacement, 2)
+            for _ in range(2):
+                current.save("lifecycle", "done", 2, None)
+            self.assertEqual(current.load()["lifecycle"][:3], ["done", slot.date(), 2])
+        self.db.execute((ROOT / "db/metadata_refresh.sql").read_text(encoding="utf-8"))
+        self.assertEqual(self.db.execute("SELECT step,status,attempts FROM metadata_step_progress").fetchall(),
+                         [("lifecycle", "done", 2)])
+
+    def test_metadata_cutoff_releases_lock_and_rolls_back_only_open_transaction(self):
+        import multiprocessing
+        import refresh
+        from lifecycle_check import store
+
+        ctx = multiprocessing.get_context("spawn")
+        ready = ctx.Event()
+        child = ctx.Process(target=_metadata_child_with_open_transaction, args=(self.conninfo, ready))
+        child.start()
+        try:
+            self.assertTrue(ready.wait(timeout=20))
+            self.assertFalse(store.try_lock(self.db))
+        finally:
+            deadline = datetime(2027, 1, 1, 5, 30, tzinfo=refresh.KST)
+            with patch.object(refresh, "datetime") as clock:
+                clock.now.return_value = deadline
+                result = refresh._wait_metadata_child(child, deadline)
+        self.assertEqual(result, ["metadata:cutoff"])
+        # PostgreSQL may still be processing the disconnected child's socket.
+        with self.db.transaction():
+            self.db.execute("SET LOCAL lock_timeout = '5s'")
+            self.db.execute("SELECT pg_advisory_xact_lock(%s)", (store.LOCK_KEY,))
+            self.assertIsNone(store.read_run(self.db, "2027-01"))
+            self.assertEqual(self.db.execute("SELECT step,status FROM metadata_step_progress").fetchall(),
+                             [("kapt", "done")])
+
+    def test_daily_bundle_resumes_after_interruption_without_moving_fingerprints(self):
+        import lifecycle_inbox
+        from lifecycle_check import daily, sources, store
+
+        self.db.execute("INSERT INTO complex_registrations VALUES (%s,'2026-01-01','11530')", (STAYS,))
+        store.save_fingerprints(self.db, {"as_of": TODAY.isoformat(), "parcels": {
+            "11530_10200_0_0003_0000": {"sha256": "before", "current": [], "closed": [], "demolition": []}
+        }}, "baseline")
+        before = store.load_fingerprints(self.db)
+        connect = store.psycopg.connect
+
+        def put(cache, service, params, rows):
+            path = sources.cache_file(cache, service, params)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"retrieved_on": TODAY.isoformat(), "total": len(rows), "rows": rows}),
+                            encoding="utf-8")
+            sources.note_write(path, path.read_text(encoding="utf-8"))
+
+        def fetch(cache, keys, service, params, **kwargs):
+            put(cache, service, params, [])
+
+        with TemporaryDirectory() as temp, patch.object(store.psycopg, "connect", lambda **kw: connect(self.conninfo, **kw)), \
+                patch.object(sources, "fetch", fetch), patch.object(sources, "today", return_value=TODAY), \
+                patch.dict(os.environ, {"JIPFIT_LIFECYCLE_DATA": temp, "MOLIT_SERVICE_KEY": "k",
+                                        "JIPFIT_LIFECYCLE_DIR": str(Path(temp) / "batches")}):
+            put(Path(temp) / "reference", "trade_detail", {"LAWD_CD": "11530", "DEAL_YMD": "202603"},
+                [{"sggCd": "11530", "umdNm": "구로동", "umdCd": "10200"}])
+            self.assertTrue(store.try_lock(self.db))
+            self.assertEqual(daily.run_daily(TODAY), ["lifecycle-new:locked"])
+            self.db.execute("SELECT pg_advisory_unlock(%s)", (store.LOCK_KEY,))
+            # District writes committed, but the process stopped before recording the bundle.
+            with patch.object(lifecycle_inbox, "record", side_effect=OSError):
+                self.assertTrue(daily.run_daily(TODAY))
+            self.assertEqual(self.value("SELECT count(*) FROM complex_lifecycle_results"), 1)
+            self.assertEqual(self.value("SELECT count(*) FROM complex_lifecycle_batches"), 0)
+            batches = Path(temp) / "batches"
+            folder, = batches.glob("daily-new-*")
+            self.assertFalse((folder / "fingerprints.json").exists())
+            self.assertEqual(lifecycle_inbox.apply_inbox(batches, TODAY), [])
+            self.assertEqual(daily.run_daily(TODAY), [])
+            self.assertEqual(self.value("SELECT count(*) FROM complex_lifecycle_results"), 1)
+            self.assertEqual(self.value("SELECT status FROM complex_lifecycle_batches WHERE batch=%s",
+                                        (folder.name,)), "applied")
+            self.assertEqual(store.new_complex_ids(self.db), set())
+            self.assertEqual(store.load_fingerprints(self.db), before)
+            self.assertEqual(self.value("SELECT batch FROM complex_lifecycle_fingerprints"), "baseline")
 
     def test_the_monthly_check_runs_on_postgresql(self):
         import apply_lifecycle_baseline as apply

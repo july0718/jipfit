@@ -348,13 +348,20 @@ def link_evidence(state, ids, how, name):
     return evidence_text(row, caution[1] if caution else "")
 
 
-def judge_month(complexes, targets, failed, states, linked, plan, cache, reference, fingerprints, as_of, version):
+def selected(rows, target_ids):
+    return rows if target_ids is None else [row for row in rows if row["complex_id"] in target_ids]
+
+
+def judge_month(complexes, targets, failed, states, linked, plan, cache, reference, fingerprints, as_of, version,
+                *, target_ids=None):
     """Results (changes only), report rows and the fingerprints this month would leave behind."""
     context = (current_homes(cache), kapt_records(reference), *project_pages(reference))
     names = {c["complex_id"]: c["name"] for c in complexes}
     by_parcel = {}
     for target in targets:
         by_parcel.setdefault(target["parcel_key"], []).append(target)
+    # Keep every possible successor, even when only new complexes are being judged.
+    subjects = selected(complexes, target_ids)
     day = as_of.isoformat()
     results, auto, review, counts = {}, {}, [], Counter()
     keep_fingerprint = set()
@@ -391,7 +398,7 @@ def judge_month(complexes, targets, failed, states, linked, plan, cache, referen
             note(complex_, "보류", code, detail, True)
 
     confirmed = {}
-    for complex_ in complexes:
+    for complex_ in subjects:
         cid = complex_["complex_id"]
         item, state = plan[cid], states.get(cid)
         step, kept = item["step"], item["branch"] == "present"
@@ -424,7 +431,7 @@ def judge_month(complexes, targets, failed, states, linked, plan, cache, referen
                 hold(complex_, code, detail)
 
     gone = {cid for cid, state in states.items() if state.get("existence") == "demolished"} | set(confirmed)
-    for complex_ in complexes:
+    for complex_ in subjects:
         cid = complex_["complex_id"]
         item, state = plan[cid], states.get(cid) or {}
         target, found = item["target"], confirmed.get(cid)
@@ -476,17 +483,22 @@ def judge_month(complexes, targets, failed, states, linked, plan, cache, referen
             if emit(complex_, "demolished", link_evidence(state, ids, how, names[ids[0]]), **carried, **link):
                 counts["기존 멸실 후속 연결"] += 1
 
-    parcels = dict(fingerprints["parcels"])
-    for key in by_parcel:
-        latest = None if key in keep_fingerprint else parcel_fingerprint(cache, key, as_of)
-        if latest:
-            parcels[key] = latest
+    parcels = {}
+    if target_ids is None:
+        parcels = dict(fingerprints["parcels"])
+        for key in by_parcel:
+            latest = None if key in keep_fingerprint else parcel_fingerprint(cache, key, as_of)
+            if latest:
+                parcels[key] = latest
+    else:
+        targets, failed = selected(targets, target_ids), selected(failed, target_ids)
+        by_parcel = {t["parcel_key"]: [t] for t in targets}
     summary = {
-        "대상 단지": len(complexes), "지번키 식별": len(targets), "식별 실패": Counter(f["reason"] for f in failed),
+        "대상 단지": len(subjects), "지번키 식별": len(targets), "식별 실패": Counter(f["reason"] for f in failed),
         "지번": len(by_parcel),
         "기본 대장 미완 지번": len({parcel_key for parcel_key, rows in by_parcel.items()
                             if register_calls(rows[:1], cache, as_of)}),
-        "이전 판정": Counter(previous_label(states.get(c["complex_id"])) for c in complexes),
+        "이전 판정": Counter(previous_label(states.get(c["complex_id"])) for c in subjects),
         "판정": counts, "결과": Counter(r["existence"] for r in results.values()),
     }
     ordered = [results[cid] for cid in sorted(results)]
@@ -627,7 +639,8 @@ def manifest_for(batch, as_of, version, results, body):
 
 def report_text(batch, outcome):
     summary = outcome["summary"]
-    lines = [f"# 월간 존치 판정 {batch}", "", f"- 기준일: {outcome['fingerprints']['as_of']}"]
+    period = "일간 신규" if batch.startswith("daily-new-") else "월간"
+    lines = [f"# {period} 존치 판정 {batch}", "", f"- 기준일: {outcome['fingerprints']['as_of']}"]
     for title, value in summary.items():
         if isinstance(value, dict):
             lines += ["", f"## {title}", "", "| 항목 | 수 |", "| :--- | ---: |"]
@@ -643,7 +656,8 @@ def report_text(batch, outcome):
             lines.append("| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |")
     else:
         lines.append("없음")
-    held = (f" (한도를 넘어 반영하지 않고 {MASS_HOLD}. 확인한 뒤 lifecycle_admin.py accept)"
+    command = "resolve" if batch.startswith("daily-new-") else "accept"
+    held = (f" (한도를 넘어 반영하지 않고 {MASS_HOLD}. 확인한 뒤 lifecycle_admin.py {command})"
             if outcome.get("proposals") else "")
     lines += ["", f"- 자동 확정 {len(outcome['auto'])}곳: auto_confirmed.csv{held}",
               f"- 검토 {len(outcome['review'])}행: review.csv", ""]
@@ -671,12 +685,12 @@ def write_reports(folder, batch, outcome):
     return folder
 
 
-def write_batch(outcome, batches, reports, as_of, version, before_publish=None):
+def write_batch(outcome, batches, reports, as_of, version, before_publish=None, *, daily_batch=None):
     """Write the reports and the bundle; the bundle appears under its final name only when it is whole.
 
     before_publish(batch) runs just before that rename, so the caller can record the name first.
     """
-    batch = f"monthly-{as_of:%Y%m%d}"
+    batch = daily_batch or f"monthly-{as_of:%Y%m%d}"
     folder = batches / batch
     if folder.exists():
         raise ValueError(f"묶음 폴더가 이미 있습니다: {folder}")
@@ -688,7 +702,8 @@ def write_batch(outcome, batches, reports, as_of, version, before_publish=None):
     write_json(temporary / "manifest.json",
                manifest_for(batch, as_of.isoformat(), version, outcome["results"], body))
     (temporary / "proposals.jsonl").write_bytes(encode_results(outcome.get("proposals", [])))
-    write_json(temporary / "fingerprints.json", outcome["fingerprints"])
+    if not daily_batch:
+        write_json(temporary / "fingerprints.json", outcome["fingerprints"])
     if before_publish:
         before_publish(batch)
     temporary.rename(folder)

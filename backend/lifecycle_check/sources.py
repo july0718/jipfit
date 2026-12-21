@@ -9,7 +9,7 @@ the same registers several times, so inside its block every file is read from di
   JIPFIT_LIFECYCLE_READ_ONCE  0 reads every file again each time it is asked for
 
 Call pacing is new in Jipfit too: each API gets its calls a fixed interval apart, whatever the number of
-threads, and slower after HTTP 429 (the 1 second K-apt interval of the original, made per API).
+threads, and slower after HTTP 429 (K-apt stays at one call per second across both services).
 
   JIPFIT_LIFECYCLE_RATE       most calls per second to one API (2)
   JIPFIT_LIFECYCLE_RATE_MIN   lowest rate HTTP 429 can bring it down to (1)
@@ -368,18 +368,23 @@ def paces():
 
 
 def api_pace(name):
-    """The pace of any other public API (K-apt, rent trades), with the same settings as the lifecycle APIs."""
+    """K-apt shares one fixed rate across list and detail. Other APIs use lifecycle settings."""
+    kapt = name in ("AptListService4", "AptBasisInfoServiceV5")
+    if kapt:
+        name = "K-apt"
     with _paces_lock:
         if name not in _paces:
-            _paces[name] = Pace(name, *_limits())
+            _paces[name] = Pace(name, 1.0, 1.0) if kapt else Pace(name, *_limits())
         return _paces[name]
 
 
-def paced_call(name, send, throttled):
+def paced_call(name, send, throttled, *, before_wait=None):
     """send() at the pace of API name. When throttled(error) says the API refused for speed (HTTP 429 or the
     like), the rate halves, the API pauses and the call is tried twice more; any other error is raised."""
     pace = api_pace(name)
     for delay in (1.2, 2.5, 0.0):
+        if before_wait is not None:
+            before_wait()  # Reserve the pace slot after any cooldown, including on retries.
         pace.wait()
         try:
             result = send()
@@ -397,7 +402,7 @@ def paced_call(name, send, throttled):
 
 
 def throttle_reason(exc):
-    """What a refusal was, for the log line: HTTP 429, or the API's own code (K-apt portal error 04)."""
+    """Format an HTTP or API-specific throttling error for the log."""
     if isinstance(exc, HTTPError):
         return f"HTTP {exc.code}"
     code = getattr(exc, "code", None)

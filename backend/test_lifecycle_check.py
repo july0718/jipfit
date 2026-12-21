@@ -25,7 +25,7 @@ from test_lifecycle_inbox import InboxDB, Result
 
 import lifecycle_admin as admin
 import lifecycle_check
-from lifecycle_check import collect, monthly, sources, stage, store
+from lifecycle_check import collect, daily, monthly, sources, stage, store
 from lifecycle_check.common import csv_rows
 from lifecycle_check.sources import SourceError, cache_file, parcel_params
 import lifecycle_inbox as inbox
@@ -778,6 +778,11 @@ class StageDB(InboxDB):
             batch, as_of, month = params
             runs[month].update(batch=batch, as_of=as_of)
             return Result()
+        if q.startswith("UPDATE complex_lifecycle_runs SET status = 'disabled'"):
+            run = runs.get(params[0])
+            if run and run["status"] == "collecting":
+                run.update(status="disabled", error="lifecycle:month-changed")
+            return Result()
         if q.startswith("UPDATE complex_lifecycle_runs SET status = 'judged'"):
             remaining, summary, month = params
             if runs[month]["status"] == "collecting":
@@ -938,6 +943,142 @@ class Stage(Folders):
         return self.db.data["fingerprints"]
 
 
+class DailyTests(Stage):
+    def setUp(self):
+        super().setUp()
+        self.registered = set()
+        self.patch(patch.object(store, "new_complex_ids",
+                                side_effect=lambda db: self.registered.difference(db.data["state"])))
+
+    def test_empty_backlog_needs_no_key_or_collection(self):
+        with patch.dict(os.environ, {"MOLIT_SERVICE_KEY": ""}):
+            self.assertEqual(daily.run_daily(DAY), [])
+        self.assertEqual((self.calls, self.batches(), self.db.data["runs"]), ([], [], {}))
+
+    def test_backlog_collects_only_new_parcels_without_changing_monthly_fingerprints(self):
+        old = self.gone_complex()
+        self.seed()
+        before = deepcopy(self.prints())
+        self.registered.update(self.new_complex(str(n), f"신규{n}") for n in range(900, 910))
+        self.assertEqual(daily.run_daily(DAY), [])
+        self.assertEqual(self.prints(), before)
+        self.assertEqual(self.db.state(old)["result_key"], f"baseline-20261126:{old}")
+        self.assertEqual({self.db.state(c)["existence"] for c in self.registered}, {"present"})
+        self.assertCountEqual(self.calls, [(service, f"{n:04}") for n in range(900, 910)
+                                           for service in ("current", "closed", "demolition")])
+        batch, = self.batches()
+        self.assertTrue(batch.startswith("daily-new-20261228-"))
+        self.assertFalse((self.data / "batches" / batch / "fingerprints.json").exists())
+        self.assertFalse(self.cache.exists())
+        self.calls.clear()
+        self.assertEqual(daily.run_daily(DAY), [])
+        self.assertEqual((self.calls, self.batches()), ([], [batch]))
+
+    def test_same_parcel_is_collected_once_and_existing_hold_is_untouched(self):
+        old = self.db.add(complex_("900", "기존"))
+        self.db.hold(old, "범위미확인")
+        before = deepcopy(self.db.state(old))
+        self.registered.update([old, self.new_complex(), self.new_complex("900", "둘째", standing=False)])
+        self.seed()
+        self.assertEqual(daily.run_daily(DAY), [])
+        self.assertCountEqual(self.calls, [(s, "0900") for s in ("current", "closed", "demolition")])
+        self.assertEqual(self.db.state(old), before)
+        batch, = self.batches()
+        results = lines(self.data / "batches" / batch / "results.jsonl")
+        self.assertCountEqual([r["complex_id"] for r in results], self.registered - {old})
+
+    def test_missing_evidence_is_held_but_missing_call_is_retried_next_day(self):
+        held = self.new_complex("700", standing=False)
+        retry = self.new_complex()
+        self.registered.update([held, retry])
+        self.seed()
+        self.failing.add(("closed", "0900"))
+        self.patch(patch.object(monthly.time, "sleep"))
+        self.assertEqual(daily.run_daily(DAY), ["lifecycle-new:collecting"])
+        self.assertEqual(self.db.state(held)["pending_hold_code"], "기록없음")
+        self.assertIsNone(self.db.state(retry))
+        self.calls.clear()
+        self.failing.clear()
+        self.clock += timedelta(days=1)
+        self.assertEqual(daily.run_daily(self.clock), [])
+        self.assertEqual({bun for _, bun in self.calls}, {"0900"})
+        self.assertEqual(self.db.state(retry)["existence"], "present")
+
+    def test_daily_waits_for_monthly_lock_and_skips_monthly_results(self):
+        self.registered.add(self.new_complex())
+        self.seed()
+        self.db.locked = True
+        self.assertEqual(daily.run_daily(DAY), ["lifecycle-new:locked"])
+        self.assertEqual(self.calls, [])
+        self.db.locked = False
+        self.assertEqual(self.run_stage(), [])
+        self.calls.clear()
+        self.assertEqual(daily.run_daily(DAY), [])
+        self.assertEqual((self.calls, self.batches()), ([], [BATCH]))
+
+    def test_daily_demolition_requires_operator_confirmation(self):
+        new = self.db.add(complex_())
+        self.registered.add(new)
+        self.before(current=[home()])
+        self.answers[("closed", "0345")] = [gone()]
+        self.seed()
+        self.assertEqual(daily.run_daily(DAY), [])
+        self.assertEqual(self.db.state(new)["pending_hold_code"], monthly.MASS_HOLD)
+        self.assertIsNone(self.db.state(new)["existence"])
+
+    def test_operator_hold_added_during_collection_takes_precedence(self):
+        new = self.new_complex()
+        self.registered.add(new)
+        self.seed()
+        gather = stage.gather
+
+        def collect_then_hold(*args, **kwargs):
+            remaining = gather(*args, **kwargs)
+            self.db.hold(new, "범위미확인", DAY)
+            return remaining
+
+        with patch.object(stage, "gather", collect_then_hold):
+            self.assertEqual(daily.run_daily(DAY), [])
+        self.assertEqual(self.batches(), [])
+        self.assertEqual(self.db.state(new)["pending_hold_code"], "범위미확인")
+
+    def test_daily_collection_stops_starting_calls_after_ten_minutes(self):
+        new = self.new_complex()
+        self.registered.add(new)
+        self.seed()
+        with patch.object(collect.time, "monotonic", lambda: 300 * len(self.calls)):
+            self.assertEqual(daily.run_daily(DAY, workers=1), ["lifecycle-new:collecting"])
+        self.assertEqual(len(self.calls), 2)
+        self.assertIsNone(self.db.state(new))
+
+    def test_retry_applies_same_daily_bundle_without_collecting_twice(self):
+        new = self.new_complex()
+        self.registered.add(new)
+        self.seed()
+        with patch.object(daily, "apply_inbox", return_value=["failed"]):
+            self.assertEqual(daily.run_daily(DAY), ["lifecycle-new:apply"])
+        batch, = self.batches()
+        self.assertIsNone(self.db.state(new))
+        self.calls.clear()
+        self.assertEqual(daily.run_daily(DAY), [])
+        self.assertEqual((self.calls, self.batches()), ([], [batch]))
+        self.assertEqual(self.db.state(new)["result_key"], f"{batch}:{new}")
+
+    def test_monthly_resume_rechecks_state_after_daily_confirmation(self):
+        new = self.new_complex()
+        self.registered.add(new)
+        self.seed()
+        self.failing.add(("closed", "0900"))
+        self.patch(patch.object(monthly.time, "sleep"))
+        self.assertEqual(self.run_stage(), ["lifecycle:collecting"])
+        self.failing.clear()
+        self.assertEqual(daily.run_daily(DAY), [])
+        result = self.db.state(new)["result_key"]
+        self.assertEqual(self.run_stage(DAY + timedelta(days=1)), [])
+        self.assertEqual(self.db.state(new)["result_key"], result)
+        self.assertEqual(list(self.db.data["results"]), [result])
+
+
 class StageTests(Stage):
     def test_nothing_happens_while_the_automatic_check_is_off(self):
         for value in (None, "0", "true"):
@@ -1017,7 +1158,7 @@ class StageTests(Stage):
         self.assertIn("seed-fingerprints", run["error"])
         self.assertEqual((self.calls, self.batches()), ([], []))
 
-    def test_incomplete_collection_is_retried_and_the_fourth_attempt_judges(self):
+    def test_fourth_monthly_attempt_still_defers_on_second_day(self):
         standing = self.db.add(complex_("700", "그대로"))
         self.db.confirm(standing)
         self.before(parcel("700"), current=[home()])
@@ -1025,23 +1166,35 @@ class StageTests(Stage):
         self.seed()
         self.failing = {(service, bun) for service in ("closed",) for bun in ("0700", "0900")}
         self.patch(patch.object(monthly.time, "sleep"))  # The pause before the same attempt asks again.
-        for attempt in (1, 2, 3):
-            self.assertEqual(self.run_stage(), ["lifecycle:collecting"])
+        for attempt in (1, 2, 3, 4):
+            day = DAY if attempt <= 3 else DAY + timedelta(days=1)
+            self.assertEqual(self.run_stage(day), ["lifecycle:collecting"])
             run = self.run_row()
             self.assertEqual((run["status"], run["attempts"], run["remaining"], run["error"]),
                              ("collecting", attempt, 2, "lifecycle:collecting"))
             self.assertEqual(self.batches(), [])
         # A retry only asks for what is still missing.
         self.calls.clear()
-        self.assertEqual(self.run_stage(), [])
-        # HTTP 429 is a brief failure, so each of the two is asked once more in the same attempt.
-        self.assertEqual(sorted(self.calls), [("closed", "0700")] * 2 + [("closed", "0900")] * 2)
+        self.assertIsNone(self.db.state(new))
+        self.failing.clear()
+        self.assertEqual(self.run_stage(DAY + timedelta(days=1)), [])
+        self.assertCountEqual(self.calls, [("closed", "0700"), ("closed", "0900")])
         run = self.run_row()
-        self.assertEqual((run["status"], run["attempts"], run["remaining"]), ("applied", 4, 2))
-        results = {r["complex_id"]: r for r in lines(self.data / "batches" / BATCH / "results.jsonl")}
-        self.assertEqual(list(results), [new])
-        self.assertEqual(results[new]["hold_code"], "수집미완")
+        self.assertEqual((run["status"], run["attempts"], run["remaining"]), ("applied", 5, 0))
+        self.assertEqual(self.db.state(new)["existence"], "present")
         self.assertEqual(self.db.state(standing)["result_key"], f"baseline-20261126:{standing}")
+
+    def test_seven_day_old_partial_cache_is_collected_again(self):
+        self.clock = DAY - timedelta(days=7)
+        self.new_complex()
+        self.seed()
+        self.failing.add(("closed", "0900"))
+        self.patch(patch.object(monthly.time, "sleep"))
+        self.assertEqual(self.run_stage(self.clock), ["lifecycle:collecting"])
+        self.calls.clear()
+        self.failing.clear()
+        self.assertEqual(self.run_stage(), [])
+        self.assertCountEqual(self.calls, [(s, "0900") for s in ("current", "closed", "demolition")])
 
     def test_the_time_limit_stops_the_collection_and_keeps_whole_files(self):
         for lot in ("700", "900"):
@@ -1194,14 +1347,29 @@ class StageTests(Stage):
         self.assertEqual(self.run_row()["remaining"], 1)
         for _ in range(3):
             outcome = self.run_stage()
-        self.assertEqual(outcome, [])
-        self.assertEqual(self.db.state(complex_id)["pending_hold_code"], "식별실패")
+        self.assertEqual(outcome, ["lifecycle:collecting"])
+        self.assertIsNone(self.db.state(complex_id))
+        self.assertEqual(self.batches(), [])
 
-    def test_the_month_is_that_of_the_judging_day(self):
+    def test_a_previous_slot_does_not_start_the_new_month(self):
         self.seed()
         self.clock = date(2027, 1, 1)  # A single run before 06:00 on the 1st passes the previous day.
-        self.assertEqual(lifecycle_check.run_month(date(2026, 12, 31), workers=1), [])
-        self.assertEqual((list(self.db.data["runs"]), self.batches()), (["2027-01"], ["monthly-20270101"]))
+        self.assertEqual(lifecycle_check.run_month(date(2026, 12, 31), workers=1), ["lifecycle:month-changed"])
+        self.assertEqual((self.db.data["runs"], self.batches()), ({}, []))
+
+    def test_new_month_recovers_a_published_bundle_before_collecting(self):
+        old = self.gone_complex()
+        self.seed()
+        with patch.object(stage, "apply_inbox", return_value=[BATCH]):
+            self.assertEqual(self.run_stage(), [f"lifecycle:{BATCH}"])
+        self.calls.clear()
+        with patch.object(stage, "apply_inbox", return_value=[BATCH]):
+            self.assertEqual(self.run_stage(date(2027, 1, 1)), [f"lifecycle:{BATCH}"])
+        self.assertEqual((self.calls, self.batches()), ([], [BATCH]))
+        self.assertEqual(self.run_stage(date(2027, 1, 1)), [])
+        self.assertEqual(self.db.state(old)["result_key"], f"{BATCH}:{old}")
+        self.assertEqual({month: run["status"] for month, run in self.db.data["runs"].items()},
+                         {MONTH: "applied", "2027-01": "applied"})
 
     def test_a_collection_that_runs_into_the_next_month_leaves_the_judgement_to_it(self):
         self.new_complex()
@@ -1214,7 +1382,8 @@ class StageTests(Stage):
 
         with patch.object(sources, "fetch", overnight):
             self.assertEqual(self.run_stage(date(2026, 12, 31)), ["lifecycle:month-changed"])
-        self.assertEqual((self.run_row()["status"], self.batches()), ("collecting", []))
+        self.assertEqual((self.run_row()["status"], self.run_row()["error"], self.batches()),
+                         ("disabled", "lifecycle:month-changed", []))
         self.assertEqual(self.run_stage(date(2027, 1, 1)), [])
         self.assertEqual(self.batches(), ["monthly-20270101"])
 
@@ -1572,6 +1741,15 @@ class WiringTests(unittest.TestCase):
         refresh.run_once(["11530"], metadata_dir=Path("m"))
         self.assertEqual(calls, ["seed", "trades", "metadata", "verified", "facilities", "lifecycle", "inbox",
                                  "supply", "sync", "snapshot", "outcomes"])
+
+    def test_manual_month_check_before_daily_slot_uses_current_kst_month(self):
+        self.start(self.order([]))
+        with patch.object(refresh, "run_lifecycle_month", return_value=[]) as check, \
+             patch.object(refresh, "refresh_redevelopment_snapshot", return_value=[]):
+            for hour, minute in [(2, 0), (5, 59)]:
+                now = refresh.datetime(2027, 1, 1, hour, minute, tzinfo=refresh.KST)
+                refresh.run_once(["11530"], metadata_dir=Path("m"), now=now)
+                check.assert_called_with(date(2027, 1, 1))
 
     def monthly_job(self, calls, extra=()):
         jobs, results = {}, []
